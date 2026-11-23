@@ -31,8 +31,7 @@ target_link_libraries(Rift
         juce::juce_audio_utils
         juce::juce_dsp
     PUBLIC
-        juce::juce_recommended_config_flags
-        juce::juce_recommended_lto_flags
+        ravie_build_flags
         juce::juce_recommended_warning_flags)
 
 # Ajoute ce plugin à la cible "tous les VST3"

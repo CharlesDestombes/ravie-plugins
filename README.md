@@ -52,6 +52,15 @@ cmake --build build --config Release --target ravie_vst3
 ```
 
 Les VST3 sont dans `build/plugins/<Plugin>/<Plugin>_artefacts/Release/VST3/`.
+
+Option `-DRAVIE_LTO=OFF` : désactive l'optimisation à l'édition de liens (compilation
+nettement plus rapide, binaires très légèrement moins optimisés) — pratique pour itérer.
+
+### Vitesse de la CI
+
+La compilation GitHub utilise **sccache** (cache des fichiers compilés dans le cache
+GitHub Actions) : après un premier build, seuls les fichiers modifiés sont recompilés.
+La LTO n'est activée que sur les tags de version (`v*`), pas sur les builds de dev.
 Une version *Standalone* (appli autonome) d'Acid303 existe aussi : cible `Acid303_Standalone`.
 
 ### Outil de rendu hors-ligne

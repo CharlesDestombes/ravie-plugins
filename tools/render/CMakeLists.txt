@@ -21,4 +21,4 @@ target_link_libraries(Acid303Render PRIVATE
     ravie_shared
     juce::juce_audio_utils
     juce::juce_dsp
-    juce::juce_recommended_config_flags)
+    ravie_build_flags)
