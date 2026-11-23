@@ -39,10 +39,10 @@ private:
     ravie::ui::RavieLookAndFeel lookAndFeel; // déclaré avant les composants : détruit après eux
 
     std::array<Knob, 5> pitchKnobs;  // tune start time curve drop
-    std::array<Knob, 6> ampKnobs;    // wave attack hold tail shape velocity
+    std::array<Knob, 5> ampKnobs;    // wave attack hold tail shape
     std::array<Knob, 2> clickKnobs;  // level tone
-    std::array<Knob, 6> distKnobs;   // drive bite freq amount tone crush
-    Knob outputKnob;
+    std::array<Knob, 8> distKnobs;   // drive focus bite freq | amount smash tone crush
+    std::array<Knob, 3> outKnobs;    // sub velocity output
 
     juce::ToggleButton keyTrackButton { "KEY" }, clipButton { "CLIP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyTrackAttachment, clipAttachment;

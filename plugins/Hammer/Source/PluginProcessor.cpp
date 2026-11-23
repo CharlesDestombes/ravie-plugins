@@ -11,14 +11,14 @@ enum ParamIndex
     pAttack, pHold, pTail, pTailShape, pWave, pVelSens,
     pClick, pClickTone,
     pDrive, pBite, pBiteFreq, pType, pAmount, pTone, pCrush,
-    pOutput, pClip, numParams
+    pOutput, pClip, pFocus, pSmash, pSub, numParams
 };
 
 const char* paramIds[] = { "tune", "keytrack", "pstart", "ptime", "pcurve", "tdrop",
                            "attack", "hold", "tail", "tshape", "wave", "velsens",
                            "click", "ctone",
                            "drive", "bite", "bfreq", "dtype", "amount", "tone", "crush",
-                           "output", "clip" };
+                           "output", "clip", "focus", "smash", "sub" };
 static_assert (sizeof (paramIds) / sizeof (paramIds[0]) == numParams);
 } // namespace
 
@@ -69,15 +69,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout HammerAudioProcessor::create
 
     // Distorsion
     floatParam ("drive", "Drive", { 0.0f, 1.0f }, 0.6f, [] (float v) { return "+" + String (roundToInt (v * 36.0f)) + " dB"; });
-    floatParam ("bite", "Bite", { 0.0f, 1.0f }, 0.4f, [] (float v) { return "+" + String (v * 18.0f, 1) + " dB"; });
-    floatParam ("bfreq", "Bite Freq", skewed (100.0f, 4000.0f, 800.0f), 700.0f, hz);
+    floatParam ("focus", "Focus", skewed (20.0f, 1000.0f, 200.0f), 120.0f,
+                [] (float v) { return v <= 25.0f ? String ("OFF") : String (roundToInt (v)) + " Hz"; });
+    floatParam ("bite", "Bite", { 0.0f, 1.0f }, 0.6f, [] (float v) { return "+" + String (v * 18.0f, 1) + " dB"; });
+    floatParam ("bfreq", "Bite Freq", skewed (100.0f, 4000.0f, 800.0f), 1000.0f, hz);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "dtype", 1 }, "Dist Type", typeChoices, 1));
     floatParam ("amount", "Amount", { 0.0f, 1.0f }, 0.5f, percent);
+    floatParam ("smash", "Smash", { 0.0f, 1.0f }, 0.5f, percent);
     floatParam ("tone", "Tone", skewed (200.0f, 20000.0f, 4000.0f), 9000.0f, hz);
     floatParam ("crush", "Crush", { 0.0f, 1.0f }, 0.0f, percent);
 
     // Sortie
-    floatParam ("output", "Output", { -36.0f, 6.0f }, -6.0f, [] (float v) { return String (v, 1) + " dB"; });
+    floatParam ("sub", "Sub", { 0.0f, 1.0f }, 0.4f, percent);
+    floatParam ("output", "Output", { -36.0f, 6.0f }, 0.0f, [] (float v) { return String (v, 1) + " dB"; });
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "clip", 1 }, "Clipper", true));
 
     return layout;
@@ -110,6 +114,9 @@ hammer::KickParams HammerAudioProcessor::readParams() const noexcept
     p.click = raw[pClick]->load();
     p.clickTone = raw[pClickTone]->load();
     p.drive = raw[pDrive]->load();
+    p.focusHz = raw[pFocus]->load();
+    p.smash = raw[pSmash]->load();
+    p.sub = raw[pSub]->load();
     p.bite = raw[pBite]->load();
     p.biteFreq = raw[pBiteFreq]->load();
     p.type = (hammer::DistType) juce::jlimit (0, 3, (int) raw[pType]->load());

@@ -62,7 +62,7 @@ private:
     juce::CriticalSection nameLock;
     juce::String presetName { "INIT" };
 
-    std::atomic<float>* raw[23] {};
+    std::atomic<float>* raw[26] {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HammerAudioProcessor)
 };

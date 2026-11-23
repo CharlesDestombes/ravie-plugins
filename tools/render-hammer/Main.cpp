@@ -3,6 +3,7 @@
 //   HammerRender loop <out.wav> <preset> [bpm]  : 4 mesures de kick 4/4 avec un preset
 //   HammerRender ui <capture.png> [preset]      : capture de l'interface
 //   HammerRender stress                         : réglages extrêmes, vérifie l'absence de NaN / explosion
+//   HammerRender hit <out.wav> <preset> [id=valeur ...] : une frappe d'un preset modifié
 
 #include "PluginProcessor.h"
 #include "Presets.h"
@@ -114,6 +115,25 @@ int main (int argc, char* argv[])
             hits.push_back (b * beat);
         auto out = renderHits (proc, 16 * 60.0 / bpm + 0.5, hits);
         std::cout << "loop peak " << juce::Decibels::gainToDecibels (out.getMagnitude (0, out.getNumSamples())) << " dBFS\n";
+        return writeWav (cwd.getChildFile (argv[2]), out) ? 0 : 1;
+    }
+
+    if (mode == "hit" && argc > 3)
+    {
+        proc.loadFactoryPreset (findPreset (argv[3]));
+        std::vector<std::pair<juce::String, float>> values;
+        for (auto* p : proc.getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                values.emplace_back (rp->getParameterID(), rp->convertFrom0to1 (rp->getValue()));
+        for (int a = 4; a < argc; ++a)
+        {
+            const juce::String kv (argv[a]);
+            for (auto& [id, v] : values)
+                if (id == kv.upToFirstOccurrenceOf ("=", false, false))
+                    v = kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue();
+        }
+        hammer::applyValues (proc.apvts, values);
+        auto out = renderHits (proc, proc.readParams().totalLengthMs() * 0.001 + 0.1, { 0 });
         return writeWav (cwd.getChildFile (argv[2]), out) ? 0 : 1;
     }
 

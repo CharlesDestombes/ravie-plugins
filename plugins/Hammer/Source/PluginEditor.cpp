@@ -3,9 +3,9 @@
 
 namespace
 {
-constexpr int editorWidth = 1080;
+constexpr int editorWidth = 1140;
 constexpr int editorHeight = 636;
-constexpr int knobW = 76;
+constexpr int knobW = 72;
 } // namespace
 
 HammerAudioProcessorEditor::HammerAudioProcessorEditor (HammerAudioProcessor& p)
@@ -22,7 +22,7 @@ HammerAudioProcessorEditor::HammerAudioProcessorEditor (HammerAudioProcessor& p)
         setupKnob (pitchKnobs[i], pitchParams[i].first, pitchParams[i].second);
 
     const std::pair<const char*, const char*> ampParams[] = {
-        { "wave", "WAVE" }, { "attack", "ATTACK" }, { "hold", "HOLD" }, { "tail", "TAIL" }, { "tshape", "SHAPE" }, { "velsens", "VELO" } };
+        { "wave", "WAVE" }, { "attack", "ATTACK" }, { "hold", "HOLD" }, { "tail", "TAIL" }, { "tshape", "SHAPE" } };
     for (size_t i = 0; i < ampKnobs.size(); ++i)
         setupKnob (ampKnobs[i], ampParams[i].first, ampParams[i].second);
 
@@ -30,11 +30,14 @@ HammerAudioProcessorEditor::HammerAudioProcessorEditor (HammerAudioProcessor& p)
     setupKnob (clickKnobs[1], "ctone", "TONE");
 
     const std::pair<const char*, const char*> distParams[] = {
-        { "drive", "DRIVE" }, { "bite", "BITE" }, { "bfreq", "FREQ" }, { "amount", "AMOUNT" }, { "tone", "TONE" }, { "crush", "CRUSH" } };
+        { "drive", "DRIVE" },   { "focus", "FOCUS" }, { "bite", "BITE" }, { "bfreq", "FREQ" },
+        { "amount", "AMOUNT" }, { "smash", "SMASH" }, { "tone", "TONE" }, { "crush", "CRUSH" } };
     for (size_t i = 0; i < distKnobs.size(); ++i)
         setupKnob (distKnobs[i], distParams[i].first, distParams[i].second);
 
-    setupKnob (outputKnob, "output", "OUTPUT");
+    setupKnob (outKnobs[0], "sub", "SUB");
+    setupKnob (outKnobs[1], "velsens", "VELO");
+    setupKnob (outKnobs[2], "output", "OUTPUT");
 
     for (auto* b : { &keyTrackButton, &clipButton })
     {
@@ -198,11 +201,11 @@ void HammerAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, ampPanel.toFloat(), "BODY / TAIL");
     drawPanel (g, clickPanel.toFloat(), "CLICK");
     drawPanel (g, distPanel.toFloat(), "DISTORTION CHAIN");
-    drawPanel (g, outPanel.toFloat(), "OUT");
+    drawPanel (g, outPanel.toFloat(), "OUTPUT STAGE");
 
-    // Flèches de la chaîne de distorsion : DRIVE > BITE > TYPE/AMOUNT > TONE > CRUSH
+    // Flèches de la chaîne : DRIVE > FOCUS > BITE/FREQ > TYPE/AMOUNT > SMASH > TONE > CRUSH
     g.setColour (colours::accent);
-    for (size_t i : { (size_t) 0, (size_t) 2, (size_t) 3, (size_t) 4 })
+    for (size_t i : { (size_t) 0, (size_t) 1, (size_t) 3, (size_t) 4, (size_t) 5, (size_t) 6 })
     {
         const auto b = distKnobs[i].label.getBounds().toFloat();
         const float x = b.getRight(), y = b.getCentreY();
@@ -248,7 +251,7 @@ void HammerAudioProcessorEditor::resized()
     };
     auto inner = [] (juce::Rectangle<int> panel) { return panel.reduced (22, 0).withTrimmedTop (26).withTrimmedBottom (6); };
 
-    // Rangée 2 : PITCH | BODY/TAIL
+    // Rangée 2 : PITCH | BODY/TAIL | CLICK
     auto row = area.removeFromTop (146);
     pitchPanel = row.removeFromLeft (44 + 5 * knobW + 96);
     {
@@ -258,49 +261,40 @@ void HammerAudioProcessorEditor::resized()
         keyTrackButton.setBounds (r.removeFromTop (44).withTrimmedTop (16).withHeight (28));
     }
     row.removeFromLeft (10);
+    clickPanel = row.removeFromRight (44 + 2 * knobW);
+    layoutKnobs (inner (clickPanel), clickKnobs);
+    row.removeFromRight (10);
     ampPanel = row;
-    layoutKnobs (inner (ampPanel).withSizeKeepingCentre (6 * knobW, inner (ampPanel).getHeight()), ampKnobs);
+    layoutKnobs (inner (ampPanel).withSizeKeepingCentre (5 * knobW, inner (ampPanel).getHeight()), ampKnobs);
     area.removeFromTop (10);
 
-    // Rangée 3 : CLICK | DISTORTION | OUT
+    // Rangée 3 : DISTORTION CHAIN | OUTPUT STAGE
     row = area.removeFromTop (146);
-    clickPanel = row.removeFromLeft (44 + 2 * knobW);
-    layoutKnobs (inner (clickPanel), clickKnobs);
-    row.removeFromLeft (10);
-
-    distPanel = row.removeFromLeft (44 + 6 * knobW + 124);
+    distPanel = row.removeFromLeft (44 + 8 * knobW + 124);
     {
         auto r = inner (distPanel);
-        // DRIVE, BITE, FREQ | TYPE | AMOUNT, TONE, CRUSH
-        for (size_t i = 0; i < 2; ++i)
+        auto place = [&] (size_t i)
         {
             auto cell = r.removeFromLeft (knobW);
             distKnobs[i].label.setBounds (cell.removeFromTop (16));
             distKnobs[i].slider.setBounds (cell.reduced (3, 0));
-        }
-        auto freqCell = r.removeFromLeft (knobW);
-        distKnobs[2].label.setBounds (freqCell.removeFromTop (16));
-        distKnobs[2].slider.setBounds (freqCell.reduced (3, 0));
+        };
+        for (size_t i = 0; i < 4; ++i) // DRIVE FOCUS BITE FREQ
+            place (i);
 
         auto typeCol = r.removeFromLeft (124).reduced (6, 0);
         typeLabel.setBounds (typeCol.removeFromTop (16));
         typeSelector.setBounds (typeCol.removeFromTop (64));
 
-        for (size_t i = 3; i < 6; ++i)
-        {
-            auto cell = r.removeFromLeft (knobW);
-            distKnobs[i].label.setBounds (cell.removeFromTop (16));
-            distKnobs[i].slider.setBounds (cell.reduced (3, 0));
-        }
+        for (size_t i = 4; i < 8; ++i) // AMOUNT SMASH TONE CRUSH
+            place (i);
     }
     row.removeFromLeft (10);
 
     outPanel = row;
     {
         auto r = inner (outPanel);
-        auto cell = r.removeFromLeft (knobW);
-        outputKnob.label.setBounds (cell.removeFromTop (16));
-        outputKnob.slider.setBounds (cell.reduced (3, 0));
+        layoutKnobs (r.removeFromLeft (3 * knobW), outKnobs);
         r.removeFromLeft (8);
         clipButton.setBounds (r.removeFromTop (44).withTrimmedTop (16).withHeight (28));
     }

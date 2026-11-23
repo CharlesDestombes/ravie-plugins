@@ -35,14 +35,18 @@ struct KickParams
 
     // Distorsion
     float drive = 0.6f;         // étage 1 (tanh)
-    float bite = 0.4f;          // boost de médiums entre les deux étages
-    float biteFreq = 700.0f;
+    float focusHz = 120.0f;     // coupe-bas avant l'étage 2 : la distorsion travaille les médiums
+    float bite = 0.6f;          // boost de médiums entre les deux étages
+    float biteFreq = 1000.0f;
     DistType type = DistType::hard;
     float amount = 0.5f;        // étage 2
+    float smash = 0.5f;         // étage 3 (saturation finale)
     float toneHz = 9000.0f;     // passe-bas après distorsion
     float crush = 0.0f;         // bits + sous-échantillonnage
 
-    float outputDb = -6.0f;
+    // Sortie
+    float sub = 0.4f;           // couche sub propre ajoutée après la distorsion
+    float outputDb = 0.0f;
     bool clip = true;
 
     float totalLengthMs() const noexcept { return attackMs + holdMs + tailMs; }
@@ -79,6 +83,12 @@ struct KickParams
 class KickVoice
 {
 public:
+    struct Output
+    {
+        float drive = 0.0f; // corps (éventuellement saturé) + click → part dans la distorsion
+        float sub = 0.0f;   // sinus propre à la même hauteur → ajouté après la distorsion
+    };
+
     void prepare (double sampleRate) noexcept
     {
         fs = (float) sampleRate;
@@ -103,17 +113,18 @@ public:
 
     bool isActive() const noexcept { return active; }
 
-    float render (const KickParams& p, ravie::dsp::FastRandom& rng) noexcept
+    Output render (const KickParams& p, ravie::dsp::FastRandom& rng) noexcept
     {
         if (! active)
-            return 0.0f;
+            return {};
 
         // Hauteur
         const float st = p.pitchOffsetAt (t);
         const float hz = std::min (baseHz * std::exp2 (st / 12.0f), fs * 0.45f);
         phase += hz * dt;
         phase -= std::floor (phase);
-        float body = std::sin (6.2831853f * (float) phase);
+        const float sine = std::sin (6.2831853f * (float) phase);
+        float body = sine;
         if (p.wave > 0.001f)
         {
             const float k = 1.0f + p.wave * 6.0f;
@@ -146,7 +157,8 @@ public:
         if (t * 1000.0f > p.totalLengthMs())
             active = false;
 
-        return (body * amp + clk) * velocityGain * std::max (0.0f, fadeOut);
+        const float g = velocityGain * std::max (0.0f, fadeOut);
+        return { (body * amp + clk) * g, sine * amp * g };
     }
 
 private:
@@ -160,7 +172,9 @@ private:
 //==============================================================================
 /**
     Moteur complet : 2 voix (pour couper proprement un kick par le suivant),
-    chaîne de distorsion suréchantillonnée x4, puis crush, anti-DC, volume et clipper.
+    chaîne de distorsion suréchantillonnée x4 :
+        DRIVE (tanh) > FOCUS (coupe-bas) > BITE (boost médiums) > TYPE/AMOUNT > SMASH > TONE
+    + couche SUB propre ajoutée après, puis crush, anti-DC, volume et clipper.
     Utilisé à la fois par le plugin et par l'affichage de la forme d'onde.
 */
 class HammerEngine
@@ -184,6 +198,8 @@ public:
         if (oversampler != nullptr)
             oversampler->reset();
         biteEq.reset();
+        for (auto* f : { &focusHp1, &focusHp2, &subLp1, &subLp2 })
+            f->reset();
         toneLp.reset();
         dcX = dcY = 0.0f;
         holdCounter = 0;
@@ -196,12 +212,22 @@ public:
     void setParams (const KickParams& p) noexcept
     {
         const bool eqChanged = ! coefsValid || std::abs (p.bite - params.bite) > 1.0e-4f
-                            || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f;
+                            || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f
+                            || std::abs (p.focusHz - params.focusHz) > 0.01f;
         params = p;
         if (eqChanged)
         {
             biteEq.setPeak (osRate, p.biteFreq, 0.9, p.bite * 18.0);
             toneLp.setLowpass (osRate, p.toneHz, 0.707);
+
+            // FOCUS = filtre de séparation Linkwitz-Riley 4e ordre (2 Butterworth en cascade) :
+            // la couche distordue passe par le passe-haut, le sub par le passe-bas.
+            // Les deux sorties sont en phase à toutes les fréquences → aucune annulation.
+            const double split = p.focusHz > 25.0f ? p.focusHz : 160.0;
+            focusHp1.setHighpass (osRate, split, 0.7071);
+            focusHp2.setHighpass (osRate, split, 0.7071);
+            subLp1.setLowpass (osRate, split, 0.7071);
+            subLp2.setLowpass (osRate, split, 0.7071);
             coefsValid = true;
         }
     }
@@ -231,14 +257,33 @@ public:
 
         const float drive1 = juce::Decibels::decibelsToGain (params.drive * 36.0f);
         const float drive2 = 1.0f + params.amount * params.amount * 29.0f;
+        const bool useFocus = params.focusHz > 25.0f;
+        const float smashGain = 1.0f + params.smash * params.smash * 24.0f;
+        const float smashNorm = 1.0f / std::tanh (smashGain);
+        // Quand le sub monte, la couche distordue laisse un peu de place (sinon le clipper écrase le sub)
+        const float subLevel = params.sub * 1.2f;
+        const float distLevel = 1.0f - 0.25f * params.sub;
 
         for (int i = 0; i < n; ++i)
         {
-            float s = voices[0].render (params, rng) + voices[1].render (params, rng);
-            s = std::tanh (s * drive1);       // étage 1
-            s = biteEq.process (s);            // "bite" : boost de médiums
-            s = shape (s * drive2);            // étage 2
-            x[i] = toneLp.process (s);         // tonalité
+            const auto a = voices[0].render (params, rng);
+            const auto b = voices[1].render (params, rng);
+
+            float s = std::tanh ((a.drive + b.drive) * drive1);   // étage 1
+            if (useFocus)
+                s = focusHp2.process (focusHp1.process (s));    // FOCUS : retire le sub avant l'étage 2
+            s = biteEq.process (s);                             // BITE : boost de médiums
+            s = shape (s * drive2);                             // étage 2 (TUBE / HARD / FOLD / RECT)
+            if (params.smash > 0.001f)
+                s = std::tanh (s * smashGain) * smashNorm;      // étage 3 : SMASH
+            s = toneLp.process (s);                             // TONE
+
+            // SUB : sinus propre rajouté après la distorsion, filtré par la moitié basse
+            // du filtre de séparation (même phase que la couche distordue)
+            float sub = subLp1.process (a.sub + b.sub);
+            if (useFocus)
+                sub = subLp2.process (sub);
+            x[i] = s * distLevel + sub * subLevel;
         }
 
         oversampler->processSamplesDown (block);
@@ -299,7 +344,7 @@ private:
     int current = 0;
     KickParams params;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
-    ravie::dsp::Biquad biteEq, toneLp;
+    ravie::dsp::Biquad biteEq, focusHp1, focusHp2, toneLp, subLp1, subLp2;
     ravie::dsp::FastRandom rng { 0xBADA55u };
     double fs = 44100.0, osRate = 176400.0;
     float dcX = 0.0f, dcY = 0.0f, dcR = 0.999f;

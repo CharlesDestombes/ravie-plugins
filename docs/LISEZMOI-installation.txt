@@ -86,10 +86,17 @@ HAMMER - Mode d'emploi rapide
   TAIL (longueur de la queue), SHAPE (FAT = gros sustain, PUNCH = queue sèche), VELO.
 - CLICK : bruit filtré très court pour l'attaque (LEVEL, TONE).
 - DISTORTION CHAIN, dans l'ordre :
-    DRIVE (1re saturation) > BITE + FREQ (boost des médiums, le "mordant") >
+    DRIVE (1re saturation) > FOCUS (retire le grave avant la suite : la distorsion
+    s'acharne sur les médiums, c'est là que naît le grain qui arrache) >
+    BITE + FREQ (boost des médiums, le "mordant") >
     TYPE + AMOUNT (2e distorsion : TUBE chaude, HARD écrêtage gabber, FOLD repliement
-    métallique, RECT fuzz asymétrique) > TONE (passe-bas) > CRUSH (bits + échantillonnage).
-- OUT : OUTPUT et CLIP (écrêteur final à -0.3 dBFS, à garder allumé pour du gabber).
+    métallique, RECT fuzz asymétrique) > SMASH (3e saturation, "mur de distorsion") >
+    TONE (passe-bas) > CRUSH (bits + échantillonnage).
+- OUTPUT STAGE :
+    SUB = sinus propre rajouté après la distorsion : le kick garde tout son poids
+    pendant que la partie distordue reste agressive. FOCUS et SUB sont réglés en phase
+    (filtre de séparation) : monter le SUB renforce toujours le grave.
+    VELO (sensibilité à la vélocité), OUTPUT, CLIP (écrêteur final à -0.3 dBFS).
 - L'écran montre le kick exact (forme d'onde + courbe de pitch en blanc) et se met à jour
   à chaque réglage. Infos : longueur, hauteurs départ > note > fin, niveau crête.
 - PRESETS : < > pour parcourir, SAVE pour enregistrer le tien. Les presets perso sont rangés

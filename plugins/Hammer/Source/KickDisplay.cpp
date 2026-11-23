@@ -20,7 +20,8 @@ uint64_t KickDisplay::hashParams (const hammer::KickParams& p)
 {
     const float values[] = { p.tuneSt, p.keyTrack ? 1.0f : 0.0f, p.pitchStartSt, p.pitchTimeMs, p.pitchCurve, p.tailDropSt,
                              p.attackMs, p.holdMs, p.tailMs, p.tailShape, p.wave, p.click, p.clickTone, p.drive, p.bite,
-                             p.biteFreq, (float) p.type, p.amount, p.toneHz, p.crush, p.outputDb, p.clip ? 1.0f : 0.0f };
+                             p.biteFreq, (float) p.type, p.amount, p.toneHz, p.crush, p.outputDb, p.clip ? 1.0f : 0.0f,
+                             p.focusHz, p.smash, p.sub };
     uint64_t h = 1469598103934665603ull;
     for (float v : values)
     {
