@@ -30,3 +30,22 @@ ACID303 - Mode d'emploi rapide
     * notes liées (qui se chevauchent) = slide
     * vélocité >= 110 = accent
 - Toutes les molettes sont automatisables dans Ableton (cutoff, reso, env mod...).
+
+
+ACIDFILTER - Mode d'emploi rapide
+---------------------------------
+- Effet audio : mets-le sur n'importe quelle piste (synthé, boucle de batterie, groupe...).
+- Filtre passe-bas "diode ladder" façon 303 : CUTOFF, RESO (auto-oscillation au maximum),
+  DRIVE (saturation dans le filtre). Plus la résonance monte, plus les graves s'amincissent :
+  c'est le son acid.
+- L'enveloppe ouvre le filtre à chaque déclenchement : ENV MOD (profondeur), DECAY (durée).
+  ACCENT : les pas accentués ont un decay court, plus de saturation, et ouvrent le filtre
+  un peu plus à chaque accent consécutif (comme sur une vraie 303).
+- SOURCE choisit ce qui déclenche l'enveloppe :
+    * SEQ   : la rangée de 16 pas, synchronisée au tempo. Clic = TRIG > ACCENT > rien.
+    * MIDI  : une piste MIDI envoyée vers le plugin. Dans Ableton : sur la piste MIDI,
+              "MIDI To" = la piste où est AcidFilter, puis choisir "RAVIE AcidFilter".
+              Vélocité >= 110 = accent.
+    * INPUT : suit le niveau du signal entrant (effet auto-wah). Régler SENS.
+- La courbe en haut montre la réponse du filtre en direct ; la barre ENV montre l'enveloppe.
+- MIX permet le filtrage parallèle (mélange sec / filtré).

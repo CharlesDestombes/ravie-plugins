@@ -80,35 +80,12 @@ void Acid303AudioProcessorEditor::paint (juce::Graphics& g)
     using namespace ravie::ui::colours;
     g.fillAll (background);
 
-    // En-tête : logo, nom du modèle, plaque signalétique
-    g.setColour (accent);
-    g.setFont (monoFont (28.0f, true));
-    g.drawText (brandName(), 20, 12, 120, 34, juce::Justification::centredLeft);
-
-    g.setColour (outlineStrong);
-    g.fillRect (134, 16, 1, 26);
-
-    g.setColour (highlight);
-    g.setFont (monoFont (20.0f, true));
-    g.drawText ("ACID303", 148, 10, 160, 22, juce::Justification::centredLeft);
-    g.setColour (textDim);
-    g.setFont (monoFont (10.0f));
-    g.drawText ("MONO BASS LINE // SEQ-16", 148, 32, 240, 14, juce::Justification::centredLeft);
-
-    // Bande de signalisation sous l'en-tête
-    const auto band = juce::Rectangle<float> (16.0f, 56.0f, (float) getWidth() - 32.0f, 5.0f);
-    g.setColour (panel);
-    g.fillRect (band);
-    drawHazardStripes (g, band, accent.withAlpha (0.55f));
+    drawPluginHeader (g, getWidth(), "ACID303", "MONO BASS LINE // SEQ-16");
 
     drawPanel (g, synthPanel.toFloat(), "VOICE");
     drawPanel (g, seqPanel.toFloat(), "SEQUENCER");
 
-    // Numéro de série façon plaque constructeur
-    g.setColour (outlineStrong);
-    g.setFont (monoFont (9.0f));
-    g.drawText ("RVE-A303 / V" + juce::String (JucePlugin_VersionString), getLocalBounds().reduced (18, 4),
-                juce::Justification::bottomRight);
+    drawSerialPlate (g, getLocalBounds(), "RVE-A303 / V" + juce::String (JucePlugin_VersionString));
 }
 
 void Acid303AudioProcessorEditor::resized()

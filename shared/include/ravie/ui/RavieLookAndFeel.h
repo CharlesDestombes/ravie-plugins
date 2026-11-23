@@ -88,6 +88,47 @@ inline void drawHazardStripes (juce::Graphics& g, juce::Rectangle<float> r, juce
     }
 }
 
+/** En-tête commun : logo, nom du modèle, sous-titre et bande de signalisation. */
+inline void drawPluginHeader (juce::Graphics& g, int width, const juce::String& model, const juce::String& subtitle)
+{
+    using namespace colours;
+    g.setColour (accent);
+    g.setFont (monoFont (28.0f, true));
+    g.drawText (brandName(), 20, 12, 120, 34, juce::Justification::centredLeft);
+
+    g.setColour (outlineStrong);
+    g.fillRect (134, 16, 1, 26);
+
+    g.setColour (highlight);
+    g.setFont (monoFont (20.0f, true));
+    g.drawText (model, 148, 10, 260, 22, juce::Justification::centredLeft);
+    g.setColour (textDim);
+    g.setFont (monoFont (10.0f));
+    g.drawText (subtitle, 148, 32, 320, 14, juce::Justification::centredLeft);
+
+    const auto band = juce::Rectangle<float> (16.0f, 56.0f, (float) width - 32.0f, 5.0f);
+    g.setColour (panel);
+    g.fillRect (band);
+    drawHazardStripes (g, band, accent.withAlpha (0.55f));
+}
+
+/** Plaque "constructeur" en bas à droite. */
+inline void drawSerialPlate (juce::Graphics& g, juce::Rectangle<int> bounds, const juce::String& serial)
+{
+    g.setColour (colours::outlineStrong);
+    g.setFont (monoFont (9.0f));
+    g.drawText (serial, bounds.reduced (18, 4), juce::Justification::bottomRight);
+}
+
+/** Séparateur vertical gravé, pour grouper des potards dans un panneau. */
+inline void drawGroupDivider (juce::Graphics& g, float x, float top, float bottom)
+{
+    g.setColour (colours::background);
+    g.fillRect (x, top, 1.0f, bottom - top);
+    g.setColour (colours::outline);
+    g.fillRect (x + 1.0f, top, 1.0f, bottom - top);
+}
+
 class RavieLookAndFeel : public juce::LookAndFeel_V4
 {
 public:

@@ -6,6 +6,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | Plugin | Type | Description |
 |---|---|---|
 | **Acid303** | Instrument | Synthé basse façon TB-303 + séquenceur 16 pas synchronisé au tempo |
+| **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
 
 ## Récupérer les plugins compilés
 
@@ -24,11 +25,12 @@ Instructions d'installation : [`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-i
 ravie-plugins/
 ├── libs/JUCE/            JUCE 8 (sous-module git)
 ├── shared/include/ravie/ code commun à tous les plugins
-│   ├── dsp/              oscillateur PolyBLEP, filtre ladder...
+│   ├── dsp/              oscillateur PolyBLEP, filtres ladder et diode ladder...
 │   └── ui/               look & feel RΛVIE
 ├── plugins/
-│   └── Acid303/          un dossier par plugin
-├── tools/render/         outil de dev : rendu WAV hors-ligne + capture de l'UI
+│   ├── Acid303/          un dossier par plugin
+│   └── AcidFilter/
+├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
 ```
 
@@ -55,6 +57,10 @@ cmake --build build --config Release --target Acid303Render
 Acid303Render acid.wav 138 8            # 8 mesures à 138 BPM, pattern par défaut
 Acid303Render acid.wav 140 8 --random   # pattern aléatoire
 Acid303Render --ui capture.png          # capture de l'interface
+
+AcidFilterRender out.wav 138 8 seq --dry dry.wav   # boucle de test filtrée (+ version sèche)
+AcidFilterRender out.wav 138 8 input               # mode suiveur d'enveloppe
+AcidFilterRender --ui capture.png
 ```
 
 ## Ajouter un nouveau plugin
