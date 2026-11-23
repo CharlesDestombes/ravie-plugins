@@ -14,6 +14,7 @@ option(RAVIE_BUILD_TOOLS "Compiler les outils de dev (rendu audio hors-ligne)" O
 
 add_subdirectory(libs/JUCE)
 add_subdirectory(shared)
+include(cmake/RaviePlugin.cmake)
 
 # --- Plugins -----------------------------------------------------------------
 # Cible qui compile tous les VST3 d'un coup : cmake --build build --target ravie_vst3
@@ -23,6 +24,7 @@ add_subdirectory(plugins/Acid303)
 add_subdirectory(plugins/AcidFilter)
 add_subdirectory(plugins/Rift)
 add_subdirectory(plugins/Hammer)
+add_subdirectory(plugins/Shred)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -30,4 +32,5 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-acidfilter)
     add_subdirectory(tools/render-rift)
     add_subdirectory(tools/render-hammer)
+    add_subdirectory(tools/render-shred)
 endif()

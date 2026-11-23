@@ -9,6 +9,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
 | **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
 | **Hammer** | Instrument | Générateur de kick gabber / hardcore : enveloppe de pitch, queue, click, chaîne de distorsion, presets |
+| **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll) calées sur le tempo |
 
 ## Récupérer les plugins compilés
 

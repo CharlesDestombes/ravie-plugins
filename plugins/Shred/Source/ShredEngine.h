@@ -1,0 +1,257 @@
+#pragma once
+
+#include <ravie/dsp/Random.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstdint>
+#include <vector>
+
+namespace shred
+{
+constexpr int maxSteps = 16;
+constexpr int maxOnsets = 64;
+enum StepMode : int { stepOff = 0, stepChop = 1, stepRoll = 2 };
+
+/** Pattern de 16 pas (OFF / CHOP / ROLL), lisible sans verrou côté audio. */
+class Pattern
+{
+public:
+    Pattern() { loadDefault(); }
+    int get (int i) const noexcept { return steps[(size_t) i].load (std::memory_order_relaxed); }
+    void set (int i, int s) noexcept
+    {
+        steps[(size_t) i].store ((uint8_t) s, std::memory_order_relaxed);
+        version.fetch_add (1, std::memory_order_relaxed);
+    }
+    uint32_t getVersion() const noexcept { return version.load (std::memory_order_relaxed); }
+    void clear() noexcept { for (int i = 0; i < maxSteps; ++i) set (i, stepOff); }
+    void loadDefault() noexcept
+    {
+        const char* line = "....C...C.R.CRRR"; // C = chop, R = roll
+        for (int i = 0; i < maxSteps; ++i)
+            set (i, line[i] == 'C' ? stepChop : (line[i] == 'R' ? stepRoll : stepOff));
+    }
+    void randomise (ravie::dsp::FastRandom& rng) noexcept
+    {
+        for (int i = 0; i < maxSteps; ++i)
+        {
+            const float r = rng.next01();
+            set (i, r < 0.45f ? stepOff : (r < 0.75f ? stepChop : stepRoll));
+        }
+    }
+
+private:
+    std::array<std::atomic<uint8_t>, maxSteps> steps {};
+    std::atomic<uint32_t> version { 0 };
+};
+
+struct EventSettings
+{
+    int mode = stepChop;
+    double stepSamples = 12000.0;   // durée du pas
+    double burstSamples = 3000.0;   // espacement des répétitions (ROLL)
+    float gate = 0.8f;              // part de chaque répétition réellement jouée
+    float rampSt = 0.0f;            // hauteur de la dernière répétition (demi-tons)
+    float decay = 0.2f;             // perte de volume à chaque répétition
+    bool reverse = false;
+    bool lock = false;              // réutilise la même tranche
+};
+
+/**
+    Enregistre la voix en continu, repère les transitoires (débuts de syllabes),
+    et rejoue une tranche (du dernier transitoire au suivant) en CHOP ou en ROLL.
+*/
+class Engine
+{
+public:
+    void prepare (double sampleRate)
+    {
+        fs = sampleRate;
+        size = (int) (sampleRate * 8.0);
+        for (auto& ch : data)
+            ch.assign ((size_t) size, 0.0f);
+        total = 0;
+        numOnsets = 0;
+        nextOnset = 0;
+        fast = slow = 0.0f;
+        holdoff = 0;
+        eventActive = false;
+        lockedValid = false;
+        fastA = coef (0.001); fastR = coef (0.015);
+        slowA = coef (0.060); slowR = coef (0.250);
+    }
+
+    void setSensitivity (float sens) noexcept { ratio = 1.15f + (1.0f - sens) * 2.35f; }
+
+    /** Enregistre un échantillon et cherche un transitoire. */
+    void push (float l, float r) noexcept
+    {
+        const int w = (int) (total % size);
+        data[0][(size_t) w] = l;
+        data[1][(size_t) w] = r;
+
+        const float a = std::abs (0.5f * (l + r));
+        fast += (a - fast) * (a > fast ? fastA : fastR);
+        slow += (a - slow) * (a > slow ? slowA : slowR);
+
+        if (holdoff > 0)
+            --holdoff;
+        else if (fast > slow * ratio && fast > 0.003f)
+        {
+            // Le détecteur réagit avec quelques ms de retard : on recule un peu le repère
+            addOnset (total - (int64_t) (0.004 * fs));
+            holdoff = (int) (0.06 * fs);
+        }
+        ++total;
+    }
+
+    void forgetLock() noexcept { lockedValid = false; }
+
+    /** Démarre un événement CHOP ou ROLL au moment présent. */
+    void startEvent (const EventSettings& s) noexcept
+    {
+        settings = s;
+        int64_t start = 0, len = 0;
+        if (s.lock && lockedValid)
+        {
+            start = lockedStart;
+            len = lockedLen;
+        }
+        else
+        {
+            chooseSlice (start, len, (int64_t) s.stepSamples);
+            lockedStart = start;
+            lockedLen = len;
+            lockedValid = true;
+        }
+
+        sliceStart = start;
+        sliceLen = len;
+        eventLen = (int64_t) s.stepSamples;
+        spacing = s.mode == stepRoll ? std::max<int64_t> (64, (int64_t) s.burstSamples) : eventLen;
+        numRepeats = (int) std::max<int64_t> (1, (eventLen + spacing - 1) / spacing);
+        t = 0;
+        eventActive = true;
+    }
+
+    bool isEventActive() const noexcept { return eventActive; }
+
+    /** Échantillon de l'événement en cours (0 entre les répétitions). */
+    void renderEvent (float& l, float& r) noexcept
+    {
+        l = r = 0.0f;
+        if (! eventActive)
+            return;
+
+        const int k = (int) (t / spacing);
+        const int64_t local = t - (int64_t) k * spacing;
+        const double rate = std::exp2 ((numRepeats > 1 ? settings.rampSt * (double) k / (double) (numRepeats - 1) : 0.0) / 12.0);
+        const int64_t playLen = std::min<int64_t> ((int64_t) ((double) spacing * settings.gate), (int64_t) ((double) sliceLen / rate));
+
+        if (local < playLen)
+        {
+            const double offset = (double) local * rate;
+            const double pos = settings.reverse ? (double) (sliceStart + sliceLen - 1) - offset : (double) sliceStart + offset;
+            const float fade = (float) std::min ({ 1.0, (double) local / (0.002 * fs), (double) (playLen - local) / (0.003 * fs) });
+            const float gain = std::pow (1.0f - settings.decay, (float) k) * fade;
+            l = read (0, pos) * gain;
+            r = read (1, pos) * gain;
+        }
+
+        if (++t >= eventLen)
+            eventActive = false;
+    }
+
+    // --- Pour l'affichage ---
+    int64_t getTotal() const noexcept { return total; }
+    int getSize() const noexcept { return size; }
+    int64_t getSliceStart() const noexcept { return sliceStart; }
+    int64_t getSliceLen() const noexcept { return sliceLen; }
+    void copyOnsets (std::array<std::atomic<int64_t>, maxOnsets>& out) const noexcept
+    {
+        for (int i = 0; i < maxOnsets; ++i)
+            out[(size_t) i].store (i < numOnsets ? onsets[(size_t) i] : -1, std::memory_order_relaxed);
+    }
+    float peakAt (int64_t absoluteIndex) const noexcept
+    {
+        if (absoluteIndex < 0 || absoluteIndex < total - size || absoluteIndex >= total)
+            return 0.0f;
+        const auto i = (size_t) (absoluteIndex % size);
+        return std::max (std::abs (data[0][i]), std::abs (data[1][i]));
+    }
+
+private:
+    float coef (double seconds) const { return (float) (1.0 - std::exp (-1.0 / (seconds * fs))); }
+
+    void addOnset (int64_t pos) noexcept
+    {
+        onsets[(size_t) nextOnset] = pos;
+        nextOnset = (nextOnset + 1) % maxOnsets;
+        numOnsets = std::min (numOnsets + 1, maxOnsets);
+    }
+
+    /** Tranche = du dernier transitoire (assez ancien) jusqu'au suivant, ou à défaut le dernier pas. */
+    void chooseSlice (int64_t& start, int64_t& len, int64_t fallback) const noexcept
+    {
+        const int64_t now = total;
+        const int64_t minAge = (int64_t) (0.03 * fs), lookback = (int64_t) (2.5 * fs);
+        int64_t best = -1;
+        for (int i = 0; i < numOnsets; ++i)
+        {
+            const int64_t o = onsets[(size_t) i];
+            if (o <= now - minAge && o >= now - lookback && o > best)
+                best = o;
+        }
+
+        if (best < 0)
+        {
+            start = std::max<int64_t> (0, now - fallback);
+            len = now - start;
+            return;
+        }
+
+        int64_t end = now;
+        for (int i = 0; i < numOnsets; ++i)
+        {
+            const int64_t o = onsets[(size_t) i];
+            if (o > best + minAge && o < end)
+                end = o;
+        }
+        start = best;
+        len = std::clamp<int64_t> (end - best, minAge, (int64_t) (1.5 * fs));
+    }
+
+    float read (int ch, double pos) const noexcept
+    {
+        if (pos < (double) (total - size + 2) || pos >= (double) (total - 1))
+            return 0.0f;
+        const auto i0 = (int64_t) pos;
+        const float frac = (float) (pos - (double) i0);
+        const auto& d = data[(size_t) ch];
+        const float a = d[(size_t) (i0 % size)], b = d[(size_t) ((i0 + 1) % size)];
+        return a + (b - a) * frac;
+    }
+
+    double fs = 44100.0;
+    std::array<std::vector<float>, 2> data;
+    int size = 1;
+    int64_t total = 0;
+
+    // Détection de transitoires
+    float fast = 0, slow = 0, ratio = 2.0f;
+    float fastA = 0, fastR = 0, slowA = 0, slowR = 0;
+    int holdoff = 0;
+    std::array<int64_t, maxOnsets> onsets {};
+    int numOnsets = 0, nextOnset = 0;
+
+    // Événement
+    EventSettings settings;
+    bool eventActive = false, lockedValid = false;
+    int64_t sliceStart = 0, sliceLen = 0, eventLen = 0, spacing = 1, t = 0;
+    int64_t lockedStart = 0, lockedLen = 0;
+    int numRepeats = 1;
+};
+} // namespace shred

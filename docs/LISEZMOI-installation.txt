@@ -101,3 +101,20 @@ HAMMER - Mode d'emploi rapide
   à chaque réglage. Infos : longueur, hauteurs départ > note > fin, niveau crête.
 - PRESETS : < > pour parcourir, SAVE pour enregistrer le tien. Les presets perso sont rangés
   dans Documents/RAVIE/Hammer Presets (fichiers .hammer, à partager avec tes potes !).
+
+
+SHRED - Mode d'emploi rapide
+----------------------------
+- Effet audio : mets-le sur ta piste d'acapella. Il enregistre la voix en continu et repère
+  les transitoires (débuts de syllabes) : traits blancs sur l'écran SLICES.
+- Le séquenceur (synchronisé au tempo) dit quoi faire à chaque pas :
+    vide = la voix passe normalement
+    CHOP = rejoue la dernière syllabe détectée au début du pas (découpe "hachée")
+    ROLL = rafale de répétitions de cette syllabe (BURST = vitesse : 1/32, 1/64...)
+  Clic = vide > CHOP > ROLL. Glisser pour peindre plusieurs pas.
+- SENS : sensibilité de la détection. GATE : durée jouée de chaque répétition.
+  CHANCE : probabilité qu'un pas se déclenche (variations). REVERSE : proba de rejouer à l'envers.
+  PITCH RAMP : la rafale monte (ou descend) en hauteur jusqu'à la dernière répétition.
+  DECAY : chaque répétition un peu moins forte.
+- LOCK : garde la même syllabe pendant tout le pattern (capturée au pas 1).
+- La zone violette montre la syllabe qui est rejouée.
