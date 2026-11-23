@@ -1,0 +1,102 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+
+#include "AcidVoice.h"
+#include "Pattern.h"
+
+#include <climits>
+
+class Acid303AudioProcessor : public juce::AudioProcessor
+{
+public:
+    Acid303AudioProcessor();
+    ~Acid303AudioProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "RAVIE Acid303"; }
+    bool acceptsMidi() const override { return true; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.2; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static const juce::StringArray rateChoices;
+
+    juce::AudioProcessorValueTreeState apvts;
+    acid::Pattern pattern;
+    std::atomic<int> playingStep { -1 }; // pour l'affichage de la tête de lecture
+
+    int getPatternLength() const noexcept { return (int) pLength->load(); }
+
+private:
+    void renderChunk (float* oversampled, int startSample, int numSamples,
+                      juce::MidiBufferIterator& midiIt, const juce::MidiBufferIterator& midiEnd);
+    void handleMidi (const juce::MidiMessage&);
+    void runSequencer (double stepPos);
+    void stopSequencer();
+    int noteForStep (const acid::Step&) const noexcept;
+
+    acid::AcidVoice voice;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
+    int maxBlockSize = 512;
+    double sampleRate = 44100.0;
+
+    // Paramètres (pointeurs vers les valeurs atomiques de l'APVTS)
+    std::atomic<float>* pTune = nullptr;
+    std::atomic<float>* pWave = nullptr;
+    std::atomic<float>* pCutoff = nullptr;
+    std::atomic<float>* pReso = nullptr;
+    std::atomic<float>* pEnvMod = nullptr;
+    std::atomic<float>* pDecay = nullptr;
+    std::atomic<float>* pAccent = nullptr;
+    std::atomic<float>* pSlide = nullptr;
+    std::atomic<float>* pDrive = nullptr;
+    std::atomic<float>* pVolume = nullptr;
+    std::atomic<float>* pSeqOn = nullptr;
+    std::atomic<float>* pRate = nullptr;
+    std::atomic<float>* pLength = nullptr;
+    std::atomic<float>* pSwing = nullptr;
+    std::atomic<float>* pTranspose = nullptr;
+
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmooth;
+    juce::SmoothedValue<float> resoSmooth, envModSmooth, driveSmooth, waveSmooth, volumeSmooth;
+
+    // État du séquenceur (thread audio uniquement)
+    long long currentAbsStep = LLONG_MIN;
+    bool stepTriggered = false;
+    bool seqGate = false;
+    bool currentSlide = false;
+    bool seqWasActive = false;
+    bool lastSeqOn = true;
+    int midiTranspose = 0;
+    double blockStepPos = 0.0, stepsPerSample = 0.0, swingShift = 0.0;
+    int blockLength = 16;
+    bool seqActive = false;
+
+    // Mode clavier (séquenceur désactivé) : pile de notes monophonique
+    struct HeldNote { int note; bool accent; };
+    std::array<HeldNote, 32> held {};
+    int numHeld = 0;
+    bool midiGate = false;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (Acid303AudioProcessor)
+};

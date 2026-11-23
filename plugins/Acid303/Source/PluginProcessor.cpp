@@ -1,0 +1,404 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+namespace
+{
+constexpr int baseNote = 36;         // do grave (C1 dans Ableton) pour la note 0 du pattern
+constexpr int midiTransposeRoot = 60; // C3 dans Ableton = pas de transposition
+constexpr double gateLength = 0.5;    // fraction du pas pendant laquelle la note est tenue
+constexpr int accentVelocity = 110;   // en mode clavier : vélocité >= 110 → accent
+
+const double stepsPerQuarter[] = { 2.0, 4.0, 6.0, 8.0 };
+} // namespace
+
+const juce::StringArray Acid303AudioProcessor::rateChoices { "1/8", "1/16", "1/16T", "1/32" };
+
+//==============================================================================
+juce::AudioProcessorValueTreeState::ParameterLayout Acid303AudioProcessor::createParameterLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout layout;
+
+    auto floatParam = [&] (const char* id, const char* name, NormalisableRange<float> range, float def,
+                           std::function<String (float)> toText)
+    {
+        layout.add (std::make_unique<AudioParameterFloat> (
+            ParameterID { id, 1 }, name, range, def,
+            AudioParameterFloatAttributes().withStringFromValueFunction ([toText] (float v, int) { return toText (v); })));
+    };
+
+    auto percent = [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; };
+    auto ms = [] (float v) { return String (roundToInt (v)) + " ms"; };
+
+    floatParam ("tune", "Tune", { -100.0f, 100.0f }, 0.0f,
+                [] (float v) { return (v > 0 ? "+" : "") + String (roundToInt (v)) + " ct"; });
+    floatParam ("wave", "Wave", { 0.0f, 1.0f }, 0.0f, [] (float v) {
+        return v < 0.02f ? String ("Saw") : (v > 0.98f ? String ("Square") : String (roundToInt (v * 100.0f)) + " %");
+    });
+
+    NormalisableRange<float> cutoffRange { 40.0f, 8000.0f };
+    cutoffRange.setSkewForCentre (600.0f);
+    floatParam ("cutoff", "Cutoff", cutoffRange, 400.0f, [] (float v) {
+        return v >= 1000.0f ? String (v / 1000.0f, 2) + " kHz" : String (roundToInt (v)) + " Hz";
+    });
+    floatParam ("reso", "Resonance", { 0.0f, 1.0f }, 0.75f, percent);
+    floatParam ("envmod", "Env Mod", { 0.0f, 1.0f }, 0.55f, percent);
+
+    NormalisableRange<float> decayRange { 150.0f, 2500.0f };
+    decayRange.setSkewForCentre (600.0f);
+    floatParam ("decay", "Decay", decayRange, 450.0f, ms);
+    floatParam ("accent", "Accent", { 0.0f, 1.0f }, 0.6f, percent);
+
+    NormalisableRange<float> slideRange { 10.0f, 300.0f };
+    slideRange.setSkewForCentre (60.0f);
+    floatParam ("slide", "Slide Time", slideRange, 60.0f, ms);
+    floatParam ("drive", "Drive", { 0.0f, 1.0f }, 0.15f, percent);
+    floatParam ("volume", "Volume", { -36.0f, 6.0f }, -6.0f,
+                [] (float v) { return String (v, 1) + " dB"; });
+
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "seq", 1 }, "Sequencer On", true));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "rate", 1 }, "Rate", rateChoices, 1));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "length", 1 }, "Length", 1, acid::maxSteps, 16));
+    floatParam ("swing", "Swing", { 0.0f, 1.0f }, 0.0f, percent);
+    layout.add (std::make_unique<AudioParameterInt> (
+        ParameterID { "transpose", 1 }, "Transpose", -12, 12, 0, AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
+            return (v > 0 ? "+" : "") + String (v) + " st";
+        })));
+
+    return layout;
+}
+
+//==============================================================================
+Acid303AudioProcessor::Acid303AudioProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", createParameterLayout())
+{
+    pTune = apvts.getRawParameterValue ("tune");
+    pWave = apvts.getRawParameterValue ("wave");
+    pCutoff = apvts.getRawParameterValue ("cutoff");
+    pReso = apvts.getRawParameterValue ("reso");
+    pEnvMod = apvts.getRawParameterValue ("envmod");
+    pDecay = apvts.getRawParameterValue ("decay");
+    pAccent = apvts.getRawParameterValue ("accent");
+    pSlide = apvts.getRawParameterValue ("slide");
+    pDrive = apvts.getRawParameterValue ("drive");
+    pVolume = apvts.getRawParameterValue ("volume");
+    pSeqOn = apvts.getRawParameterValue ("seq");
+    pRate = apvts.getRawParameterValue ("rate");
+    pLength = apvts.getRawParameterValue ("length");
+    pSwing = apvts.getRawParameterValue ("swing");
+    pTranspose = apvts.getRawParameterValue ("transpose");
+}
+
+bool Acid303AudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+void Acid303AudioProcessor::prepareToPlay (double newSampleRate, int samplesPerBlock)
+{
+    sampleRate = newSampleRate;
+    maxBlockSize = juce::jmax (1, samplesPerBlock);
+
+    // Suréchantillonnage x2 : le filtre saturé et la résonance aliasent beaucoup moins.
+    oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
+        1, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+    oversampler->initProcessing ((size_t) maxBlockSize);
+    setLatencySamples ((int) std::round (oversampler->getLatencyInSamples()));
+
+    voice.prepare (sampleRate * 2.0);
+
+    cutoffSmooth.reset (sampleRate, 0.02);
+    cutoffSmooth.setCurrentAndTargetValue (pCutoff->load());
+    for (auto* s : { &resoSmooth, &envModSmooth, &driveSmooth, &waveSmooth, &volumeSmooth })
+        s->reset (sampleRate, 0.02);
+    resoSmooth.setCurrentAndTargetValue (pReso->load());
+    envModSmooth.setCurrentAndTargetValue (pEnvMod->load());
+    driveSmooth.setCurrentAndTargetValue (pDrive->load());
+    waveSmooth.setCurrentAndTargetValue (pWave->load());
+    volumeSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pVolume->load()));
+
+    stopSequencer();
+    numHeld = 0;
+    midiGate = false;
+}
+
+//==============================================================================
+void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    buffer.clear();
+
+    const int numSamples = buffer.getNumSamples();
+    if (numSamples == 0 || oversampler == nullptr)
+        return;
+
+    cutoffSmooth.setTargetValue (pCutoff->load());
+    resoSmooth.setTargetValue (pReso->load());
+    envModSmooth.setTargetValue (pEnvMod->load());
+    driveSmooth.setTargetValue (pDrive->load());
+    waveSmooth.setTargetValue (pWave->load());
+    volumeSmooth.setTargetValue (juce::Decibels::decibelsToGain (pVolume->load()));
+
+    // --- Changement de mode séquenceur / clavier ---
+    const bool seqOn = pSeqOn->load() > 0.5f;
+    if (seqOn != lastSeqOn)
+    {
+        stopSequencer();
+        voice.noteOff();
+        numHeld = 0;
+        midiGate = false;
+        lastSeqOn = seqOn;
+    }
+
+    // --- Position de lecture de l'hôte (Ableton) ---
+    bool playing = false;
+    double bpm = 120.0, ppq = 0.0;
+    if (auto* hostPlayHead = getPlayHead())
+    {
+        if (auto pos = hostPlayHead->getPosition())
+        {
+            playing = pos->getIsPlaying();
+            if (auto b = pos->getBpm()) bpm = *b;
+            if (auto p = pos->getPpqPosition()) ppq = *p;
+        }
+    }
+
+    seqActive = seqOn && playing;
+    if (! seqActive && seqWasActive)
+        stopSequencer();
+    seqWasActive = seqActive;
+
+    const int rateIndex = juce::jlimit (0, 3, (int) pRate->load());
+    blockStepPos = ppq * stepsPerQuarter[rateIndex];
+    stepsPerSample = bpm / 60.0 * stepsPerQuarter[rateIndex] / sampleRate;
+    swingShift = pSwing->load() / 3.0; // jusqu'à 1/3 de pas de décalage sur les pas impairs
+    blockLength = juce::jlimit (1, acid::maxSteps, (int) pLength->load());
+
+    // --- Rendu par morceaux de taille <= maxBlockSize (sécurité si l'hôte envoie plus) ---
+    auto midiIt = midi.cbegin();
+    const auto midiEnd = midi.cend();
+
+    for (int start = 0; start < numSamples; start += maxBlockSize)
+    {
+        const int len = juce::jmin (maxBlockSize, numSamples - start);
+        float* channel = buffer.getWritePointer (0, start);
+        juce::dsp::AudioBlock<float> block (&channel, 1, (size_t) len);
+
+        auto osBlock = oversampler->processSamplesUp (block);
+        renderChunk (osBlock.getChannelPointer (0), start, len, midiIt, midiEnd);
+        oversampler->processSamplesDown (block);
+    }
+
+    for (; midiIt != midiEnd; ++midiIt)
+        handleMidi ((*midiIt).getMessage());
+
+    for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
+        buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+}
+
+void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamples,
+                                         juce::MidiBufferIterator& midiIt, const juce::MidiBufferIterator& midiEnd)
+{
+    acid::VoiceParams vp;
+    vp.tuneCents = pTune->load();
+    vp.decayMs = pDecay->load();
+    vp.accent = pAccent->load();
+    vp.slideMs = pSlide->load();
+
+    for (int i = 0; i < numSamples; ++i)
+    {
+        const int sampleIndex = startSample + i;
+
+        while (midiIt != midiEnd && (*midiIt).samplePosition <= sampleIndex)
+        {
+            handleMidi ((*midiIt).getMessage());
+            ++midiIt;
+        }
+
+        if (seqActive)
+            runSequencer (blockStepPos + sampleIndex * stepsPerSample);
+
+        vp.cutoffHz = cutoffSmooth.getNextValue();
+        vp.resonance = resoSmooth.getNextValue();
+        vp.envMod = envModSmooth.getNextValue();
+        vp.drive = driveSmooth.getNextValue();
+        vp.wave = waveSmooth.getNextValue();
+        voice.setParams (vp);
+
+        const float gain = volumeSmooth.getNextValue();
+        os[2 * i] = voice.render() * gain;
+        os[2 * i + 1] = voice.render() * gain;
+    }
+}
+
+//==============================================================================
+int Acid303AudioProcessor::noteForStep (const acid::Step& s) const noexcept
+{
+    const int transpose = (int) pTranspose->load() + midiTranspose;
+    return juce::jlimit (0, 127, baseNote + s.note + 12 * s.octave + transpose);
+}
+
+void Acid303AudioProcessor::runSequencer (double stepPos)
+{
+    const auto absStep = (long long) std::floor (stepPos);
+    const double frac = stepPos - (double) absStep;
+    const double stepStart = (absStep & 1) ? swingShift : 0.0;
+
+    if (absStep != currentAbsStep)
+    {
+        currentAbsStep = absStep;
+        stepTriggered = false;
+    }
+
+    if (! stepTriggered && frac >= stepStart)
+    {
+        stepTriggered = true;
+        const int index = (int) (((absStep % blockLength) + blockLength) % blockLength);
+        playingStep.store (index, std::memory_order_relaxed);
+
+        const auto step = pattern.get (index);
+        if (step.gate)
+        {
+            const bool legato = seqGate && currentSlide; // le pas précédent glisse vers celui-ci
+            voice.noteOn (noteForStep (step), step.accent, legato);
+            seqGate = true;
+            currentSlide = step.slide;
+        }
+        else
+        {
+            if (seqGate)
+                voice.noteOff();
+            seqGate = false;
+            currentSlide = false;
+        }
+    }
+
+    // Fin de la note (sauf si elle glisse vers la suivante)
+    if (stepTriggered && seqGate && ! currentSlide && frac >= stepStart + gateLength)
+    {
+        voice.noteOff();
+        seqGate = false;
+    }
+}
+
+void Acid303AudioProcessor::stopSequencer()
+{
+    if (seqGate)
+        voice.noteOff();
+    seqGate = false;
+    currentSlide = false;
+    stepTriggered = false;
+    currentAbsStep = LLONG_MIN;
+    playingStep.store (-1, std::memory_order_relaxed);
+}
+
+void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
+{
+    const bool seqOn = lastSeqOn;
+    const int transpose = (int) pTranspose->load();
+
+    if (m.isNoteOn())
+    {
+        if (seqOn)
+        {
+            // Avec le séquenceur : une note MIDI transpose le pattern (C3 = original)
+            midiTranspose = juce::jlimit (-24, 24, m.getNoteNumber() - midiTransposeRoot);
+            return;
+        }
+
+        const int note = m.getNoteNumber();
+        const bool accent = m.getVelocity() >= accentVelocity;
+
+        // retire la note si déjà tenue, puis l'empile
+        int w = 0;
+        for (int r = 0; r < numHeld; ++r)
+            if (held[(size_t) r].note != note)
+                held[(size_t) w++] = held[(size_t) r];
+        numHeld = w;
+        if (numHeld < (int) held.size())
+            held[(size_t) numHeld++] = { note, accent };
+
+        voice.noteOn (juce::jlimit (0, 127, note + transpose), accent, midiGate); // jeu lié = slide
+        midiGate = true;
+    }
+    else if (m.isNoteOff())
+    {
+        if (seqOn)
+            return;
+
+        const int note = m.getNoteNumber();
+        const bool wasTop = numHeld > 0 && held[(size_t) numHeld - 1].note == note;
+
+        int w = 0;
+        for (int r = 0; r < numHeld; ++r)
+            if (held[(size_t) r].note != note)
+                held[(size_t) w++] = held[(size_t) r];
+        numHeld = w;
+
+        if (numHeld == 0)
+        {
+            if (midiGate)
+                voice.noteOff();
+            midiGate = false;
+        }
+        else if (wasTop)
+        {
+            const auto& prev = held[(size_t) numHeld - 1];
+            voice.noteOn (juce::jlimit (0, 127, prev.note + transpose), prev.accent, true);
+        }
+    }
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    {
+        numHeld = 0;
+        if (midiGate)
+            voice.noteOff();
+        midiGate = false;
+    }
+}
+
+//==============================================================================
+void Acid303AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    juce::ValueTree patternTree ("PATTERN");
+    for (int i = 0; i < acid::maxSteps; ++i)
+        patternTree.setProperty ("s" + juce::String (i), (int) pattern.get (i).pack(), nullptr);
+    state.appendChild (patternTree, nullptr);
+
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void Acid303AudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr)
+        return;
+
+    auto state = juce::ValueTree::fromXml (*xml);
+    if (! state.hasType (apvts.state.getType()))
+        return;
+
+    if (auto patternTree = state.getChildWithName ("PATTERN"); patternTree.isValid())
+    {
+        for (int i = 0; i < acid::maxSteps; ++i)
+            if (patternTree.hasProperty ("s" + juce::String (i)))
+                pattern.set (i, acid::Step::unpack ((uint32_t) (int) patternTree["s" + juce::String (i)]));
+        state.removeChild (patternTree, nullptr);
+    }
+
+    apvts.replaceState (state);
+}
+
+//==============================================================================
+juce::AudioProcessorEditor* Acid303AudioProcessor::createEditor()
+{
+    return new Acid303AudioProcessorEditor (*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new Acid303AudioProcessor();
+}

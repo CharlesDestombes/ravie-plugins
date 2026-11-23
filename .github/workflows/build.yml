@@ -1,0 +1,99 @@
+name: Build
+
+# - À chaque push sur main : compile les VST3 Windows, les valide avec pluginval
+#   et publie un zip téléchargeable dans l'onglet "Actions" (section Artifacts).
+# - Sur un tag "v*" (ex. v0.1.0) : en plus, compile la version Mac et crée une
+#   Release GitHub avec les zips à envoyer aux potes.
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: "Compiler aussi la version Mac"
+        type: boolean
+        default: false
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build VST3
+        run: cmake --build build --config Release --parallel --target ravie_vst3
+
+      - name: Validate with pluginval
+        run: |
+          curl -sSL -o pluginval.zip https://github.com/Tracktion/pluginval/releases/latest/download/pluginval_Windows.zip
+          7z x -y -opluginval pluginval.zip > /dev/null
+          for plugin in build/plugins/*/*_artefacts/Release/VST3/*.vst3; do
+            echo "Validating $plugin"
+            ./pluginval/pluginval.exe --strictness-level 7 --validate-in-process --skip-gui-tests --validate "$plugin"
+          done
+
+      - name: Package
+        run: |
+          mkdir -p dist/RAVIE-plugins
+          cp -r build/plugins/*/*_artefacts/Release/VST3/*.vst3 dist/RAVIE-plugins/
+          cp docs/LISEZMOI-installation.txt dist/RAVIE-plugins/
+          cd dist && 7z a -tzip RAVIE-plugins-Windows.zip RAVIE-plugins > /dev/null
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RAVIE-plugins-Windows
+          path: dist/RAVIE-plugins-Windows.zip
+
+  macos:
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.macos
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Configure
+        run: cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+
+      - name: Build VST3
+        run: cmake --build build --config Release --parallel --target ravie_vst3
+
+      - name: Package
+        run: |
+          mkdir -p dist/RAVIE-plugins
+          cp -R build/plugins/*/*_artefacts/Release/VST3/*.vst3 dist/RAVIE-plugins/
+          cp docs/LISEZMOI-installation.txt dist/RAVIE-plugins/
+          cd dist && ditto -c -k --keepParent RAVIE-plugins RAVIE-plugins-macOS.zip
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RAVIE-plugins-macOS
+          path: dist/RAVIE-plugins-macOS.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - uses: softprops/action-gh-release@v3
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

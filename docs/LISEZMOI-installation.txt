@@ -1,0 +1,32 @@
+RΛVIE plugins - Installation
+============================
+
+WINDOWS
+-------
+1. Copie le(s) dossier(s) "*.vst3" (par ex. "RAVIE Acid303.vst3") dans :
+       C:\Program Files\Common Files\VST3\
+2. Dans Ableton : Préférences > Plug-ins > activer "Utiliser le dossier système VST3",
+   puis cliquer sur "Rescanner".
+3. Le plugin apparaît dans le navigateur : Plug-ins > RAVIE.
+
+MAC
+---
+1. Copie le(s) dossier(s) "*.vst3" dans :
+       /Library/Audio/Plug-Ins/VST3/
+2. Les plugins ne sont pas signés par Apple : macOS va les bloquer.
+   Ouvre le Terminal et lance une fois :
+       sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/RAVIE*
+3. Dans Ableton : Préférences > Plug-ins > activer les VST3 système, puis "Rescanner".
+
+
+ACID303 - Mode d'emploi rapide
+------------------------------
+- Mets Acid303 sur une piste MIDI et lance la lecture : le séquenceur suit le tempo d'Ableton.
+- Grille : clique une note pour l'écrire, re-clique la même note pour faire un silence,
+  glisse pour dessiner plusieurs pas. Lignes du bas : OCT (octave), GATE, ACC (accent), SLIDE.
+- RANDOM génère une ligne acid, MUTATE en change quelques pas, CLEAR efface tout.
+- Une note MIDI jouée pendant la lecture transpose le pattern (C3 = hauteur d'origine).
+- Bouton SEQ éteint : Acid303 se joue au clavier / avec un clip MIDI.
+    * notes liées (qui se chevauchent) = slide
+    * vélocité >= 110 = accent
+- Toutes les molettes sont automatisables dans Ableton (cutoff, reso, env mod...).

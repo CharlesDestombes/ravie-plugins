@@ -1,0 +1,70 @@
+# RΛVIE plugins
+
+Collection de plugins VST3 maison pour Ableton (et tout autre DAW compatible VST3),
+faits avec [JUCE](https://juce.com) en C++.
+
+| Plugin | Type | Description |
+|---|---|---|
+| **Acid303** | Instrument | Synthé basse façon TB-303 + séquenceur 16 pas synchronisé au tempo |
+
+## Récupérer les plugins compilés
+
+Pas besoin de compiler soi-même :
+
+- **Dernière version de dev** : onglet *Actions* du repo → dernier build vert → section
+  *Artifacts* → `RAVIE-plugins-Windows`.
+- **Versions publiées** : onglet *Releases*. Pour en publier une :
+  `git tag v0.1.0 && git push origin v0.1.0` (compile Windows + Mac et crée la release).
+
+Instructions d'installation : [`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-installation.txt).
+
+## Structure
+
+```
+ravie-plugins/
+├── libs/JUCE/            JUCE 8 (sous-module git)
+├── shared/include/ravie/ code commun à tous les plugins
+│   ├── dsp/              oscillateur PolyBLEP, filtre ladder...
+│   └── ui/               look & feel RΛVIE
+├── plugins/
+│   └── Acid303/          un dossier par plugin
+├── tools/render/         outil de dev : rendu WAV hors-ligne + capture de l'UI
+└── .github/workflows/    compilation automatique Windows / Mac
+```
+
+## Compiler en local (Windows)
+
+Prérequis : [Visual Studio 2022](https://visualstudio.microsoft.com/) (charge de travail
+« Développement Desktop en C++ »), [CMake](https://cmake.org/) ≥ 3.22 et Git.
+
+```bash
+git clone --recurse-submodules https://github.com/CharlesDestombes/ravie-plugins
+cd ravie-plugins
+cmake -B build
+cmake --build build --config Release --target ravie_vst3
+```
+
+Les VST3 sont dans `build/plugins/<Plugin>/<Plugin>_artefacts/Release/VST3/`.
+Une version *Standalone* (appli autonome) d'Acid303 existe aussi : cible `Acid303_Standalone`.
+
+### Outil de rendu hors-ligne
+
+```bash
+cmake -B build -DRAVIE_BUILD_TOOLS=ON
+cmake --build build --config Release --target Acid303Render
+Acid303Render acid.wav 138 8            # 8 mesures à 138 BPM, pattern par défaut
+Acid303Render acid.wav 140 8 --random   # pattern aléatoire
+Acid303Render --ui capture.png          # capture de l'interface
+```
+
+## Ajouter un nouveau plugin
+
+1. Copier `plugins/Acid303` vers `plugins/MonPlugin`, renommer les classes.
+2. Dans son `CMakeLists.txt` : changer le nom de cible, `PRODUCT_NAME`, `BUNDLE_ID` et
+   **`PLUGIN_CODE`** (4 caractères, unique pour chaque plugin).
+3. Ajouter `add_subdirectory(plugins/MonPlugin)` dans le `CMakeLists.txt` racine.
+
+## Licences
+
+- Code JUCE utilisé sous la licence JUCE 8 *Starter* (gratuite sous un seuil de revenus).
+- SDK VST3 de Steinberg sous licence MIT (depuis la version 3.8).
