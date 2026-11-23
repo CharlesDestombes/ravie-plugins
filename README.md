@@ -8,6 +8,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Acid303** | Instrument | Synthé basse façon TB-303 + séquenceur 16 pas synchronisé au tempo |
 | **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
 | **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
+| **Hammer** | Instrument | Générateur de kick gabber / hardcore : enveloppe de pitch, queue, click, chaîne de distorsion, presets |
 
 ## Récupérer les plugins compilés
 
@@ -26,13 +27,14 @@ Instructions d'installation : [`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-i
 ravie-plugins/
 ├── libs/JUCE/            JUCE 8 (sous-module git)
 ├── shared/include/ravie/ code commun à tous les plugins
-│   ├── dsp/              oscillateur PolyBLEP, filtres ladder / diode ladder, delay ping-pong,
-│   │                     aléatoire lissé, limiteur de sécurité
-│   └── ui/               look & feel RΛVIE
+│   ├── dsp/              oscillateur PolyBLEP, filtres ladder / diode ladder, biquad,
+│   │                     delay ping-pong, aléatoire lissé, limiteur de sécurité
+│   └── ui/               look & feel RΛVIE, sélecteur à cases
 ├── plugins/
 │   ├── Acid303/          un dossier par plugin
 │   ├── AcidFilter/
-│   └── Rift/
+│   ├── Rift/
+│   └── Hammer/
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
 ```
@@ -67,6 +69,11 @@ AcidFilterRender --ui capture.png
 
 RiftRender out.wav 120 8 --dry dry.wav --ui capture.png   # boucle de test + capture du nuage
 RiftRender out.wav 170 16 --stress --mix 1                # réglages extrêmes (test de stabilité)
+
+HammerRender presets presets.wav          # une frappe de chaque preset d'usine
+HammerRender loop loop.wav TERROR 200     # 4 mesures en 4/4 avec un preset
+HammerRender ui capture.png "ROTTERDAM 95"
+HammerRender stress                       # combinaisons extrêmes + rafales de notes
 ```
 
 ## Ajouter un nouveau plugin

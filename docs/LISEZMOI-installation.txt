@@ -71,3 +71,26 @@ RIFT - Mode d'emploi rapide
 - FREEZE : fige le son capturé (et la reverb) -> nappe infinie à jouer avec les grains.
 - DICE tire au sort une nouvelle texture. INIT remet tout par défaut.
 - Un limiteur de sécurité empêche le niveau d'exploser même avec tous les feedbacks à fond.
+
+
+HAMMER - Mode d'emploi rapide
+-----------------------------
+- Instrument : mets-le sur une piste MIDI. Chaque note déclenche un kick ; un nouveau kick
+  coupe proprement le précédent. Le gros pad HIT permet d'écouter sans clavier.
+- KEY allumé : le kick prend la hauteur de la note jouée (C1 = 65 Hz) -> accorde ton kick
+  sur la tonalité du morceau. KEY éteint : hauteur fixe (C1), seul TUNE compte.
+- PITCH ENVELOPE : START (de combien de demi-tons le kick part au-dessus de la note),
+  TIME (vitesse de la descente), CURVE (EXPO = classique, ZOOM = chute raide puis longue
+  traîne), DROP (le kick continue de descendre pendant toute la queue).
+- BODY / TAIL : WAVE (sinus pur -> sinus saturé), ATTACK, HOLD (partie pleine),
+  TAIL (longueur de la queue), SHAPE (FAT = gros sustain, PUNCH = queue sèche), VELO.
+- CLICK : bruit filtré très court pour l'attaque (LEVEL, TONE).
+- DISTORTION CHAIN, dans l'ordre :
+    DRIVE (1re saturation) > BITE + FREQ (boost des médiums, le "mordant") >
+    TYPE + AMOUNT (2e distorsion : TUBE chaude, HARD écrêtage gabber, FOLD repliement
+    métallique, RECT fuzz asymétrique) > TONE (passe-bas) > CRUSH (bits + échantillonnage).
+- OUT : OUTPUT et CLIP (écrêteur final à -0.3 dBFS, à garder allumé pour du gabber).
+- L'écran montre le kick exact (forme d'onde + courbe de pitch en blanc) et se met à jour
+  à chaque réglage. Infos : longueur, hauteurs départ > note > fin, niveau crête.
+- PRESETS : < > pour parcourir, SAVE pour enregistrer le tien. Les presets perso sont rangés
+  dans Documents/RAVIE/Hammer Presets (fichiers .hammer, à partager avec tes potes !).

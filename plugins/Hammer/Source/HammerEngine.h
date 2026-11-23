@@ -1,0 +1,310 @@
+#pragma once
+
+#include <juce_dsp/juce_dsp.h>
+#include <ravie/dsp/Biquad.h>
+#include <ravie/dsp/Random.h>
+
+#include <cmath>
+
+namespace hammer
+{
+enum class DistType { tube = 0, hard = 1, fold = 2, rect = 3 };
+
+/** Tous les réglages d'un kick. */
+struct KickParams
+{
+    // Pitch
+    float tuneSt = 0.0f;        // décalage par rapport à la note jouée
+    bool keyTrack = true;       // la hauteur suit la note MIDI (sinon fixée sur C1 = 65 Hz)
+    float pitchStartSt = 36.0f; // hauteur de départ au-dessus de la note
+    float pitchTimeMs = 35.0f;  // durée du balayage
+    float pitchCurve = 0.3f;    // 0 = exponentiel, 1 = "zoom" (chute raide + longue traîne)
+    float tailDropSt = 2.0f;    // chute de hauteur supplémentaire sur toute la queue
+
+    // Amplitude
+    float attackMs = 0.5f;
+    float holdMs = 60.0f;
+    float tailMs = 450.0f;
+    float tailShape = 0.5f;     // 0 = gros sustain, 1 = punch
+    float wave = 0.2f;          // 0 = sinus pur, 1 = sinus saturé (presque carré)
+    float velSens = 0.3f;
+
+    // Click
+    float click = 0.4f;
+    float clickTone = 4000.0f;
+
+    // Distorsion
+    float drive = 0.6f;         // étage 1 (tanh)
+    float bite = 0.4f;          // boost de médiums entre les deux étages
+    float biteFreq = 700.0f;
+    DistType type = DistType::hard;
+    float amount = 0.5f;        // étage 2
+    float toneHz = 9000.0f;     // passe-bas après distorsion
+    float crush = 0.0f;         // bits + sous-échantillonnage
+
+    float outputDb = -6.0f;
+    bool clip = true;
+
+    float totalLengthMs() const noexcept { return attackMs + holdMs + tailMs; }
+
+    /** Hauteur (en demi-tons au-dessus de la note de base) à l'instant t (secondes). */
+    float pitchOffsetAt (float t) const noexcept
+    {
+        const float tau = pitchTimeMs * 0.001f;
+        const float expo = std::exp (-t / tau);
+        const float zoom = 1.0f / (1.0f + 4.0f * t / tau);
+        const float e = expo + (zoom - expo) * pitchCurve;
+        const float drop = tailDropSt * std::min (1.0f, t / (totalLengthMs() * 0.001f));
+        return pitchStartSt * e - drop;
+    }
+
+    /** Enveloppe d'amplitude à l'instant t (secondes), 0 après la fin. */
+    float ampAt (float t) const noexcept
+    {
+        const float a = attackMs * 0.001f, h = holdMs * 0.001f, tl = tailMs * 0.001f;
+        if (t < a)
+            return t / a;
+        if (t < a + h)
+            return 1.0f;
+        const float x = (t - a - h) / tl;
+        if (x >= 1.0f)
+            return 0.0f;
+        const float k = std::exp (std::log (0.35f) + tailShape * (std::log (5.0f) - std::log (0.35f)));
+        return std::pow (1.0f - x, k);
+    }
+};
+
+//==============================================================================
+/** Une frappe de kick (corps + click), calculée au taux suréchantillonné. */
+class KickVoice
+{
+public:
+    void prepare (double sampleRate) noexcept
+    {
+        fs = (float) sampleRate;
+        dt = 1.0f / fs;
+        active = false;
+    }
+
+    void trigger (float hz, float gain) noexcept
+    {
+        baseHz = hz;
+        velocityGain = gain;
+        t = 0.0f;
+        phase = 0.0;
+        fadeOut = 1.0f;
+        releasing = false;
+        clickLp = clickHp = 0.0f;
+        active = true;
+    }
+
+    /** Fondu de sortie très court (quand un nouveau kick coupe celui-ci). */
+    void choke() noexcept { releasing = true; }
+
+    bool isActive() const noexcept { return active; }
+
+    float render (const KickParams& p, ravie::dsp::FastRandom& rng) noexcept
+    {
+        if (! active)
+            return 0.0f;
+
+        // Hauteur
+        const float st = p.pitchOffsetAt (t);
+        const float hz = std::min (baseHz * std::exp2 (st / 12.0f), fs * 0.45f);
+        phase += hz * dt;
+        phase -= std::floor (phase);
+        float body = std::sin (6.2831853f * (float) phase);
+        if (p.wave > 0.001f)
+        {
+            const float k = 1.0f + p.wave * 6.0f;
+            body = std::tanh (body * k) / std::tanh (k);
+        }
+
+        // Amplitude
+        const float amp = p.ampAt (t);
+
+        // Click : bruit filtré très court
+        float clk = 0.0f;
+        if (t < 0.012f && p.click > 0.0f)
+        {
+            const float n = rng.nextBipolar();
+            const float aLp = 1.0f - std::exp (-6.2831853f * std::min (p.clickTone * 1.5f, fs * 0.45f) * dt);
+            const float aHp = 1.0f - std::exp (-6.2831853f * p.clickTone * 0.35f * dt);
+            clickLp += (n - clickLp) * aLp;
+            clickHp += (clickLp - clickHp) * aHp;
+            clk = (clickLp - clickHp) * std::exp (-t / 0.0018f) * p.click * 2.5f;
+        }
+
+        if (releasing)
+        {
+            fadeOut -= dt / 0.004f;
+            if (fadeOut <= 0.0f)
+                active = false;
+        }
+
+        t += dt;
+        if (t * 1000.0f > p.totalLengthMs())
+            active = false;
+
+        return (body * amp + clk) * velocityGain * std::max (0.0f, fadeOut);
+    }
+
+private:
+    float fs = 192000.0f, dt = 1.0f / 192000.0f;
+    float t = 0.0f, baseHz = 55.0f, velocityGain = 1.0f, fadeOut = 1.0f;
+    double phase = 0.0;
+    float clickLp = 0.0f, clickHp = 0.0f;
+    bool active = false, releasing = false;
+};
+
+//==============================================================================
+/**
+    Moteur complet : 2 voix (pour couper proprement un kick par le suivant),
+    chaîne de distorsion suréchantillonnée x4, puis crush, anti-DC, volume et clipper.
+    Utilisé à la fois par le plugin et par l'affichage de la forme d'onde.
+*/
+class HammerEngine
+{
+public:
+    void prepare (double sampleRate, int maxBlockSize)
+    {
+        fs = sampleRate;
+        oversampler = std::make_unique<juce::dsp::Oversampling<float>> (
+            1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
+        oversampler->initProcessing ((size_t) juce::jmax (1, maxBlockSize));
+        osRate = fs * 4.0;
+        for (auto& v : voices)
+            v.prepare (osRate);
+        reset();
+        dcR = 1.0f - (float) (6.2831853 * 12.0 / fs);
+    }
+
+    void reset()
+    {
+        if (oversampler != nullptr)
+            oversampler->reset();
+        biteEq.reset();
+        toneLp.reset();
+        dcX = dcY = 0.0f;
+        holdCounter = 0;
+        heldSample = 0.0f;
+        coefsValid = false;
+    }
+
+    float getLatencySamples() const { return oversampler != nullptr ? oversampler->getLatencyInSamples() : 0.0f; }
+
+    void setParams (const KickParams& p) noexcept
+    {
+        const bool eqChanged = ! coefsValid || std::abs (p.bite - params.bite) > 1.0e-4f
+                            || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f;
+        params = p;
+        if (eqChanged)
+        {
+            biteEq.setPeak (osRate, p.biteFreq, 0.9, p.bite * 18.0);
+            toneLp.setLowpass (osRate, p.toneHz, 0.707);
+            coefsValid = true;
+        }
+    }
+
+    void trigger (int midiNote, float velocity01) noexcept
+    {
+        const int note = params.keyTrack ? midiNote : 36;
+        const float hz = 440.0f * std::exp2 (((float) note + params.tuneSt - 69.0f) / 12.0f);
+        const float gain = 1.0f - params.velSens + params.velSens * velocity01;
+
+        // L'ancienne voix est coupée en douceur (4 ms), la nouvelle démarre
+        voices[(size_t) current].choke();
+        current = 1 - current;
+        voices[(size_t) current].trigger (hz, gain);
+    }
+
+    bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive(); }
+
+    /** Rend numSamples échantillons mono dans out (écrase son contenu). */
+    void process (float* out, int numSamples) noexcept
+    {
+        std::fill (out, out + numSamples, 0.0f);
+        juce::dsp::AudioBlock<float> block (&out, 1, (size_t) numSamples);
+        auto os = oversampler->processSamplesUp (block);
+        float* x = os.getChannelPointer (0);
+        const int n = (int) os.getNumSamples();
+
+        const float drive1 = juce::Decibels::decibelsToGain (params.drive * 36.0f);
+        const float drive2 = 1.0f + params.amount * params.amount * 29.0f;
+
+        for (int i = 0; i < n; ++i)
+        {
+            float s = voices[0].render (params, rng) + voices[1].render (params, rng);
+            s = std::tanh (s * drive1);       // étage 1
+            s = biteEq.process (s);            // "bite" : boost de médiums
+            s = shape (s * drive2);            // étage 2
+            x[i] = toneLp.process (s);         // tonalité
+        }
+
+        oversampler->processSamplesDown (block);
+
+        // Crush, anti-DC, volume, clipper (au taux de l'hôte)
+        const int holdLen = 1 + (int) std::round (params.crush * params.crush * 15.0f);
+        const float levels = std::exp2 (16.0f - params.crush * 12.0f);
+        const float gain = juce::Decibels::decibelsToGain (params.outputDb);
+
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float s = out[i];
+            if (params.crush > 0.001f)
+            {
+                if (--holdCounter <= 0)
+                {
+                    heldSample = std::round (s * levels) / levels;
+                    holdCounter = holdLen;
+                }
+                s = heldSample;
+            }
+
+            const float y = s - dcX + dcR * dcY;
+            dcX = s;
+            dcY = y;
+
+            s = y * gain;
+            if (params.clip)
+                s = juce::jlimit (-0.966f, 0.966f, s); // -0.3 dBFS
+            out[i] = s;
+        }
+    }
+
+private:
+    float shape (float x) const noexcept
+    {
+        switch (params.type)
+        {
+            case DistType::tube:
+            {
+                const float bias = 0.35f * params.amount;
+                return (std::tanh (x + bias) - std::tanh (bias)) / (1.0f + bias);
+            }
+            case DistType::hard:
+                return juce::jlimit (-1.0f, 1.0f, x);
+            case DistType::fold:
+                return std::sin (x * 1.5707963f);
+            case DistType::rect:
+            {
+                const float y = std::tanh (x);
+                return y > 0.0f ? y : y * 0.25f;
+            }
+        }
+        return x;
+    }
+
+    std::array<KickVoice, 2> voices;
+    int current = 0;
+    KickParams params;
+    std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
+    ravie::dsp::Biquad biteEq, toneLp;
+    ravie::dsp::FastRandom rng { 0xBADA55u };
+    double fs = 44100.0, osRate = 176400.0;
+    float dcX = 0.0f, dcY = 0.0f, dcR = 0.999f;
+    int holdCounter = 0;
+    float heldSample = 0.0f;
+    bool coefsValid = false;
+};
+} // namespace hammer
