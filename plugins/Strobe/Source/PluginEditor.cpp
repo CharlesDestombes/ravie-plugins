@@ -1,0 +1,311 @@
+#include "PluginEditor.h"
+
+using namespace ravie::ui;
+
+//==============================================================================
+void StepLevelEditor::timerCallback()
+{
+    const int ps = processor.playingStep.load();
+    const auto v = processor.gate.getVersion();
+    const int len = processor.getPatternLength();
+    const bool st = processor.isStereoMode();
+    if (ps != lastPlaying || v != lastVersion || len != lastLength || st != lastStereo)
+    {
+        lastPlaying = ps;
+        lastVersion = v;
+        lastLength = len;
+        lastStereo = st;
+        repaint();
+    }
+}
+
+void StepLevelEditor::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto area = barsArea();
+    const int length = processor.getPatternLength();
+    const int playing = processor.playingStep.load();
+    const bool stereo = processor.isStereoMode();
+    const float w = area.getWidth() / (float) strobe::maxSteps;
+
+    g.setColour (background);
+    g.fillRect (area);
+    for (float level : { 0.25f, 0.5f, 0.75f })
+    {
+        g.setColour (outline);
+        g.drawHorizontalLine ((int) (area.getBottom() - level * area.getHeight()), area.getX(), area.getRight());
+    }
+
+    g.setFont (monoFont (9.0f, true));
+    for (int i = 0; i < strobe::maxSteps; ++i)
+    {
+        const auto col = juce::Rectangle<float> (area.getX() + (float) i * w, area.getY(), w, area.getHeight());
+        const bool active = i < length;
+        const float v = processor.gate.get (i);
+
+        if (i % 4 == 0 && i > 0)
+        {
+            g.setColour (outlineStrong);
+            g.fillRect (juce::Rectangle<float> (col.getX() - 1.0f, area.getY(), 2.0f, area.getHeight()));
+        }
+        if (i == playing)
+        {
+            g.setColour (accent.withAlpha (0.15f));
+            g.fillRect (col);
+        }
+
+        auto bar = col.reduced (2.0f, 0.0f);
+        bar = bar.withTop (bar.getBottom() - v * bar.getHeight());
+        const auto c = (stereo && i % 2 == 1) ? accentBright : accent;
+        g.setColour (c.withAlpha (active ? 1.0f : 0.2f));
+        g.fillRect (bar);
+        if (v > 0.0f)
+        {
+            g.setColour (highlight.withAlpha (active ? 0.9f : 0.2f));
+            g.fillRect (bar.withHeight (2.0f));
+        }
+
+        // Numéro + côté en mode stéréo
+        auto num = juce::Rectangle<float> (col.getX(), 0.0f, w, 14.0f);
+        if (i == playing)
+        {
+            g.setColour (accent);
+            g.fillRect (num.reduced (1.0f, 0.0f));
+        }
+        g.setColour (i == playing ? highlight : (active ? (i % 4 == 0 ? text : textDim) : outline));
+        g.drawText (stereo ? juce::String (i % 2 == 0 ? "L" : "R") : juce::String (i + 1), num, juce::Justification::centred);
+    }
+
+    g.setColour (outlineStrong);
+    g.drawRect (area, 1.0f);
+}
+
+void StepLevelEditor::paintAt (juce::Point<float> p, bool toggle)
+{
+    const auto area = barsArea();
+    const int i = juce::jlimit (0, strobe::maxSteps - 1, (int) ((p.x - area.getX()) / (area.getWidth() / (float) strobe::maxSteps)));
+    if (toggle)
+    {
+        if (i != lastToggled)
+            processor.gate.set (i, processor.gate.get (i) > 0.0f ? 0.0f : 1.0f);
+        lastToggled = i;
+        return;
+    }
+    const float v = juce::jlimit (0.0f, 1.0f, (area.getBottom() - p.y) / area.getHeight());
+    processor.gate.set (i, v < 0.04f ? 0.0f : v);
+}
+
+void StepLevelEditor::mouseDown (const juce::MouseEvent& e)
+{
+    lastToggled = -1;
+    paintAt (e.position, e.mods.isRightButtonDown());
+}
+
+void StepLevelEditor::mouseDrag (const juce::MouseEvent& e) { paintAt (e.position, e.mods.isRightButtonDown()); }
+
+//==============================================================================
+juce::Point<float> CurveEditor::toScreen (strobe::PumpCurve::Point p) const
+{
+    const auto r = plot();
+    return { r.getX() + p.x * r.getWidth(), r.getBottom() - p.y * r.getHeight() };
+}
+
+strobe::PumpCurve::Point CurveEditor::fromScreen (juce::Point<float> s) const
+{
+    const auto r = plot();
+    return { (s.x - r.getX()) / r.getWidth(), (r.getBottom() - s.y) / r.getHeight() };
+}
+
+int CurveEditor::hitPoint (juce::Point<float> s) const
+{
+    const auto& pts = processor.pump.getPoints();
+    for (int i = 0; i < (int) pts.size(); ++i)
+        if (toScreen (pts[(size_t) i]).getDistanceFrom (s) < 9.0f)
+            return i;
+    return -1;
+}
+
+void CurveEditor::mouseDown (const juce::MouseEvent& e)
+{
+    dragging = hitPoint (e.position);
+    if (dragging < 0 && plot().expanded (4.0f).contains (e.position))
+        dragging = processor.pump.addPoint (fromScreen (e.position));
+}
+
+void CurveEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging >= 0)
+        processor.pump.movePoint (dragging, fromScreen (e.position));
+}
+
+void CurveEditor::mouseDoubleClick (const juce::MouseEvent& e)
+{
+    const int i = hitPoint (e.position);
+    if (i > 0)
+        processor.pump.removePoint (i);
+    dragging = -1;
+}
+
+void CurveEditor::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto r = plot();
+    g.setColour (background);
+    g.fillRect (getLocalBounds().toFloat());
+
+    // Grille : 4 subdivisions
+    for (int i = 1; i < 4; ++i)
+    {
+        g.setColour (outline);
+        g.drawVerticalLine ((int) (r.getX() + r.getWidth() * (float) i / 4.0f), r.getY(), r.getBottom());
+        g.drawHorizontalLine ((int) (r.getY() + r.getHeight() * (float) i / 4.0f), r.getX(), r.getRight());
+    }
+
+    // Courbe
+    juce::Path path, fill;
+    for (int px = 0; px <= (int) r.getWidth(); ++px)
+    {
+        const float x = (float) px / r.getWidth();
+        const auto s = toScreen ({ x, processor.pump.evaluate (x) });
+        if (px == 0)
+        {
+            path.startNewSubPath (s);
+            fill.startNewSubPath (r.getX(), r.getBottom());
+        }
+        else
+            path.lineTo (s);
+        fill.lineTo (s);
+    }
+    fill.lineTo (r.getRight(), r.getBottom());
+    fill.closeSubPath();
+    g.setGradientFill (juce::ColourGradient (accent.withAlpha (0.35f), 0, r.getY(), accent.withAlpha (0.03f), 0, r.getBottom(), false));
+    g.fillPath (fill);
+    g.setColour (accentBright);
+    g.strokePath (path, juce::PathStrokeType (2.0f));
+
+    // Points
+    for (auto& p : processor.pump.getPoints())
+    {
+        const auto s = toScreen (p);
+        g.setColour (highlight);
+        g.fillRect (juce::Rectangle<float> (8.0f, 8.0f).withCentre (s));
+        g.setColour (background);
+        g.drawRect (juce::Rectangle<float> (8.0f, 8.0f).withCentre (s), 1.0f);
+    }
+
+    // Tête de lecture
+    const float phase = processor.pumpPhase.load();
+    if (phase >= 0.0f)
+    {
+        const auto s = toScreen ({ phase, processor.pump.evaluate (phase) });
+        g.setColour (highlight.withAlpha (0.4f));
+        g.drawVerticalLine ((int) s.x, r.getY(), r.getBottom());
+        g.setColour (accent);
+        g.fillEllipse (juce::Rectangle<float> (12.0f, 12.0f).withCentre (s));
+    }
+
+    g.setColour (outlineStrong);
+    g.drawRect (getLocalBounds().toFloat(), 1.0f);
+    g.setColour (textDim);
+    g.setFont (monoFont (9.0f));
+    g.drawText ("CLIC = AJOUTER  /  GLISSER = DEPLACER  /  DOUBLE-CLIC = SUPPRIMER", r.reduced (4.0f).removeFromTop (12.0f),
+                juce::Justification::topLeft);
+}
+
+//==============================================================================
+StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
+    : AudioProcessorEditor (&p), processor (p), steps (p), curve (p)
+{
+    setLookAndFeel (&lookAndFeel);
+    auto& s = processor.apvts;
+    gateKnobs[0].attach (*this, s, "length", "LENGTH");
+    gateKnobs[1].attach (*this, s, "swing", "SWING");
+    gateKnobs[2].attach (*this, s, "smooth", "SMOOTH");
+    gateKnobs[3].attach (*this, s, "duty", "DUTY");
+    gateKnobs[4].attach (*this, s, "depth", "DEPTH");
+    pumpKnobs[0].attach (*this, s, "pdepth", "PUMP");
+    pumpKnobs[1].attach (*this, s, "mix", "MIX");
+    pumpKnobs[2].attach (*this, s, "output", "OUTPUT");
+    rateChoice.attach (*this, s, "rate", "GATE RATE");
+    pumpRateChoice.attach (*this, s, "prate", "PUMP RATE");
+    stereoToggle.attach (*this, s, "stereo", "L / R");
+
+    const auto gateNames = strobe::GatePattern::presetNames();
+    for (int i = 0; i < gateNames.size(); ++i)
+    {
+        auto* b = gatePresetButtons.add (new juce::TextButton (gateNames[i]));
+        b->onClick = [this, i] { processor.gate.loadPreset (i); };
+        addAndMakeVisible (b);
+    }
+    const auto curveNames = strobe::PumpCurve::presetNames();
+    for (int i = 0; i < curveNames.size(); ++i)
+    {
+        auto* b = curvePresetButtons.add (new juce::TextButton (curveNames[i]));
+        b->onClick = [this, i] { processor.pump.loadPreset (i); };
+        addAndMakeVisible (b);
+    }
+
+    addAndMakeVisible (steps);
+    addAndMakeVisible (curve);
+    setSize (1060, 676);
+}
+
+StrobeAudioProcessorEditor::~StrobeAudioProcessorEditor() { setLookAndFeel (nullptr); }
+
+void StrobeAudioProcessorEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::background);
+    drawPluginHeader (g, getWidth(), "STROBE", "TRANCE GATE // HAND-DRAWN PUMP");
+    drawPanel (g, gatePanel.toFloat(), "GATE");
+    drawPanel (g, pumpPanel.toFloat(), "PUMP CURVE");
+    drawPanel (g, controlPanel.toFloat(), "CONTROLS");
+    drawSerialPlate (g, getLocalBounds(), "RVE-ST01 / V" + juce::String (JucePlugin_VersionString));
+}
+
+void StrobeAudioProcessorEditor::resized()
+{
+    constexpr int kw = 76;
+    auto area = getLocalBounds().reduced (16);
+    area.removeFromTop (56);
+
+    gatePanel = area.removeFromTop (230);
+    {
+        auto r = gatePanel.reduced (22, 10).withTrimmedTop (16);
+        auto buttons = r.removeFromTop (26);
+        for (auto* b : gatePresetButtons)
+            b->setBounds (buttons.removeFromLeft (100).reduced (2, 0));
+        r.removeFromTop (6);
+        steps.setBounds (r);
+    }
+    area.removeFromTop (10);
+
+    pumpPanel = area.removeFromLeft (470);
+    {
+        auto r = pumpPanel.reduced (22, 10).withTrimmedTop (16);
+        auto buttons = r.removeFromBottom (26);
+        for (auto* b : curvePresetButtons)
+            b->setBounds (buttons.removeFromLeft (84).reduced (2, 0));
+        r.removeFromBottom (6);
+        curve.setBounds (r);
+    }
+    area.removeFromLeft (10);
+
+    controlPanel = area;
+    auto r = controlPanel.reduced (22, 8).withTrimmedTop (18);
+    auto top = r.removeFromTop (r.getHeight() / 2);
+    {
+        auto col = top.removeFromLeft (100);
+        rateChoice.setBounds (col.withTrimmedTop (16));
+        top.removeFromLeft (6);
+        layoutKnobs (top, gateKnobs, kw);
+    }
+    {
+        auto col = r.removeFromLeft (100);
+        pumpRateChoice.setBounds (col.withTrimmedTop (16).removeFromTop (44));
+        col.removeFromTop (60);
+        r.removeFromLeft (6);
+        layoutKnobs (r.removeFromLeft (3 * kw), pumpKnobs, kw);
+        r.removeFromLeft (10);
+        stereoToggle.button.setBounds (r.removeFromTop (60).withTrimmedTop (26).withHeight (28).withWidth (100));
+    }
+}

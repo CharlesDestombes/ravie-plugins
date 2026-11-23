@@ -118,3 +118,17 @@ SHRED - Mode d'emploi rapide
   DECAY : chaque répétition un peu moins forte.
 - LOCK : garde la même syllabe pendant tout le pattern (capturée au pas 1).
 - La zone violette montre la syllabe qui est rejouée.
+
+
+STROBE - Mode d'emploi rapide
+-----------------------------
+- Effet audio : trance gate + pump de sidechain, synchronisés au tempo d'Ableton.
+  Transport arrêté = le son passe sans traitement.
+- GATE : dessine le niveau de chaque pas à la souris (clic droit = on/off).
+  Presets : TRANCE A / B, 16THS, OFFBEAT, RANDOM, CLEAR.
+  GATE RATE (1/8, 1/16, 1/32, 1/16T), LENGTH (1 à 32 pas), SWING,
+  SMOOTH (douceur des fronts, en ms), DUTY (durée d'ouverture dans chaque pas), DEPTH.
+  L / R : mode ping-pong, les pas pairs à gauche, les impairs à droite.
+- PUMP CURVE : dessine la forme du "pompage" sur la durée de PUMP RATE (1/8 à 1 mesure).
+  Clic dans le vide = ajouter un point, glisser = déplacer, double-clic = supprimer.
+  Presets : DUCK (sidechain classique), HARD, BOUNCE, SAW, FLAT. PUMP = profondeur.

@@ -25,6 +25,7 @@ add_subdirectory(plugins/AcidFilter)
 add_subdirectory(plugins/Rift)
 add_subdirectory(plugins/Hammer)
 add_subdirectory(plugins/Shred)
+add_subdirectory(plugins/Strobe)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -33,4 +34,5 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-rift)
     add_subdirectory(tools/render-hammer)
     add_subdirectory(tools/render-shred)
+    add_subdirectory(tools/render-strobe)
 endif()

@@ -10,6 +10,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
 | **Hammer** | Instrument | Générateur de kick gabber / hardcore : enveloppe de pitch, queue, click, chaîne de distorsion, presets |
 | **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll) calées sur le tempo |
+| **Strobe** | Effet | Trance gate 32 pas (niveaux, swing, smoothing, ping-pong) + pump de sidechain dessiné à la main |
 
 ## Récupérer les plugins compilés
 
