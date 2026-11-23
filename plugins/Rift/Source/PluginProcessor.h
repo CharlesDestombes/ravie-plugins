@@ -1,0 +1,108 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/PingPongDelay.h>
+#include <ravie/dsp/Random.h>
+#include <ravie/dsp/SafetyLimiter.h>
+
+#include "GrainEngine.h"
+
+#include <climits>
+
+class RiftAudioProcessor : public juce::AudioProcessor
+{
+public:
+    RiftAudioProcessor();
+    ~RiftAudioProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+
+    const juce::String getName() const override { return "RAVIE Rift"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 8.0; }
+
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static const juce::StringArray rateChoices, delayChoices;
+
+    juce::AudioProcessorValueTreeState apvts;
+
+    // --- Données pour l'affichage du nuage (écrites par l'audio, lues par l'UI) ---
+    static constexpr int numPeakBins = 512;
+    std::array<std::atomic<uint64_t>, rift::maxGrains> visGrains {};
+    std::array<std::atomic<float>, numPeakBins> peaks {};
+    std::atomic<int> visWritePos { 0 };
+    std::atomic<int> visBufferSize { 1 };
+    std::atomic<bool> visFrozen { false };
+    std::atomic<int> visStutter { 0 }; // compteur incrémenté à chaque stutter
+
+private:
+    void updatePeaks (float l, float r) noexcept;
+
+    rift::CaptureBuffer capture;
+    rift::GrainEngine grains;
+    rift::Stutter stutter;
+    ravie::dsp::PingPongDelay delay;
+    juce::Reverb reverb;
+    ravie::dsp::SafetyLimiter wetLimiter;
+    ravie::dsp::FastRandom rng { 0xC0FFEEu };
+    std::array<ravie::dsp::SmoothRandom, 4> drift;
+
+    double sampleRate = 44100.0;
+
+    // Paramètres
+    std::atomic<float>* pSize = nullptr;
+    std::atomic<float>* pDensity = nullptr;
+    std::atomic<float>* pSpray = nullptr;
+    std::atomic<float>* pPitch = nullptr;
+    std::atomic<float>* pSpread = nullptr;
+    std::atomic<float>* pReverse = nullptr;
+    std::atomic<float>* pWidth = nullptr;
+    std::atomic<float>* pShape = nullptr;
+    std::atomic<float>* pStutter = nullptr;
+    std::atomic<float>* pRate = nullptr;
+    std::atomic<float>* pSync = nullptr;
+    std::atomic<float>* pChaos = nullptr;
+    std::atomic<float>* pDelayTime = nullptr;
+    std::atomic<float>* pDelayFb = nullptr;
+    std::atomic<float>* pDelayMix = nullptr;
+    std::atomic<float>* pReverbSize = nullptr;
+    std::atomic<float>* pReverbMix = nullptr;
+    std::atomic<float>* pTone = nullptr;
+    std::atomic<float>* pFeedback = nullptr;
+    std::atomic<float>* pCloud = nullptr;
+    std::atomic<float>* pFreeze = nullptr;
+    std::atomic<float>* pMix = nullptr;
+    std::atomic<float>* pOutput = nullptr;
+
+    juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth;
+
+    // État
+    float grainCountdown = 0.0f;
+    float grainNorm = 1.0f;
+    long long lastTick = LLONG_MIN;
+    float fbL = 0.0f, fbR = 0.0f;
+    float stutterGain = 0.0f;
+    float toneLpL = 0.0f, toneLpR = 0.0f, toneHpL = 0.0f, toneHpR = 0.0f;
+    int peakBin = 0;
+    float peakAccum = 0.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RiftAudioProcessor)
+};

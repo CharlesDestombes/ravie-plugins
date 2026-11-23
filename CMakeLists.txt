@@ -21,9 +21,11 @@ add_custom_target(ravie_vst3)
 
 add_subdirectory(plugins/Acid303)
 add_subdirectory(plugins/AcidFilter)
+add_subdirectory(plugins/Rift)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render)
     add_subdirectory(tools/render-acidfilter)
+    add_subdirectory(tools/render-rift)
 endif()

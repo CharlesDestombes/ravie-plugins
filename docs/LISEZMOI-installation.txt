@@ -49,3 +49,25 @@ ACIDFILTER - Mode d'emploi rapide
     * INPUT : suit le niveau du signal entrant (effet auto-wah). Régler SENS.
 - La courbe en haut montre la réponse du filtre en direct ; la barre ENV montre l'enveloppe.
 - MIX permet le filtrage parallèle (mélange sec / filtré).
+
+
+RIFT - Mode d'emploi rapide
+---------------------------
+- Effet audio : RIFT enregistre en continu les 6 dernières secondes du son qui le traverse
+  et les réinjecte en "nuage" de petits grains, plus du glitch, du delay et de la reverb.
+- L'écran CLOUD montre la forme d'onde capturée (à droite = maintenant) et chaque grain :
+  sa position dans le passé, sa hauteur (+12 = une octave au-dessus). Blanc = grain à l'envers.
+- GRAIN :
+    SIZE (longueur des grains), DENSITY (grains par seconde), SPRAY (jusqu'où ils vont piocher
+    dans le passé), PITCH, SPREAD (octaves / quintes aléatoires = effet "shimmer"),
+    REVERSE (proportion de grains à l'envers), WIDTH (stéréo), SHAPE (doux > dur/glitch),
+    CLOUD (quantité de grains dans l'effet), FEEDBACK (réinjecte l'effet dans le nuage).
+- GLITCH :
+    STUTTER = probabilité, à chaque division de RATE, de répéter le dernier bout de son
+    (x2, x4, x8, parfois à l'envers ou en vitesse de bande x2 / x0.5).
+    SYNC = les grains naissent sur la grille de tempo. CHAOS = les réglages dérivent tout seuls.
+- SPACE : delay ping-pong synchronisé (DELAY, D.FEEDBK, D.LEVEL) et reverb (R.SIZE, R.LEVEL).
+- MASTER : TONE (sombre <> brillant), MIX (sec <> effet), OUTPUT.
+- FREEZE : fige le son capturé (et la reverb) -> nappe infinie à jouer avec les grains.
+- DICE tire au sort une nouvelle texture. INIT remet tout par défaut.
+- Un limiteur de sécurité empêche le niveau d'exploser même avec tous les feedbacks à fond.

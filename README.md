@@ -7,6 +7,7 @@ faits avec [JUCE](https://juce.com) en C++.
 |---|---|---|
 | **Acid303** | Instrument | Synthé basse façon TB-303 + séquenceur 16 pas synchronisé au tempo |
 | **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
+| **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
 
 ## Récupérer les plugins compilés
 
@@ -25,11 +26,13 @@ Instructions d'installation : [`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-i
 ravie-plugins/
 ├── libs/JUCE/            JUCE 8 (sous-module git)
 ├── shared/include/ravie/ code commun à tous les plugins
-│   ├── dsp/              oscillateur PolyBLEP, filtres ladder et diode ladder...
+│   ├── dsp/              oscillateur PolyBLEP, filtres ladder / diode ladder, delay ping-pong,
+│   │                     aléatoire lissé, limiteur de sécurité
 │   └── ui/               look & feel RΛVIE
 ├── plugins/
 │   ├── Acid303/          un dossier par plugin
-│   └── AcidFilter/
+│   ├── AcidFilter/
+│   └── Rift/
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
 ```
@@ -61,6 +64,9 @@ Acid303Render --ui capture.png          # capture de l'interface
 AcidFilterRender out.wav 138 8 seq --dry dry.wav   # boucle de test filtrée (+ version sèche)
 AcidFilterRender out.wav 138 8 input               # mode suiveur d'enveloppe
 AcidFilterRender --ui capture.png
+
+RiftRender out.wav 120 8 --dry dry.wav --ui capture.png   # boucle de test + capture du nuage
+RiftRender out.wav 170 16 --stress --mix 1                # réglages extrêmes (test de stabilité)
 ```
 
 ## Ajouter un nouveau plugin
