@@ -179,7 +179,7 @@ void ShredAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     const auto steps = state.getProperty ("pattern").toString();
     for (int i = 0; i < juce::jmin (shred::maxSteps, steps.length()); ++i)
-        pattern.set (i, juce::jlimit (0, 2, steps[i] - '0'));
+        pattern.set (i, juce::jlimit (0, 2, (int) steps[i] - (int) '0'));
     apvts.replaceState (state);
 }
 
