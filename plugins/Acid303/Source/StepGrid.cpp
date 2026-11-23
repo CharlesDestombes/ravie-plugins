@@ -5,7 +5,7 @@
 namespace
 {
 const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C'" };
-const char* controlNames[] = { "OCT", "GATE", "ACC", "SLIDE" };
+const char* controlNames[] = { "OCT", "GATE", "ACC", "SLD" };
 
 bool isBlackKey (int note) { const int n = note % 12; return n == 1 || n == 3 || n == 6 || n == 8 || n == 10; }
 } // namespace
@@ -20,8 +20,8 @@ float StepGrid::columnWidth() const { return ((float) getWidth() - labelWidth) /
 
 juce::Rectangle<float> StepGrid::noteArea() const
 {
-    const float h = (float) getHeight() - 4.0f * controlRowHeight - gap;
-    return { labelWidth, 0.0f, (float) getWidth() - labelWidth, h };
+    const float h = (float) getHeight() - headerHeight - 4.0f * controlRowHeight - gap;
+    return { labelWidth, headerHeight, (float) getWidth() - labelWidth, h };
 }
 
 juce::Rectangle<float> StepGrid::controlRowArea (int rowIndex) const
@@ -46,6 +46,7 @@ void StepGrid::timerCallback()
 
 void StepGrid::paint (juce::Graphics& g)
 {
+    using namespace ravie::ui;
     using namespace ravie::ui::colours;
 
     const float colW = columnWidth();
@@ -53,30 +54,37 @@ void StepGrid::paint (juce::Graphics& g)
     const float rowH = notes.getHeight() / (float) numNoteRows;
     const int length = getLength();
     const int playing = playingStep.load (std::memory_order_relaxed);
+    const float right = (float) getWidth();
 
-    g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
+    // --- Fond général de la grille ---
+    g.setColour (background);
+    g.fillRect (juce::Rectangle<float> (labelWidth, 0.0f, right - labelWidth, (float) getHeight()));
 
     // --- Libellés à gauche ---
+    g.setFont (monoFont (10.0f, true));
     for (int r = 0; r < numNoteRows; ++r)
     {
         const int note = numNoteRows - 1 - r;
-        g.setColour (isBlackKey (note) ? textDim.darker (0.3f) : textDim);
-        g.drawText (noteNames[note], juce::Rectangle<float> (0.0f, notes.getY() + r * rowH, labelWidth - 8.0f, rowH),
+        g.setColour (isBlackKey (note) ? outlineStrong : textDim);
+        g.drawText (noteNames[note], juce::Rectangle<float> (0.0f, notes.getY() + r * rowH, labelWidth - 10.0f, rowH),
                     juce::Justification::centredRight);
     }
     for (int r = 0; r < 4; ++r)
     {
         g.setColour (textDim);
-        g.drawText (controlNames[r], controlRowArea (r).withX (0.0f).withWidth (labelWidth - 8.0f),
+        g.drawText (controlNames[r], controlRowArea (r).withX (0.0f).withWidth (labelWidth - 10.0f),
                     juce::Justification::centredRight);
     }
 
-    // --- Fond des lignes de notes (touches noires plus sombres) ---
+    // --- Lignes de notes : touches noires plus sombres ---
     for (int r = 0; r < numNoteRows; ++r)
     {
         const int note = numNoteRows - 1 - r;
+        auto row = juce::Rectangle<float> (notes.getX(), notes.getY() + r * rowH, notes.getWidth(), rowH);
         g.setColour (isBlackKey (note) ? background : panel);
-        g.fillRect (juce::Rectangle<float> (notes.getX(), notes.getY() + r * rowH, notes.getWidth(), rowH));
+        g.fillRect (row);
+        g.setColour (outline.withAlpha (0.5f));
+        g.drawHorizontalLine ((int) row.getBottom(), row.getX(), row.getRight());
     }
 
     for (int i = 0; i < acid::maxSteps; ++i)
@@ -84,39 +92,46 @@ void StepGrid::paint (juce::Graphics& g)
         const float x = labelWidth + (float) i * colW;
         const auto s = pattern.get (i);
         const bool active = i < length;
-        const float alpha = active ? 1.0f : 0.25f;
+        const float alpha = active ? 1.0f : 0.22f;
 
-        // Repère tous les 4 pas
-        if (i % 4 == 0)
+        // Numéro de pas
+        auto numCell = juce::Rectangle<float> (x, 0.0f, colW, headerHeight - 3.0f).reduced (1.0f, 0.0f);
+        if (i == playing)
         {
-            g.setColour (outline.brighter (0.25f));
-            g.drawVerticalLine ((int) x, 0.0f, (float) getHeight());
+            g.setColour (accent);
+            g.fillRect (numCell);
         }
-        else
-        {
-            g.setColour (outline);
-            g.drawVerticalLine ((int) x, notes.getY(), notes.getBottom());
-        }
+        g.setColour (i == playing ? highlight : (active ? (i % 4 == 0 ? text : textDim) : outline));
+        g.drawText (juce::String (i + 1).paddedLeft ('0', 2), numCell, juce::Justification::centred);
 
         // Tête de lecture
         if (i == playing)
         {
-            g.setColour (accent.withAlpha (0.12f));
-            g.fillRect (juce::Rectangle<float> (x, 0.0f, colW, (float) getHeight()));
+            g.setColour (accent.withAlpha (0.10f));
+            g.fillRect (juce::Rectangle<float> (x, headerHeight, colW, (float) getHeight() - headerHeight));
         }
+
+        // Séparateurs : trait fort tous les 4 pas
+        g.setColour (i % 4 == 0 ? outlineStrong : outline);
+        g.fillRect (juce::Rectangle<float> (x, headerHeight, i % 4 == 0 ? 2.0f : 1.0f, (float) getHeight() - headerHeight));
 
         // Note
         if (s.gate)
         {
             const int r = numNoteRows - 1 - s.note;
-            auto cell = juce::Rectangle<float> (x, notes.getY() + r * rowH, colW, rowH).reduced (2.0f, 1.5f);
-            g.setColour ((s.accent ? accent2 : accent).withAlpha (alpha));
-            g.fillRoundedRectangle (cell, 3.0f);
+            auto cell = juce::Rectangle<float> (x, notes.getY() + r * rowH, colW, rowH).reduced (3.0f, 1.5f);
+            g.setColour (accent.withAlpha (alpha));
+            g.fillRect (cell);
+            if (s.accent)
+            {
+                g.setColour (highlight.withAlpha (alpha));
+                g.fillRect (cell.removeFromTop (3.0f));
+            }
 
             if (s.slide && i + 1 < acid::maxSteps)
             {
-                g.setColour (accent3.withAlpha (alpha));
-                g.fillRect (juce::Rectangle<float> (cell.getRight(), cell.getCentreY() - 1.5f, colW * 0.5f, 3.0f));
+                g.setColour (accentBright.withAlpha (alpha));
+                g.fillRect (juce::Rectangle<float> (cell.getRight(), cell.getCentreY() - 1.0f, colW * 0.5f + 3.0f, 2.0f));
             }
         }
 
@@ -126,34 +141,39 @@ void StepGrid::paint (juce::Graphics& g)
         // OCT
         {
             auto c = cellIn (0);
-            g.setColour (panel.brighter (0.05f));
-            g.fillRoundedRectangle (c, 3.0f);
+            g.setColour (panelLight);
+            g.fillRect (c);
             if (s.octave != 0)
             {
-                g.setColour (text.withAlpha (alpha));
-                g.drawText (s.octave > 0 ? "UP" : "DN", c, juce::Justification::centred);
+                g.setColour ((s.octave > 0 ? accentBright : text).withAlpha (alpha));
+                g.drawText (s.octave > 0 ? "+1" : "-1", c, juce::Justification::centred);
             }
         }
 
+        // GATE / ACC / SLIDE
         const bool stepFlags[] = { s.gate, s.accent, s.slide };
-        const juce::Colour flagColours[] = { accent, accent2, accent3 };
+        const juce::Colour flagColours[] = { accent, highlight, accentBright };
         for (int f = 0; f < 3; ++f)
         {
             auto c = cellIn (f + 1);
-            g.setColour (stepFlags[f] ? flagColours[f].withAlpha (alpha) : panel.brighter (0.05f));
-            g.fillRoundedRectangle (c, 3.0f);
-        }
-
-        // Numéro de pas
-        if (i == playing)
-        {
-            g.setColour (accent);
-            g.fillRect (juce::Rectangle<float> (x, (float) getHeight() - 2.0f, colW, 2.0f));
+            if (stepFlags[f])
+            {
+                g.setColour (flagColours[f].withAlpha (alpha));
+                g.fillRect (c);
+            }
+            else
+            {
+                g.setColour (panelLight);
+                g.fillRect (c);
+                g.setColour (outline);
+                g.drawRect (c, 1.0f);
+            }
         }
     }
 
-    g.setColour (outline.brighter (0.25f));
-    g.drawRect (getLocalBounds().toFloat().withLeft (labelWidth), 1.0f);
+    // Cadre
+    g.setColour (outlineStrong);
+    g.drawRect (juce::Rectangle<float> (labelWidth, headerHeight, right - labelWidth, (float) getHeight() - headerHeight), 1.0f);
 }
 
 StepGrid::Hit StepGrid::hitTest (juce::Point<float> p) const
@@ -165,6 +185,9 @@ StepGrid::Hit StepGrid::hitTest (juce::Point<float> p) const
     h.step = juce::jlimit (0, acid::maxSteps - 1, (int) ((p.x - labelWidth) / columnWidth()));
 
     const auto notes = noteArea();
+    if (p.y < notes.getY())
+        return h;
+
     if (p.y < notes.getBottom())
     {
         const float rowH = notes.getHeight() / (float) numNoteRows;

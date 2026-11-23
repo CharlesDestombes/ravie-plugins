@@ -14,7 +14,8 @@ target_include_directories(Acid303Render PRIVATE ${ACID303_SRC})
 
 target_compile_definitions(Acid303Render PRIVATE
     JUCE_WEB_BROWSER=0
-    JUCE_USE_CURL=0)
+    JUCE_USE_CURL=0
+    "JucePlugin_VersionString=\"${PROJECT_VERSION}\"")
 
 target_link_libraries(Acid303Render PRIVATE
     ravie_shared

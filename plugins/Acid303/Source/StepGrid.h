@@ -56,4 +56,5 @@ private:
     static constexpr int numNoteRows = 13;
     static constexpr float controlRowHeight = 22.0f;
     static constexpr float gap = 8.0f;
+    static constexpr float headerHeight = 18.0f; // numéros de pas
 };

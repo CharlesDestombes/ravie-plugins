@@ -3,7 +3,7 @@
 namespace
 {
 constexpr int editorWidth = 1000;
-constexpr int editorHeight = 700;
+constexpr int editorHeight = 720;
 } // namespace
 
 Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor& p)
@@ -34,7 +34,7 @@ Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor&
     rateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "rate", rateBox);
     rateLabel.setText ("RATE", juce::dontSendNotification);
     rateLabel.setJustificationType (juce::Justification::centred);
-    rateLabel.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    rateLabel.setFont (ravie::ui::monoFont (11.0f, true));
     rateLabel.setColour (juce::Label::textColourId, ravie::ui::colours::textDim);
     addAndMakeVisible (rateLabel);
 
@@ -59,6 +59,7 @@ void Acid303AudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramI
     k.slider.setTextBoxStyle (juce::Slider::TextBoxBelow, false, 80, 18);
     k.slider.setColour (juce::Slider::textBoxOutlineColourId, juce::Colours::transparentBlack);
     k.slider.setColour (juce::Slider::textBoxTextColourId, ravie::ui::colours::text);
+    k.slider.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addAndMakeVisible (k.slider);
     k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, paramId, k.slider);
 
@@ -68,33 +69,46 @@ void Acid303AudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramI
 
     k.label.setText (name, juce::dontSendNotification);
     k.label.setJustificationType (juce::Justification::centred);
-    k.label.setFont (juce::Font (juce::FontOptions (12.0f, juce::Font::bold)));
+    k.label.setFont (ravie::ui::monoFont (11.0f, true));
     k.label.setColour (juce::Label::textColourId, ravie::ui::colours::textDim);
     addAndMakeVisible (k.label);
 }
 
 void Acid303AudioProcessorEditor::paint (juce::Graphics& g)
 {
+    using namespace ravie::ui;
     using namespace ravie::ui::colours;
     g.fillAll (background);
 
-    // En-tête
+    // En-tête : logo, nom du modèle, plaque signalétique
     g.setColour (accent);
-    g.setFont (juce::Font (juce::FontOptions (30.0f, juce::Font::bold)));
-    g.drawText (ravie::ui::brandName(), 24, 10, 140, 40, juce::Justification::centredLeft);
-    g.setColour (text);
-    g.setFont (juce::Font (juce::FontOptions (22.0f)));
-    g.drawText ("ACID303", 150, 14, 200, 34, juce::Justification::centredLeft);
+    g.setFont (monoFont (28.0f, true));
+    g.drawText (brandName(), 20, 12, 120, 34, juce::Justification::centredLeft);
 
-    // Panneaux
-    for (auto [area, title] : { std::pair { synthPanel, "SYNTH" }, std::pair { seqPanel, "SEQUENCER" } })
-    {
-        g.setColour (panel);
-        g.fillRoundedRectangle (area.toFloat(), 8.0f);
-        g.setColour (textDim.withAlpha (0.6f));
-        g.setFont (juce::Font (juce::FontOptions (11.0f, juce::Font::bold)));
-        g.drawText (title, area.reduced (12, 6).removeFromTop (14), juce::Justification::topLeft);
-    }
+    g.setColour (outlineStrong);
+    g.fillRect (134, 16, 1, 26);
+
+    g.setColour (highlight);
+    g.setFont (monoFont (20.0f, true));
+    g.drawText ("ACID303", 148, 10, 160, 22, juce::Justification::centredLeft);
+    g.setColour (textDim);
+    g.setFont (monoFont (10.0f));
+    g.drawText ("MONO BASS LINE // SEQ-16", 148, 32, 240, 14, juce::Justification::centredLeft);
+
+    // Bande de signalisation sous l'en-tête
+    const auto band = juce::Rectangle<float> (16.0f, 56.0f, (float) getWidth() - 32.0f, 5.0f);
+    g.setColour (panel);
+    g.fillRect (band);
+    drawHazardStripes (g, band, accent.withAlpha (0.55f));
+
+    drawPanel (g, synthPanel.toFloat(), "VOICE");
+    drawPanel (g, seqPanel.toFloat(), "SEQUENCER");
+
+    // Numéro de série façon plaque constructeur
+    g.setColour (outlineStrong);
+    g.setFont (monoFont (9.0f));
+    g.drawText ("RVE-A303 / V" + juce::String (JucePlugin_VersionString), getLocalBounds().reduced (18, 4),
+                juce::Justification::bottomRight);
 }
 
 void Acid303AudioProcessorEditor::resized()
@@ -102,17 +116,17 @@ void Acid303AudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (16);
 
     // En-tête : boutons du séquenceur à droite
-    auto header = area.removeFromTop (44);
-    auto buttons = header.removeFromRight (330).reduced (0, 6);
+    auto header = area.removeFromTop (40);
+    auto buttons = header.removeFromRight (330).reduced (0, 5);
     for (auto* b : { &randomButton, &mutateButton, &clearButton })
-        b->setBounds (buttons.removeFromLeft (104).reduced (3, 0));
+        b->setBounds (buttons.removeFromLeft (110).reduced (3, 0));
 
-    area.removeFromTop (8);
+    area.removeFromTop (16); // bande de signalisation
 
     // Panneau synthé
     synthPanel = area.removeFromTop (150);
     {
-        auto r = synthPanel.reduced (10, 0).withTrimmedTop (22).withTrimmedBottom (6);
+        auto r = synthPanel.reduced (22, 0).withTrimmedTop (24).withTrimmedBottom (4);
         const int w = r.getWidth() / (int) synthKnobs.size();
         for (auto& k : synthKnobs)
         {
@@ -126,12 +140,12 @@ void Acid303AudioProcessorEditor::resized()
 
     // Panneau séquenceur
     seqPanel = area;
-    auto seq = seqPanel.reduced (12).withTrimmedTop (14);
+    auto seq = seqPanel.reduced (22, 14).withTrimmedTop (12);
 
     auto controls = seq.removeFromTop (104);
     {
         auto left = controls.removeFromLeft (140);
-        seqButton.setBounds (left.removeFromTop (34).reduced (4, 2));
+        seqButton.setBounds (left.removeFromTop (32).reduced (4, 0));
         left.removeFromTop (8);
         rateLabel.setBounds (left.removeFromTop (16));
         rateBox.setBounds (left.removeFromTop (28).reduced (4, 0));
