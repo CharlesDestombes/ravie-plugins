@@ -153,3 +153,33 @@ ANTHEM - Mode d'emploi rapide
 - ARP : MODE (UP, DOWN, UP/DOWN, RANDOM, CHORD ORDER), RATE, OCTAVES, GATE.
 - OUTPUT : CHORDS, ARP ou CHORDS + ARP (l'arpège passe alors une octave au-dessus).
 - SYNTH (volume du synthé intégré, OFF = MIDI seulement), TONE, SHAPE (PLUCK <> PAD).
+
+
+VERDICT - Mode d'emploi rapide
+------------------------------
+VERDICT ne masterise pas à ta place : il te montre ce qui cloche, compare ta track à une
+référence pro et te fait entendre comment elle sonnera ailleurs. Mets-le en DERNIER sur ton
+master (après le limiteur). Il ne modifie jamais le son exporté (voir plus bas).
+
+- MONITOR (toujours visible) :
+    MIX / REF : passe de ta track à la référence d'un clic. MATCH : met la référence au même
+    volume que ta track (sinon la plus forte paraît toujours meilleure).
+    MONO, ECOUTE SUR (simulation de systèmes), SOLO BANDE (ex. KICK/BASS 30-80 pour juger le
+    conflit kick/basse), RESET (remet les mesures à zéro, ex. après avoir bouclé ton drop).
+- COMPARE :
+    CHARGER REF (WAV, MP3, AIFF, FLAC). Glisse sur la forme d'onde pour choisir la région
+    (ex. le drop de la réf) ; boucle ton propre drop dans Ableton, fais RESET, lance la lecture :
+    tu compares drop contre drop. Le graphique montre l'écart par tiers d'octave (après
+    alignement de loudness) et les remarques en français ("+3 dB vers 250 Hz -> ça bave").
+    CREER UN PROFIL : choisis 5 à 10 références d'un même style, VERDICT en fait la moyenne
+    (rangée dans Documents/RAVIE/Verdict Profiles). CIBLE = REFERENCE ou PROFIL.
+- SPECTRUM : spectre temps réel + moyenne + cible, énergie par bande avec zone verte,
+  spectrogramme (une résonance qui revient à chaque kick = une ligne qui clignote).
+- LOUDNESS : LUFS momentané / court terme / intégré, true peak (pics entre échantillons),
+  LRA, PLR. Plateformes : de combien ta track sera baissée (valeurs réglables : clique dessus).
+- STEREO : vectorscope, corrélation de phase, largeur par bande, perte en mono par bande.
+- SYSTEMS : téléphone, laptop, écouteurs, voiture, bluetooth, sono de club, cube, faible volume.
+  Ce sont des approximations par filtres, utiles pour repérer les gros problèmes.
+- REPORT : la fiche de synthèse, à exporter en PNG (Documents/RAVIE/Verdict Reports).
+- SECURITE : pendant un export Ableton, VERDICT laisse passer le son sans aucun traitement
+  (ni simulation, ni mono, ni référence). Pas de risque d'exporter une track filtrée.

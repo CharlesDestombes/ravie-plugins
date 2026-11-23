@@ -224,20 +224,21 @@ public:
     }
 
     // --- Boutons : rectangles, filet, voyant ---------------------------------
-    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour&, bool over, bool down) override
+    void drawButtonBackground (juce::Graphics& g, juce::Button& b, const juce::Colour& base, bool over, bool down) override
     {
         using namespace colours;
         auto r = b.getLocalBounds().toFloat().reduced (0.5f);
-        g.setColour (down ? accentDim : panelLight);
+        const bool lit = base == accent; // bouton "sélectionné" (ex. onglet actif)
+        g.setColour (down ? accentDim : base);
         g.fillRect (r);
-        g.setColour (over || down ? accent : outlineStrong);
+        g.setColour (lit ? accentBright : (over || down ? accent : outlineStrong));
         g.drawRect (r, 1.0f);
     }
 
     void drawButtonText (juce::Graphics& g, juce::TextButton& b, bool, bool) override
     {
         g.setFont (getTextButtonFont (b, b.getHeight()));
-        g.setColour (colours::text);
+        g.setColour (b.findColour (juce::TextButton::buttonColourId) == colours::accent ? colours::highlight : colours::text);
         g.drawText (b.getButtonText(), b.getLocalBounds(), juce::Justification::centred);
     }
 

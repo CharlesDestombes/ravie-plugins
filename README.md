@@ -12,6 +12,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll) calées sur le tempo |
 | **Strobe** | Effet | Trance gate 32 pas (niveaux, swing, smoothing, ping-pong) + pump de sidechain dessiné à la main |
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, arpégiateur, sortie MIDI + synthé supersaw intégré |
+| **Verdict** | Analyse | Comparaison à une référence (volume aligné), écart spectral commenté, profils de genre, LUFS / true peak / LRA, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 
 ## Récupérer les plugins compilés
 
@@ -32,12 +33,16 @@ ravie-plugins/
 ├── shared/include/ravie/ code commun à tous les plugins
 │   ├── dsp/              oscillateur PolyBLEP, filtres ladder / diode ladder, biquad,
 │   │                     delay ping-pong, aléatoire lissé, limiteur de sécurité
-│   └── ui/               look & feel RΛVIE, sélecteur à cases
+│   └── ui/               look & feel RΛVIE, sélecteur à cases, potards / menus / rangée de pas
 ├── plugins/
 │   ├── Acid303/          un dossier par plugin
 │   ├── AcidFilter/
 │   ├── Rift/
-│   └── Hammer/
+│   ├── Hammer/
+│   ├── Shred/
+│   ├── Strobe/
+│   ├── Anthem/
+│   └── Verdict/
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
 ```
@@ -88,11 +93,16 @@ HammerRender ui capture.png "ROTTERDAM 95"
 HammerRender stress                       # combinaisons extrêmes + rafales de notes
 ```
 
+Chaque plugin a son outil de test dans `tools/` (rendu audio, vérifications chiffrées,
+captures d'écran), par ex. `VerdictRender` vérifie l'étalonnage loudness (sinus 997 Hz),
+le true peak et que la sortie reste intacte pendant un export.
+
 ## Ajouter un nouveau plugin
 
-1. Copier `plugins/Acid303` vers `plugins/MonPlugin`, renommer les classes.
-2. Dans son `CMakeLists.txt` : changer le nom de cible, `PRODUCT_NAME`, `BUNDLE_ID` et
-   **`PLUGIN_CODE`** (4 caractères, unique pour chaque plugin).
+1. Copier un plugin récent (ex. `plugins/Strobe`) vers `plugins/MonPlugin`, renommer les classes.
+2. Son `CMakeLists.txt` tient en une ligne :
+   `ravie_add_plugin(MonPlugin CODE Mon1 PRODUCT "RAVIE MonPlugin" CATEGORIES Fx SOURCES ...)`
+   — **`CODE`** (4 caractères) doit être unique pour chaque plugin.
 3. Ajouter `add_subdirectory(plugins/MonPlugin)` dans le `CMakeLists.txt` racine.
 
 ## Licences

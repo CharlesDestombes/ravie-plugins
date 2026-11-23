@@ -27,6 +27,7 @@ add_subdirectory(plugins/Hammer)
 add_subdirectory(plugins/Shred)
 add_subdirectory(plugins/Strobe)
 add_subdirectory(plugins/Anthem)
+add_subdirectory(plugins/Verdict)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -37,4 +38,5 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-shred)
     add_subdirectory(tools/render-strobe)
     add_subdirectory(tools/render-anthem)
+    add_subdirectory(tools/render-verdict)
 endif()
