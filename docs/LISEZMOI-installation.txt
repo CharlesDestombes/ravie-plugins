@@ -132,3 +132,24 @@ STROBE - Mode d'emploi rapide
 - PUMP CURVE : dessine la forme du "pompage" sur la durée de PUMP RATE (1/8 à 1 mesure).
   Clic dans le vide = ajouter un point, glisser = déplacer, double-clic = supprimer.
   Presets : DUCK (sidechain classique), HARD, BOUNCE, SAW, FLAT. PUMP = profondeur.
+
+
+ANTHEM - Mode d'emploi rapide
+-----------------------------
+- Instrument : il joue des accords et des arpèges calés sur le tempo (lance la lecture),
+  avec un synthé supersaw intégré, ET il envoie les notes en MIDI.
+  Pour jouer ces notes avec un autre synthé dans Ableton : crée une piste MIDI avec ton synthé,
+  "MIDI From" = la piste d'ANTHEM, puis choisis "RAVIE Anthem" juste en dessous.
+  Mets SYNTH à OFF si tu ne veux entendre que l'autre synthé.
+  (Ableton n'accepte pas les "effets MIDI" VST3, d'où ce fonctionnement.)
+- PROGRESSION : grilles typiques (i-VI-III-VII = Am F C G en la mineur, etc.) ou CUSTOM :
+  clic sur un accord = degré suivant, clic droit = précédent. KEY, SCALE (mineur, majeur,
+  mineur harmonique pour un V majeur), CHORD LENGTH (1/2 mesure à 2 mesures).
+  MIDI KEY : une note MIDI envoyée à ANTHEM change la tonalité.
+- CHORDS : TYPE (triade, 7e, add9, sus2, sus4, power), RHYTHM (SUSTAIN, OFFBEAT = stabs
+  eurodance sur les contretemps, 8THS, PUMP, TRANCE 3-3-2, STABS), OCTAVE,
+  VOICE LEAD (renversements automatiques pour que les accords s'enchaînent sans sauts),
+  OPEN (voicing ouvert), BASS (fondamentale à la basse).
+- ARP : MODE (UP, DOWN, UP/DOWN, RANDOM, CHORD ORDER), RATE, OCTAVES, GATE.
+- OUTPUT : CHORDS, ARP ou CHORDS + ARP (l'arpège passe alors une octave au-dessus).
+- SYNTH (volume du synthé intégré, OFF = MIDI seulement), TONE, SHAPE (PLUCK <> PAD).
