@@ -5,6 +5,7 @@
 #include "Analyzer.h"
 #include "Spectral.h"
 
+#include <algorithm>
 #include <vector>
 
 namespace verdict
@@ -79,6 +80,103 @@ inline std::vector<Remark> spectralRemarks (const TonalProfile& mix, const Tonal
     if (out.empty())
         out.push_back ({ Severity::ok, "Equilibre tonal proche de la cible (tolerance +/-" + juce::String (tolerance, 1) + " dB)" });
     return out;
+}
+
+/** Un réglage d'EQ suggéré pour rapprocher le mix de la cible. */
+struct EqMove
+{
+    float hz = 1000.0f, gainDb = 0.0f, q = 1.0f;
+    int type = 0; // 0 = cloche, 1 = shelf grave, 2 = shelf aigu
+    float centreIndex = 0.0f, widthThirds = 3.0f;
+};
+
+/** Réponse approchée d'un réglage, en dB, au tiers d'octave i (gaussienne en échelle log). */
+inline float eqMoveResponse (const EqMove& m, float i)
+{
+    if (m.type == 1)
+        return m.gainDb / (1.0f + std::exp ((i - m.centreIndex) / (m.widthThirds * 0.35f)));
+    if (m.type == 2)
+        return m.gainDb / (1.0f + std::exp (-(i - m.centreIndex) / (m.widthThirds * 0.35f)));
+    const float x = (i - m.centreIndex) / (m.widthThirds * 0.5f);
+    return m.gainDb * std::exp (-x * x);
+}
+
+/**
+    Propose au plus 5 réglages d'EQ larges (on corrige des tendances, pas chaque tiers d'octave) :
+    on lisse l'écart cible - mix, on prend la plus grosse bosse, on la retire, on recommence.
+*/
+inline std::vector<EqMove> eqSuggestions (const TonalProfile& mix, const TonalProfile& target, int maxMoves = 5)
+{
+    std::vector<EqMove> moves;
+    if (! mix.valid || ! target.valid)
+        return moves;
+    const auto& c = thirdCentres();
+    std::array<float, numThirds> want {}, smooth {};
+    for (int i = 0; i < numThirds; ++i)
+        want[(size_t) i] = juce::jlimit (-9.0f, 9.0f, target.thirdsDb[(size_t) i] - mix.thirdsDb[(size_t) i]);
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        for (int i = 0; i < numThirds; ++i)
+        {
+            const float a = want[(size_t) juce::jmax (0, i - 1)], b = want[(size_t) i], d = want[(size_t) juce::jmin (numThirds - 1, i + 1)];
+            smooth[(size_t) i] = 0.25f * a + 0.5f * b + 0.25f * d;
+        }
+        want = smooth;
+    }
+    auto residual = want;
+    for (int k = 0; k < maxMoves; ++k)
+    {
+        int peak = -1;
+        float best = 0.0f;
+        for (int i = 0; i < numThirds; ++i)
+        {
+            const float tol = std::max (1.5f, target.thirdsStd[(size_t) i] * 0.75f);
+            if (std::abs (residual[(size_t) i]) > tol && std::abs (residual[(size_t) i]) > std::abs (best))
+            {
+                peak = i;
+                best = residual[(size_t) i];
+            }
+        }
+        if (peak < 0)
+            break;
+        // largeur : tiers d'octave voisins qui penchent du même côté à plus de la moitié du pic
+        int lo = peak, hi = peak;
+        while (lo > 0 && residual[(size_t) (lo - 1)] * best > 0.0f && std::abs (residual[(size_t) (lo - 1)]) > std::abs (best) * 0.5f) --lo;
+        while (hi < numThirds - 1 && residual[(size_t) (hi + 1)] * best > 0.0f && std::abs (residual[(size_t) (hi + 1)]) > std::abs (best) * 0.5f) ++hi;
+
+        EqMove m;
+        m.widthThirds = (float) juce::jmax (2, hi - lo + 1);
+        m.centreIndex = 0.5f * (float) (lo + hi);
+        m.gainDb = best;
+        if (lo == 0 && c[(size_t) peak] < 120.0f)
+        {
+            m.type = 1;
+            m.centreIndex = (float) hi + 0.5f;
+        }
+        else if (hi == numThirds - 1 && c[(size_t) peak] > 6000.0f)
+        {
+            m.type = 2;
+            m.centreIndex = (float) lo - 0.5f;
+        }
+        const int ci = juce::jlimit (0, numThirds - 1, juce::roundToInt (m.centreIndex));
+        m.hz = c[(size_t) ci];
+        const float octaves = m.widthThirds / 3.0f, n = std::pow (2.0f, octaves);
+        m.q = m.type == 0 ? juce::jlimit (0.3f, 4.0f, std::sqrt (n) / (n - 1.0f)) : 0.7f;
+        moves.push_back (m);
+        for (int i = 0; i < numThirds; ++i)
+            residual[(size_t) i] -= eqMoveResponse (m, (float) i);
+    }
+    std::sort (moves.begin(), moves.end(), [] (const EqMove& a, const EqMove& b) { return a.hz < b.hz; });
+    return moves;
+}
+
+inline juce::String describe (const EqMove& m)
+{
+    const juce::String where = m.hz >= 1000.0f ? juce::String (m.hz / 1000.0f, m.hz >= 10000.0f ? 0 : 1) + " kHz" : juce::String ((int) m.hz) + " Hz";
+    const juce::String gain = (m.gainDb > 0 ? "+" : "") + juce::String (m.gainDb, 1) + " dB";
+    if (m.type == 1) return "Shelf grave  " + gain + " sous " + where;
+    if (m.type == 2) return "Shelf aigu   " + gain + " au-dessus de " + where;
+    return "Cloche       " + gain + " a " + where + "  (Q " + juce::String (m.q, 1) + ")";
 }
 
 /** Alertes automatiques (indépendantes de la cible). */

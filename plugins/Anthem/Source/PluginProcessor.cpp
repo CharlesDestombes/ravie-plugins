@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -41,6 +42,17 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "arpoct", 1 }, "Arp Octaves", 1, 3, 2));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpgate", 1 }, "Arp Gate", NormalisableRange<float> { 0.1f, 1.0f }, 0.6f,
                                                        AudioParameterFloatAttributes().withStringFromValueFunction (percent)));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "swing", 1 }, "Swing", NormalisableRange<float> { 0.0f, 0.7f }, 0.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return v < 0.005f ? String ("OFF") : String (roundToInt (50.0f + v * 50.0f)) + " %"; })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "strum", 1 }, "Strum", NormalisableRange<float> { 0.0f, 80.0f }, 0.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return v < 0.5f ? String ("OFF") : String (roundToInt (v)) + " ms"; })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "human", 1 }, "Humanize", NormalisableRange<float> { 0.0f, 1.0f }, 0.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction (percent)));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "lift", 1 }, "Key Lift", 0, 4, 0,
+                                                     AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
+                                                         return v == 0 ? String ("OFF") : "+" + String (v) + " ST"; })));
     choice ("outmode", "Output", { "CHORDS", "ARP", "CHORDS + ARP" }, 2);
     boolean ("midikey", "MIDI Sets Key", true);
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "synth", 1 }, "Synth Level", NormalisableRange<float> { 0.0f, 1.0f }, 0.7f,
@@ -51,6 +63,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "shape", 1 }, "Shape", NormalisableRange<float> { 0.0f, 1.0f }, 0.15f,
                                                        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
                                                            return v < 0.1f ? String ("PLUCK") : (v > 0.9f ? String ("PAD") : String (roundToInt (v * 100.0f)) + " %"); })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detune", 1 }, "Detune", NormalisableRange<float> { 0.0f, 1.0f }, 0.44f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction (percent)));
     return layout;
 }
 
@@ -75,6 +89,7 @@ void AnthemAudioProcessor::prepareToPlay (double sr, int)
     sampleRate = sr;
     synth.prepare (sr);
     active.clear();
+    pending.clear();
     chordIndex = -1;
     lastSixteenth = lastArpStep = -1;
     lastQ = -1.0;
@@ -106,7 +121,8 @@ int AnthemAudioProcessor::getProgression (std::array<int, 8>& degrees) const noe
 //==============================================================================
 void AnthemAudioProcessor::startNote (juce::MidiBuffer& out, int sample, int note, int velocity, double endQ)
 {
-    note = juce::jlimit (0, 127, note);
+    note = juce::jlimit (0, 127, note + lift);
+    velocity = juce::jlimit (1, 127, velocity);
     stopNote (out, sample, note);
     out.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity), sample);
     synth.noteOn (note, (float) velocity / 127.0f);
@@ -126,8 +142,35 @@ void AnthemAudioProcessor::stopNote (juce::MidiBuffer& out, int sample, int note
             ++it;
 }
 
+void AnthemAudioProcessor::queueNote (juce::MidiBuffer& out, int sample, double q, int order, int note, int velocity, double endQ)
+{
+    // Strum : chaque note de l'accord part un peu après la précédente.
+    // Humanize : léger retard et vélocité aléatoires (jamais en avance : on ne peut pas jouer dans le passé).
+    double delay = (double) order * strumQ;
+    if (human > 0.0f)
+    {
+        delay += (double) rng.next01() * human * humanMaxQ;
+        velocity += juce::roundToInt ((rng.next01() * 2.0f - 1.0f) * human * 18.0f);
+    }
+    if (delay <= 1.0e-9)
+        startNote (out, sample, note, velocity, endQ);
+    else
+        pending.push_back ({ q + delay, note, velocity, endQ + delay });
+}
+
+double AnthemAudioProcessor::swingWarp (double q, double swing) noexcept
+{
+    // Swing sur la grille des doubles-croches : la 2e double de chaque paire arrive en retard.
+    if (swing <= 0.0)
+        return q;
+    constexpr double s = 0.25, pair = 0.5;
+    const double base = std::floor (q / pair) * pair, t = q - base, split = s * (1.0 + swing);
+    return base + (t < split ? t / (1.0 + swing) : s + (t - split) / (1.0 - swing));
+}
+
 void AnthemAudioProcessor::allNotesOff (juce::MidiBuffer& out, int sample)
 {
+    pending.clear();
     for (auto& a : active)
         out.addEvent (juce::MidiMessage::noteOff (1, a.note), sample);
     active.clear();
@@ -214,6 +257,13 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const bool sustainRhythm = hits.size() == 1 && hits[0].length == 0;
     std::array<int, 8> degrees {};
     const int count = getProgression (degrees);
+    const double swing = (int) get ("arprate") == 3 ? 0.0 : (double) get ("swing");
+    const double quartersPerMs = host.bpm / 60000.0;
+    strumQ = (double) get ("strum") * quartersPerMs;
+    humanMaxQ = 15.0 * quartersPerMs;
+    human = get ("human");
+    lift = (int) get ("lift");
+    synth.setDetune (get ("detune"));
 
     if (! host.playing)
     {
@@ -245,6 +295,18 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 lastSixteenth = lastArpStep = -1;
             }
             lastQ = q;
+            const double qs = swingWarp (q, swing);
+
+            // Notes en attente (strum / humanize)
+            for (size_t k = 0; k < pending.size();)
+                if (pending[k].atQ <= q)
+                {
+                    const auto pn = pending[k];
+                    pending.erase (pending.begin() + (long) k);
+                    startNote (out, i, pn.note, pn.velocity, pn.endQ);
+                }
+                else
+                    ++k;
 
             // Fins de notes
             for (size_t k = 0; k < active.size();)
@@ -267,14 +329,14 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 currentChord.store (index);
                 const double endQ = (double) (chordStep + 1) * chordQ - 0.02;
                 if (playBass)
-                    startNote (out, i, bassNote, 100, endQ);
+                    queueNote (out, i, q, 0, bassNote, 100, endQ);
                 if (playChords && sustainRhythm)
-                    for (int note : chordNotes)
-                        startNote (out, i, note, 96, endQ);
+                    for (size_t k = 0; k < chordNotes.size(); ++k)
+                        queueNote (out, i, q, (int) k + 1, chordNotes[k], 96, endQ);
             }
 
             // Rythme des accords (doubles-croches)
-            const auto sixteenth = (long long) std::floor (q * 4.0);
+            const auto sixteenth = (long long) std::floor (qs * 4.0);
             if (sixteenth != lastSixteenth)
             {
                 lastSixteenth = sixteenth;
@@ -283,13 +345,13 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     const int pos = (int) (sixteenth % 16);
                     for (const auto& h : hits)
                         if (h.step == pos)
-                            for (int note : chordNotes)
-                                startNote (out, i, note, pos % 4 == 0 ? 104 : 92, q + h.length * 0.25 * 0.92);
+                            for (size_t k = 0; k < chordNotes.size(); ++k)
+                                queueNote (out, i, q, (int) k, chordNotes[k], pos % 4 == 0 ? 104 : 92, q + h.length * 0.25 * 0.92);
                 }
             }
 
             // Arpège
-            const auto arpStep = (long long) std::floor (q * arpSpq);
+            const auto arpStep = (long long) std::floor (qs * arpSpq);
             if (playArp && arpStep != lastArpStep && ! arpSequence.empty())
             {
                 lastArpStep = arpStep;
@@ -300,8 +362,8 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                     note = arpSequence[(size_t) (arpStep % (long long) arpSequence.size())];
                 if (playChords)
                     note += 12; // en mode CHORDS + ARP, l'arpège passe au-dessus des accords
-                const bool downbeat = std::fmod (q, 1.0) < 1.0 / arpSpq - 1.0e-6;
-                startNote (out, i, note, downbeat ? 112 : 90, q + arpGate / arpSpq);
+                const bool downbeat = std::fmod (qs, 1.0) < 1.0 / arpSpq - 1.0e-6;
+                queueNote (out, i, q, 0, note, downbeat ? 112 : 90, q + arpGate / arpSpq);
                 lastArpNote.store (note);
             }
         }
@@ -345,5 +407,82 @@ void AnthemAudioProcessor::setStateInformation (const void* data, int sizeInByte
     apvts.replaceState (state);
 }
 
-juce::AudioProcessorEditor* AnthemAudioProcessor::createEditor() { return new AnthemAudioProcessorEditor (*this); }
+juce::AudioProcessorEditor* AnthemAudioProcessor::createEditor() { return new ravie::ui::EditorShell<AnthemAudioProcessorEditor> (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new AnthemAudioProcessor(); }
+
+//==============================================================================
+juce::File AnthemAudioProcessor::exportMidiClip()
+{
+    // On rejoue la grille hors temps réel dans une copie du plugin et on enregistre son MIDI :
+    // le clip contient exactement ce que le plugin joue (swing, strum, humanize, arpège...).
+    AnthemAudioProcessor copy;
+    juce::MemoryBlock state;
+    getStateInformation (state);
+    copy.setStateInformation (state.getData(), (int) state.getSize());
+    copy.keyFromMidi.store (keyFromMidi.load());
+
+    struct ClipHead : juce::AudioPlayHead
+    {
+        double ppq = 0.0;
+        bool playing = true;
+        juce::Optional<PositionInfo> getPosition() const override
+        {
+            PositionInfo info;
+            info.setBpm (120.0);
+            info.setPpqPosition (ppq);
+            info.setIsPlaying (playing);
+            return info;
+        }
+    } head;
+
+    constexpr double rate = 48000.0, samplesPerQuarter = rate * 60.0 / 120.0;
+    constexpr int clipBlock = 480, ticks = 960;
+    copy.setPlayHead (&head);
+    copy.setPlayConfigDetails (0, 2, rate, clipBlock);
+    copy.prepareToPlay (rate, clipBlock);
+
+    std::array<int, 8> degrees {};
+    const int count = copy.getProgression (degrees);
+    const double chordQ = lengthQuarters[juce::jlimit (0, 2, (int) copy.apvts.getRawParameterValue ("clen")->load())];
+    const double totalQ = juce::jmax (16.0, std::ceil (count * chordQ / 4.0) * 4.0);
+
+    juce::MidiMessageSequence seq;
+    juce::AudioBuffer<float> buffer (2, clipBlock);
+    juce::MidiBuffer midi;
+    auto run = [&] (double startSample)
+    {
+        head.ppq = startSample / samplesPerQuarter;
+        buffer.clear();
+        midi.clear();
+        copy.processBlock (buffer, midi);
+        for (const auto meta : midi)
+        {
+            auto m = meta.getMessage();
+            m.setTimeStamp (juce::jmin (totalQ, (startSample + meta.samplePosition) / samplesPerQuarter) * ticks);
+            seq.addEvent (m);
+        }
+    };
+    const auto totalSamples = (juce::int64) (totalQ * samplesPerQuarter);
+    for (juce::int64 pos = 0; pos < totalSamples; pos += clipBlock)
+        run ((double) pos);
+    head.playing = false;
+    run ((double) totalSamples); // l'arrêt coupe toutes les notes encore tenues
+    seq.updateMatchedPairs();
+
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ticks);
+    file.addTrack (seq);
+
+    auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE").getChildFile ("Anthem MIDI");
+    folder.createDirectory();
+    const auto progName = anthem::progressions()[(size_t) juce::jlimit (0, anthem::customProgressionIndex(),
+                                                                         (int) apvts.getRawParameterValue ("prog")->load())].name;
+    const auto name = juce::File::createLegalFileName ("ANTHEM " + anthem::keyNames()[getKey()] + (getScale() == 1 ? "" : "m") + " "
+                                                       + juce::String (progName).replaceCharacters ("/", "-"));
+    auto out = folder.getChildFile (name + ".mid");
+    out.deleteFile();
+    juce::FileOutputStream stream (out);
+    if (! stream.openedOk() || ! file.writeTo (stream))
+        return {};
+    return out;
+}

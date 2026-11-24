@@ -21,7 +21,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "RAVIE Shred"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -50,6 +50,11 @@ public:
     int getPatternLength() const noexcept { return (int) apvts.getRawParameterValue ("length")->load(); }
 
 private:
+    void handleMidi (const juce::MidiMessage& m);
+    int midiNote = -1;
+    float midiGain = 1.0f;
+    double midiEventSamples = 96000.0;
+
     void runSequencer (double stepPos, double stepSamples);
 
     shred::Engine engine;

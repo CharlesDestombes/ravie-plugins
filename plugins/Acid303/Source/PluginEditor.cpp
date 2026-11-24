@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <ravie/ui/Tooltips.h>
 
 namespace
 {
@@ -62,6 +63,7 @@ void Acid303AudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramI
     k.slider.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addAndMakeVisible (k.slider);
     k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, paramId, k.slider);
+    k.slider.setTooltip (ravie::ui::tooltipFor (processor.getName(), paramId));
 
     // Le double-clic doit revenir à la valeur par défaut "réelle" (pas normalisée)
     if (auto* param = processor.apvts.getParameter (paramId))

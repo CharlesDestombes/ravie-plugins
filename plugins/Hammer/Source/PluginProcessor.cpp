@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 #include "Presets.h"
 
 namespace
@@ -224,7 +225,7 @@ void HammerAudioProcessor::setStateInformation (const void* data, int sizeInByte
 
 juce::AudioProcessorEditor* HammerAudioProcessor::createEditor()
 {
-    return new HammerAudioProcessorEditor (*this);
+    return new ravie::ui::EditorShell<HammerAudioProcessorEditor> (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

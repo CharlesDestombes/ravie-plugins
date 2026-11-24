@@ -61,6 +61,8 @@ public:
     std::atomic<bool> exporting { false };
     std::array<std::atomic<float>, 600> shortTermHistory {}; // 60 s à 10 Hz
     std::atomic<int> historyWrite { 0 };
+    std::array<std::atomic<float>, 1200> songMap {}; // short term par seconde de morceau (20 min)
+    std::atomic<int> songLength { 0 };
 
     // Vectorscope : FIFO d'échantillons (décimés) lue par l'interface
     juce::AbstractFifo scopeFifo { 4096 };
@@ -86,6 +88,8 @@ public:
     verdict::TonalProfile getGenreProfile() const { const juce::ScopedLock sl (dataLock); return genreProfile; }
     juce::String getProfileName() const { const juce::ScopedLock sl (dataLock); return profileName; }
     static juce::File profileFolder();
+    /** Photo du mix actuel, enregistrée comme profil pour comparer les versions. */
+    juce::File snapshotMix();
 
     /** La cible de comparaison choisie (référence ou profil). */
     verdict::TonalProfile getTarget() const;
@@ -98,6 +102,7 @@ public:
 
 private:
     void setStatus (const juce::String& s) { const juce::ScopedLock sl (dataLock); status = s; }
+    static void writeProfile (const verdict::TonalProfile& profile, const juce::File& file);
     static std::unique_ptr<ReferenceTrack> readFile (const juce::File& file, double targetRate);
 
     double sampleRate = 48000.0;
@@ -109,6 +114,8 @@ private:
     std::atomic<bool> resetRequested { false };
     float refGainSmooth = 1.0f, listenMix = 0.0f;
     int scopeDecimate = 0;
+    bool wasPlaying = false, hostKnowsTransport = false;
+    double lastHostSec = 0.0, syncAnchorSec = 0.0;
 
     std::atomic<ReferenceTrack*> currentRef { nullptr };
     std::vector<std::unique_ptr<ReferenceTrack>> refStore; // garde les anciennes références en vie

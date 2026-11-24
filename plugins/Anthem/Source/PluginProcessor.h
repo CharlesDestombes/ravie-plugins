@@ -55,6 +55,9 @@ public:
     std::atomic<int> lastArpNote { -1 };
     std::atomic<int> keyFromMidi { -1 };
 
+    /** Joue la grille hors temps réel et l'enregistre en fichier .mid (pour la glisser dans Ableton). */
+    juce::File exportMidiClip();
+
 private:
     struct ActiveNote
     {
@@ -62,7 +65,16 @@ private:
         double endQ;
     };
 
+    struct PendingNote
+    {
+        double atQ;
+        int note, velocity;
+        double endQ;
+    };
+
     void startNote (juce::MidiBuffer& out, int sample, int note, int velocity, double endQ);
+    void queueNote (juce::MidiBuffer& out, int sample, double q, int order, int note, int velocity, double endQ);
+    static double swingWarp (double q, double swing) noexcept;
     void stopNote (juce::MidiBuffer& out, int sample, int note);
     void allNotesOff (juce::MidiBuffer& out, int sample);
     void rebuildChord (int chordIndex);
@@ -73,6 +85,10 @@ private:
     double sampleRate = 44100.0;
 
     std::vector<ActiveNote> active;
+    std::vector<PendingNote> pending;
+    double strumQ = 0.0, humanMaxQ = 0.0;
+    float human = 0.0f;
+    int lift = 0;
     std::vector<int> chordNotes, previousVoicing, arpSequence;
     int bassNote = -1;
     int chordIndex = -1;

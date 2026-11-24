@@ -72,6 +72,8 @@ void SliceDisplay::paint (juce::Graphics& g)
     }
     g.setColour (text);
     g.drawText ("| TRANSITOIRE   [] TRANCHE REJOUEE", r.reduced (8.0f, 4.0f).removeFromTop (12.0f), juce::Justification::topLeft);
+    g.drawText ("CLAVIER MIDI : C CHOP / C# ROLL / D ROLL X2 / D# TAPE STOP / E CHOP INVERSE", r.reduced (8.0f, 4.0f).removeFromTop (12.0f),
+                juce::Justification::topRight);
 }
 
 //==============================================================================
@@ -81,7 +83,7 @@ ShredAudioProcessorEditor::ShredAudioProcessorEditor (ShredAudioProcessor& p)
       display (p),
       stepRow ({ [&p] (int i) { return p.pattern.get (i); }, [&p] (int i, int s) { p.pattern.set (i, s); },
                  [&p] { return p.pattern.getVersion(); }, [&p] { return p.getPatternLength(); }, &p.playingStep,
-                 shred::maxSteps, { "", "CHOP", "ROLL" }, "STEP" })
+                 shred::maxSteps, { "", "CHOP", "ROLL", "STOP" }, "STEP" })
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;

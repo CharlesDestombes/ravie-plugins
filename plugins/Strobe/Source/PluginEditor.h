@@ -6,7 +6,7 @@
 #include "PluginProcessor.h"
 
 /** Éditeur des niveaux du gate : on dessine les barres à la souris (clic droit = on/off). */
-class StepLevelEditor : public juce::Component, private juce::Timer
+class StepLevelEditor : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     explicit StepLevelEditor (StrobeAudioProcessor& p) : processor (p) { startTimerHz (30); }
@@ -18,12 +18,18 @@ public:
 private:
     void timerCallback() override;
     void paintAt (juce::Point<float>, bool toggle);
-    juce::Rectangle<float> barsArea() const { return getLocalBounds().toFloat().withTrimmedTop (16.0f); }
+    static constexpr float labelW = 70.0f, rowH = 22.0f;
+    juce::Rectangle<float> columns() const { return getLocalBounds().toFloat().withTrimmedLeft (labelW); }
+    juce::Rectangle<float> barsArea() const { return columns().withTrimmedTop (16.0f).withTrimmedBottom (2.0f * rowH + 8.0f); }
+    juce::Rectangle<float> ratchetRow() const { return columns().removeFromBottom (2.0f * rowH + 4.0f).removeFromTop (rowH); }
+    juce::Rectangle<float> chanceRow() const { return columns().removeFromBottom (rowH); }
+    int stepAt (float x) const;
 
     StrobeAudioProcessor& processor;
     int lastPlaying = -2, lastLength = -1, lastToggled = -1;
     uint32_t lastVersion = 0;
     bool lastStereo = false;
+    int dragRow = 0, dragValue = 1;
 };
 
 /** Éditeur de la courbe de pump : glisser les points, clic dans le vide = ajouter, double-clic = supprimer. */
@@ -61,9 +67,9 @@ private:
     StrobeAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
-    std::array<ravie::ui::Knob, 5> gateKnobs; // length swing smooth duty depth
+    std::array<ravie::ui::Knob, 6> gateKnobs; // length swing smooth duty depth split
     std::array<ravie::ui::Knob, 3> pumpKnobs; // pdepth mix output
-    ravie::ui::Choice rateChoice, pumpRateChoice;
+    ravie::ui::Choice rateChoice, pumpRateChoice, pumpSourceChoice;
     ravie::ui::Toggle stereoToggle;
     juce::OwnedArray<juce::TextButton> gatePresetButtons, curvePresetButtons;
 

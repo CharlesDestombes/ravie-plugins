@@ -18,7 +18,11 @@ constexpr int curveTableSize = 512;
 class GatePattern
 {
 public:
-    GatePattern() { loadPreset (0); }
+    GatePattern()
+    {
+        resetModifiers();
+        loadPreset (0);
+    }
 
     float get (int i) const noexcept { return levels[(size_t) i].load (std::memory_order_relaxed); }
     void set (int i, float v) noexcept
@@ -28,7 +32,50 @@ public:
     }
     uint32_t getVersion() const noexcept { return version.load (std::memory_order_relaxed); }
 
-    static juce::StringArray presetNames() { return { "TRANCE A", "TRANCE B", "16THS", "OFFBEAT", "RANDOM", "CLEAR" }; }
+    /** Ratchet : le pas est rejoué 1 à 4 fois. */
+    int getRatchet (int i) const noexcept { return ratchets[(size_t) i].load (std::memory_order_relaxed); }
+    void setRatchet (int i, int r) noexcept
+    {
+        ratchets[(size_t) i].store (juce::jlimit (1, 4, r), std::memory_order_relaxed);
+        version.fetch_add (1, std::memory_order_relaxed);
+    }
+    /** Probabilité que le pas joue (0..1), tirée à chaque passage. */
+    float getChance (int i) const noexcept { return chances[(size_t) i].load (std::memory_order_relaxed); }
+    void setChance (int i, float c) noexcept
+    {
+        chances[(size_t) i].store (juce::jlimit (0.0f, 1.0f, c), std::memory_order_relaxed);
+        version.fetch_add (1, std::memory_order_relaxed);
+    }
+    void resetModifiers() noexcept
+    {
+        for (int i = 0; i < maxSteps; ++i)
+        {
+            setRatchet (i, 1);
+            setChance (i, 1.0f);
+        }
+    }
+
+    juce::String modifiersToString() const
+    {
+        juce::StringArray s;
+        for (int i = 0; i < maxSteps; ++i)
+            s.add (juce::String (getRatchet (i)) + ":" + juce::String (getChance (i), 2));
+        return s.joinIntoString (",");
+    }
+
+    void modifiersFromString (const juce::String& text)
+    {
+        resetModifiers();
+        juce::StringArray s;
+        s.addTokens (text, ",", "");
+        for (int i = 0; i < juce::jmin (maxSteps, s.size()); ++i)
+        {
+            setRatchet (i, s[i].upToFirstOccurrenceOf (":", false, false).getIntValue());
+            setChance (i, s[i].fromFirstOccurrenceOf (":", false, false).getFloatValue());
+        }
+    }
+
+    static juce::StringArray presetNames() { return { "TRANCE A", "TRANCE B", "16THS", "OFFBEAT", "STUTTER", "RANDOM", "CLEAR" }; }
 
     void loadPreset (int index)
     {
@@ -38,11 +85,28 @@ public:
             "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx", // 16THS (avec accents)
             ".x.x.x.x.x.x.x.x.x.x.x.x.x.x.x.x", // OFFBEAT
         };
-        if (index == 4)
+        resetModifiers();
+        if (index == 4) // STUTTER : trance A + ratchets en fin de phrase + quelques pas aléatoires
+        {
+            loadPreset (0);
+            for (int i : { 13, 14, 15, 29, 30, 31 })
+                set (i, 1.0f);
+            for (int i : { 14, 15, 30 })
+                setRatchet (i, i == 15 ? 4 : 2);
+            setRatchet (31, 3);
+            for (int i : { 6, 10, 22, 26 })
+                setChance (i, 0.5f);
+            return;
+        }
+        if (index == 5)
         {
             juce::Random r;
             for (int i = 0; i < maxSteps; ++i)
+            {
                 set (i, r.nextFloat() < 0.3f ? 0.0f : 0.4f + 0.6f * r.nextFloat());
+                if (r.nextFloat() < 0.12f) setRatchet (i, 2 + r.nextInt (2));
+                if (r.nextFloat() < 0.15f) setChance (i, 0.5f);
+            }
             return;
         }
         for (int i = 0; i < maxSteps; ++i)
@@ -71,7 +135,8 @@ public:
     }
 
 private:
-    std::array<std::atomic<float>, maxSteps> levels {};
+    std::array<std::atomic<float>, maxSteps> levels {}, chances {};
+    std::array<std::atomic<int>, maxSteps> ratchets {};
     std::atomic<uint32_t> version { 0 };
 };
 

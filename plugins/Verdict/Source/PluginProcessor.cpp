@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -14,6 +15,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout VerdictAudioProcessor::creat
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "listen", 1 }, "Listen", StringArray { "MIX", "REF" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "match", 1 }, "Level Match", true));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "mono", 1 }, "Mono", false));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "sync", 1 }, "Ref Sync", true));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "system", 1 }, "System", systemNames, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "solo", 1 }, "Band Solo", soloNames, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "target", 1 }, "Target", StringArray { "REFERENCE", "PROFIL" }, 0));
@@ -84,6 +86,22 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         samplePeak.store (-120.0f);
         for (auto& h : shortTermHistory)
             h.store (-120.0f);
+        for (auto& h : songMap)
+            h.store (-120.0f);
+    }
+
+    // Carte du morceau : short term rangé selon la position de lecture (1 case par seconde)
+    const double hostSec = host.ppq * 60.0 / host.bpm;
+    if (host.playing && hostSec >= 0.0)
+    {
+        const auto idx = (size_t) (hostSec);
+        if (idx < songMap.size())
+        {
+            const float st = (float) meter.getShortTerm();
+            if (st > -70.0f)
+                songMap[idx].store (st);
+            songLength.store (juce::jmax (songLength.load(), (int) idx + 1));
+        }
     }
 
     // --- Mesures du mix (toujours sur le signal d'entrée, avant l'écoute) ---
@@ -159,6 +177,20 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         const int total = ref != nullptr ? ref->audio.getNumSamples() : 0;
         const double rs = total * (double) regionStart.load(), re = juce::jmax (rs + 1024.0, total * (double) regionEnd.load());
         double pos = refPosition.load();
+        // SYNC : la référence repart du début de la région quand Ableton lance la lecture
+        // ou reboucle, et suit le transport (pause quand Ableton s'arrête).
+        const bool sync = apvts.getRawParameterValue ("sync")->load() > 0.5f;
+        bool paused = false;
+        if (sync && host.playing)
+        {
+            if (! wasPlaying || hostSec < lastHostSec - 0.05 || hostSec > lastHostSec + 1.0)
+                syncAnchorSec = hostSec;
+            const double len = re - rs;
+            const double offset = std::fmod ((hostSec - syncAnchorSec) * sampleRate, len);
+            pos = rs + juce::jmax (0.0, offset);
+        }
+        else if (sync && hostKnowsTransport)
+            paused = true;
         if (pos < rs || pos >= re)
             pos = rs;
         const float* rl = ref != nullptr ? ref->audio.getReadPointer (0) : nullptr;
@@ -169,12 +201,13 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             listenMix += ((wantRef ? 1.0f : 0.0f) - listenMix) * fade;
             refGainSmooth += (targetGain - refGainSmooth) * 0.001f;
             float sl = 0.0f, sr = 0.0f;
-            if (rl != nullptr && total > 0)
+            if (rl != nullptr && total > 0 && ! paused)
             {
                 const auto idx = juce::jlimit (0, total - 1, (int) pos);
                 sl = rl[idx] * refGainSmooth;
                 sr = rr[idx] * refGainSmooth;
-                pos += 1.0;
+                if (! paused)
+                    pos += 1.0;
                 if (pos >= re)
                     pos = rs; // boucle sur la région choisie
             }
@@ -183,6 +216,10 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
         refPosition.store (pos);
     }
+    wasPlaying = host.playing;
+    lastHostSec = hostSec;
+    if (host.playing)
+        hostKnowsTransport = true;
 
     // --- Mono, simulation de système, solo de bande ---
     monitor.configure ((int) apvts.getRawParameterValue ("system")->load(), (int) apvts.getRawParameterValue ("solo")->load());
@@ -293,6 +330,24 @@ verdict::TonalProfile VerdictAudioProcessor::getTarget() const
 }
 
 //==============================================================================
+juce::File VerdictAudioProcessor::snapshotMix()
+{
+    const auto mix = analyzer.getSnapshot().average;
+    if (! mix.valid)
+        return {};
+    auto folder = profileFolder().getChildFile ("Versions");
+    folder.createDirectory();
+    const auto stamp = juce::Time::getCurrentTime().formatted ("%Y-%m-%d %Hh%M");
+    auto file = folder.getChildFile (trackName.trim() + " " + stamp + ".verdictprofile").getNonexistentSibling();
+    auto profile = mix;
+    profile.lufs = integrated.load();
+    profile.truePeak = truePeak.load();
+    profile.lra = lra.load();
+    profile.numSources = 1;
+    writeProfile (profile, file);
+    return file;
+}
+
 juce::File VerdictAudioProcessor::profileFolder()
 {
     return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE").getChildFile ("Verdict Profiles");
@@ -316,6 +371,23 @@ void split (const juce::String& text, float* v, int n)
         v[i] = s[i].getFloatValue();
 }
 } // namespace
+
+void VerdictAudioProcessor::writeProfile (const verdict::TonalProfile& avg, const juce::File& saveTo)
+{
+    juce::XmlElement xml ("VERDICT_PROFILE");
+    xml.setAttribute ("name", saveTo.getFileNameWithoutExtension());
+    xml.setAttribute ("sources", avg.numSources);
+    xml.setAttribute ("lufs", avg.lufs);
+    xml.setAttribute ("truePeak", avg.truePeak);
+    xml.setAttribute ("lra", avg.lra);
+    xml.setAttribute ("thirds", join (avg.thirdsDb.data(), verdict::numThirds));
+    xml.setAttribute ("thirdsStd", join (avg.thirdsStd.data(), verdict::numThirds));
+    xml.setAttribute ("bands", join (avg.bandsDb.data(), verdict::numBands));
+    xml.setAttribute ("side", join (avg.sideRatioDb.data(), verdict::numBands));
+    xml.setAttribute ("curve", join (avg.curveDb.data(), verdict::numDisplayBins));
+    saveTo.getParentDirectory().createDirectory();
+    xml.writeTo (saveTo);
+}
 
 void VerdictAudioProcessor::buildProfile (const juce::Array<juce::File>& files, const juce::File& saveTo)
 {
@@ -341,19 +413,7 @@ void VerdictAudioProcessor::buildProfile (const juce::Array<juce::File>& files, 
         }
         auto avg = verdict::averageProfiles (list);
 
-        juce::XmlElement xml ("VERDICT_PROFILE");
-        xml.setAttribute ("name", saveTo.getFileNameWithoutExtension());
-        xml.setAttribute ("sources", avg.numSources);
-        xml.setAttribute ("lufs", avg.lufs);
-        xml.setAttribute ("truePeak", avg.truePeak);
-        xml.setAttribute ("lra", avg.lra);
-        xml.setAttribute ("thirds", join (avg.thirdsDb.data(), verdict::numThirds));
-        xml.setAttribute ("thirdsStd", join (avg.thirdsStd.data(), verdict::numThirds));
-        xml.setAttribute ("bands", join (avg.bandsDb.data(), verdict::numBands));
-        xml.setAttribute ("side", join (avg.sideRatioDb.data(), verdict::numBands));
-        xml.setAttribute ("curve", join (avg.curveDb.data(), verdict::numDisplayBins));
-        saveTo.getParentDirectory().createDirectory();
-        xml.writeTo (saveTo);
+        writeProfile (avg, saveTo);
 
         juce::MessageManager::callAsync ([this, flag = alive, saveTo] { if (flag->load()) { loadProfile (saveTo); --busyJobs; } });
     });
@@ -430,7 +490,9 @@ void VerdictAudioProcessor::setStateInformation (const void* data, int sizeInByt
             platforms[(size_t) i].target = p[i].getFloatValue();
     }
     const juce::File refFile (state.getProperty ("refFile").toString());
-    if (state.getProperty ("refFile").toString().isNotEmpty() && refFile.existsAsFile())
+    const auto* loaded = currentRef.load();
+    const bool alreadyLoaded = loaded != nullptr && loaded->file == refFile; // undo / A-B : pas de rechargement inutile
+    if (state.getProperty ("refFile").toString().isNotEmpty() && refFile.existsAsFile() && ! alreadyLoaded)
         loadReference (refFile);
     const juce::File profFile (state.getProperty ("profileFile").toString());
     if (state.getProperty ("profileFile").toString().isNotEmpty() && profFile.existsAsFile())
@@ -438,5 +500,5 @@ void VerdictAudioProcessor::setStateInformation (const void* data, int sizeInByt
     apvts.replaceState (state);
 }
 
-juce::AudioProcessorEditor* VerdictAudioProcessor::createEditor() { return new VerdictAudioProcessorEditor (*this); }
+juce::AudioProcessorEditor* VerdictAudioProcessor::createEditor() { return new ravie::ui::EditorShell<VerdictAudioProcessorEditor> (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new VerdictAudioProcessor(); }

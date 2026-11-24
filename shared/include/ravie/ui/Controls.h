@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "RavieLookAndFeel.h"
+#include "Tooltips.h"
 
 #include <atomic>
 #include <functional>
@@ -37,6 +38,7 @@ struct Knob
             slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
         styleLabel (label, name);
         parent.addAndMakeVisible (label);
+        slider.setTooltip (tooltipFor (apvts.processor.getName(), paramId));
     }
 
     void setBounds (juce::Rectangle<int> cell)

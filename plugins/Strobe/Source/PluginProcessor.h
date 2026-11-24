@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+#include <ravie/dsp/Random.h>
 
 #include "StrobeModel.h"
 
@@ -47,7 +49,11 @@ public:
 private:
     double sampleRate = 44100.0;
     float envL = 1.0f, envR = 1.0f;
-    float bypassL = 1.0f, bypassR = 1.0f;
+    float bypassL = 1.0f, bypassR = 1.0f, pumpNow = 1.0f, scEnv = 0.0f;
+    juce::dsp::LinkwitzRileyFilter<float> crossover;
+    ravie::dsp::FastRandom rng { 0x5770BEu };
+    long long lastStep = -1;
+    bool stepPlays = true;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StrobeAudioProcessor)
 };

@@ -35,6 +35,9 @@ public:
         release = 0.08f + shape * 0.6f;
     }
 
+    /** amount : 0..1, écart entre les 7 scies (0 = quasi unisson, 1 = très large). */
+    void setDetune (float amount) noexcept { detuneStep = 0.02f + amount * 0.2f; }
+
     void noteOn (int note, float velocity) noexcept
     {
         Voice* v = nullptr;
@@ -57,7 +60,7 @@ public:
         const float hz = 440.0f * std::exp2 ((float) (note - 69) / 12.0f);
         for (int s = 0; s < sawsPerVoice; ++s)
         {
-            const float detune = (float) (s - sawsPerVoice / 2) * 0.11f;            // demi-tons
+            const float detune = (float) (s - sawsPerVoice / 2) * detuneStep;            // demi-tons
             v->osc[(size_t) s].reset ((float) ((note * 7 + s * 13) % 97) / 97.0f); // phases différentes
             v->osc[(size_t) s].setPhaseIncrement (hz * std::exp2 (detune / 12.0f) / fs);
             v->pan[(size_t) s] = (float) s / (float) (sawsPerVoice - 1);
@@ -130,7 +133,7 @@ private:
     };
 
     std::array<Voice, numVoices> voices;
-    float fs = 44100.0f, cutoffBase = 4000.0f;
+    float fs = 44100.0f, cutoffBase = 4000.0f, detuneStep = 0.11f;
     float attack = 0.005f, decay = 0.3f, sustain = 0.2f, release = 0.2f;
 };
 } // namespace anthem

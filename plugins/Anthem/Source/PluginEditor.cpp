@@ -108,7 +108,7 @@ void KeyboardView::paint (juce::Graphics& g)
 
 //==============================================================================
 AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), progression (p), keyboard (p)
+    : AudioProcessorEditor (&p), processor (p), progression (p), keyboard (p), dragTile (p)
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;
@@ -125,6 +125,16 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
     octaveKnob.attach (*this, s, "octave", "OCTAVE");
     arpOctKnob.attach (*this, s, "arpoct", "OCTAVES");
     arpGateKnob.attach (*this, s, "arpgate", "GATE");
+    swingKnob.attach (*this, s, "swing", "SWING");
+    liftKnob.attach (*this, s, "lift", "LIFT");
+    strumKnob.attach (*this, s, "strum", "STRUM");
+    humanKnob.attach (*this, s, "human", "HUMAN");
+    synthKnobs[3].attach (*this, s, "detune", "DETUNE");
+    swingKnob.slider.setTooltip ("Swing des doubles-croches (accords et arpege). 50 % = droit, 66 % = ternaire");
+    liftKnob.slider.setTooltip ("Monte toute la grille de 1 a 4 demi-tons : le changement de tonalite du dernier refrain. Automatise-le !");
+    strumKnob.slider.setTooltip ("Les notes de l'accord partent l'une apres l'autre, comme une guitare");
+    humanKnob.slider.setTooltip ("Petits ecarts de timing et de velocite, pour un jeu moins machine");
+    synthKnobs[3].slider.setTooltip ("Ecart entre les 7 scies du supersaw : plus haut = plus large et plus trance");
     synthKnobs[0].attach (*this, s, "synth", "SYNTH");
     synthKnobs[1].attach (*this, s, "tone", "TONE");
     synthKnobs[2].attach (*this, s, "shape", "SHAPE");
@@ -135,7 +145,8 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
 
     addAndMakeVisible (progression);
     addAndMakeVisible (keyboard);
-    setSize (1180, 604);
+    addAndMakeVisible (dragTile);
+    setSize (1414, 604);
 }
 
 AnthemAudioProcessorEditor::~AnthemAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -148,7 +159,7 @@ void AnthemAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, keysPanel.toFloat(), "NOTES");
     drawPanel (g, chordPanel.toFloat(), "CHORDS");
     drawPanel (g, arpPanel.toFloat(), "ARP");
-    drawPanel (g, synthPanel.toFloat(), "OUTPUT / SYNTH");
+    drawPanel (g, synthPanel.toFloat(), "SUPERSAW");
     drawSerialPlate (g, getLocalBounds(), "RVE-AN01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -170,16 +181,23 @@ void AnthemAudioProcessorEditor::resized()
             top.removeFromLeft (10);
         }
         midiKeyToggle.button.setBounds (top.removeFromLeft (120).withTrimmedTop (16).withHeight (26));
+        top.removeFromLeft (10);
+        outChoice.setBounds (top.removeFromLeft (150));
         r.removeFromTop (8);
         progression.setBounds (r);
     }
     area.removeFromTop (10);
 
     keysPanel = area.removeFromTop (110);
-    keyboard.setBounds (keysPanel.reduced (22, 10).withTrimmedTop (14));
+    {
+        auto r = keysPanel.reduced (22, 10).withTrimmedTop (14);
+        dragTile.setBounds (r.removeFromRight (170));
+        r.removeFromRight (12);
+        keyboard.setBounds (r);
+    }
     area.removeFromTop (10);
 
-    chordPanel = area.removeFromLeft (44 + 120 + 8 + kw + 8 + 130);
+    chordPanel = area.removeFromLeft (44 + 120 + 8 + 4 * kw + 8 + 130);
     {
         auto r = panelInner (chordPanel);
         auto col = r.removeFromLeft (120);
@@ -187,7 +205,8 @@ void AnthemAudioProcessorEditor::resized()
         col.removeFromTop (8);
         rhythmChoice.setBounds (col.removeFromTop (44));
         r.removeFromLeft (8);
-        octaveKnob.setBounds (r.removeFromLeft (kw));
+        for (auto* k : { &octaveKnob, &liftKnob, &strumKnob, &humanKnob })
+            k->setBounds (r.removeFromLeft (kw));
         r.removeFromLeft (8);
         for (auto* t : { &voiceLeadToggle, &spreadToggle, &bassToggle })
         {
@@ -197,7 +216,7 @@ void AnthemAudioProcessorEditor::resized()
     }
     area.removeFromLeft (10);
 
-    arpPanel = area.removeFromLeft (44 + 120 + 2 * kw + 8);
+    arpPanel = area.removeFromLeft (44 + 120 + 3 * kw + 8);
     {
         auto r = panelInner (arpPanel);
         auto col = r.removeFromLeft (120);
@@ -207,15 +226,68 @@ void AnthemAudioProcessorEditor::resized()
         r.removeFromLeft (8);
         arpOctKnob.setBounds (r.removeFromLeft (kw));
         arpGateKnob.setBounds (r.removeFromLeft (kw));
+        swingKnob.setBounds (r.removeFromLeft (kw));
     }
     area.removeFromLeft (10);
 
     synthPanel = area;
     {
         auto r = panelInner (synthPanel);
-        auto col = r.removeFromLeft (130);
-        outChoice.setBounds (col.removeFromTop (44));
-        r.removeFromLeft (8);
         layoutKnobs (r, synthKnobs, kw);
+    }
+}
+
+//==============================================================================
+void MidiDragTile::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (isMouseOverOrDragging() ? colours::accent : colours::accentDim);
+    g.fillRect (r);
+    g.setColour (colours::accentBright);
+    g.drawRect (r, 1.0f);
+    const float dash[] = { 3.0f, 3.0f };
+    g.setColour (colours::highlight.withAlpha (0.5f));
+    auto inner = r.reduced (6.0f);
+    g.drawDashedLine ({ inner.getX(), inner.getY(), inner.getRight(), inner.getY() }, dash, 2);
+    g.drawDashedLine ({ inner.getX(), inner.getBottom(), inner.getRight(), inner.getBottom() }, dash, 2);
+    g.setColour (colours::highlight);
+    g.setFont (monoFont (13.0f, true));
+    g.drawText ("DRAG MIDI", r.withTrimmedBottom (r.getHeight() * 0.45f), juce::Justification::centredBottom);
+    g.setFont (monoFont (9.0f, true));
+    g.drawText (lastFile.isEmpty() ? "GLISSE VERS ABLETON" : lastFile, r.withTrimmedTop (r.getHeight() * 0.58f).reduced (8, 0),
+                juce::Justification::centredTop, true);
+}
+
+void MidiDragTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6)
+        return;
+    dragging = true;
+    const auto file = processor.exportMidiClip();
+    if (file.existsAsFile())
+    {
+        lastFile = file.getFileNameWithoutExtension().toUpperCase();
+        repaint();
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                   [safe = juce::Component::SafePointer<MidiDragTile> (this)]
+                                                                   { if (safe != nullptr) safe->dragging = false; });
+    }
+    else
+        dragging = false;
+}
+
+void MidiDragTile::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.getDistanceFromDragStart() >= 6)
+    {
+        dragging = false;
+        return;
+    }
+    const auto file = processor.exportMidiClip();
+    if (file.existsAsFile())
+    {
+        lastFile = file.getFileNameWithoutExtension().toUpperCase();
+        repaint();
+        file.revealToUser();
     }
 }

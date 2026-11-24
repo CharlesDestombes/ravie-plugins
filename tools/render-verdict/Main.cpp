@@ -6,6 +6,7 @@
 
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 #include <iostream>
 #include <random>
@@ -84,7 +85,7 @@ juce::AudioBuffer<float> makeMix (double seconds, float brightness, float width,
 void snapshotPages (VerdictAudioProcessor& p, const juce::File& dir)
 {
     std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
-    auto* editor = dynamic_cast<VerdictAudioProcessorEditor*> (ed.get());
+    auto* editor = &dynamic_cast<ravie::ui::EditorShell<VerdictAudioProcessorEditor>*> (ed.get())->getInner();
     const char* names[] = { "compare", "spectrum", "loudness", "stereo", "systems", "report" };
     for (int i = 0; i < 6; ++i)
     {
@@ -187,6 +188,39 @@ int main (int argc, char* argv[])
         p.apvts.getParameter ("listen")->setValueNotifyingHost (0.0f);
     }
 
+    // 5. SYNC : la référence suit le transport (départ, boucle, arrêt)
+    {
+        p.apvts.getParameter ("listen")->setValueNotifyingHost (1.0f);
+        juce::AudioBuffer<float> b (2, block);
+        juce::MidiBuffer midi;
+        auto playFrom = [&] (double startSec, double seconds)
+        {
+            for (int k = 0; k < (int) (seconds * sr / block); ++k)
+            {
+                ph.ppq = (startSec + k * block / sr) * 150.0 / 60.0;
+                b.clear();
+                p.processBlock (b, midi);
+            }
+        };
+        ph.playing = false;
+        playFrom (0.0, 0.1);
+        ph.playing = true;
+        playFrom (30.0, 1.0); // lecture lancée à 0:30 dans Ableton
+        const double afterStart = p.refPosition.load() / sr;
+        playFrom (30.0, 0.25); // boucle d'Ableton qui revient à 0:30
+        const double afterLoop = p.refPosition.load() / sr;
+        ph.playing = false;
+        const double beforeStop = p.refPosition.load();
+        playFrom (31.0, 0.5);
+        const bool paused = p.refPosition.load() == beforeStop;
+        ph.playing = true;
+        const bool ok = std::abs (afterStart - 1.0) < 0.03 && std::abs (afterLoop - 0.25) < 0.03 && paused;
+        failures += ok ? 0 : 1;
+        std::cout << "5. sync transport : ref a " << afterStart << " s apres 1 s de lecture, " << afterLoop
+                  << " s apres retour de boucle, pause a l'arret " << (paused ? "oui" : "non") << (ok ? "  OK" : "  ECHEC") << "\n";
+        p.apvts.getParameter ("listen")->setValueNotifyingHost (0.0f);
+    }
+
     // 3. Export : simulation "téléphone" + mono actifs, mais en non temps réel -> sortie = entrée
     {
         p.apvts.getParameter ("system")->setValueNotifyingHost (p.apvts.getParameter ("system")->convertTo0to1 (1.0f));
@@ -219,6 +253,17 @@ int main (int argc, char* argv[])
         std::cout << "   remarque : " << r.text << "\n";
     for (auto& r : verdict::alerts (snap, p.integrated.load(), p.truePeak.load(), p.maxShortTerm.load()))
         std::cout << "   alerte : " << r.text << "\n";
+    {
+        const auto moves = verdict::eqSuggestions (snap.average, p.getReferenceProfile());
+        for (auto& m : moves)
+            std::cout << "   eq : " << verdict::describe (m) << "\n";
+        bool highBoost = false;
+        for (auto& m : moves)
+            highBoost |= m.hz > 4000.0f && m.gainDb > 0.0f;
+        failures += highBoost ? 0 : 1;
+        std::cout << "6. EQ suggeree (ref plus brillante) : " << (highBoost ? "remonte bien les aigus  OK" : "ne remonte pas les aigus  ECHEC") << "\n";
+        std::cout << "   carte du morceau : " << p.songLength.load() << " s enregistrees\n";
+    }
 
     p.trackName = "TEST MIX";
     snapshotPages (p, dir);

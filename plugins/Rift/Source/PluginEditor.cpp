@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include <ravie/ui/Tooltips.h>
 
 #include <random>
 
@@ -73,6 +74,7 @@ void RiftAudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramId, 
     k.slider.setMouseCursor (juce::MouseCursor::UpDownResizeCursor);
     addAndMakeVisible (k.slider);
     k.attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (processor.apvts, paramId, k.slider);
+    k.slider.setTooltip (ravie::ui::tooltipFor (processor.getName(), paramId));
     if (auto* param = processor.apvts.getParameter (paramId))
         k.slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
 

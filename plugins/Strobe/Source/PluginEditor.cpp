@@ -78,12 +78,51 @@ void StepLevelEditor::paint (juce::Graphics& g)
 
     g.setColour (outlineStrong);
     g.drawRect (area, 1.0f);
+
+    // Libellés des rangées
+    g.setFont (monoFont (10.0f, true));
+    g.setColour (textDim);
+    g.drawText ("LEVEL", juce::Rectangle<float> (0.0f, area.getY(), labelW - 10.0f, area.getHeight()), juce::Justification::centredRight);
+    g.drawText ("RATCHET", ratchetRow().withX (0.0f).withWidth (labelW - 10.0f), juce::Justification::centredRight);
+    g.drawText ("CHANCE", chanceRow().withX (0.0f).withWidth (labelW - 10.0f), juce::Justification::centredRight);
+
+    // Ratchets et probabilités
+    g.setFont (monoFont (9.0f, true));
+    for (int i = 0; i < strobe::maxSteps; ++i)
+    {
+        const bool active = i < length;
+        for (int row = 0; row < 2; ++row)
+        {
+            const auto r = row == 0 ? ratchetRow() : chanceRow();
+            auto cell = juce::Rectangle<float> (r.getX() + (float) i * w, r.getY(), w, r.getHeight()).reduced (1.5f, 1.0f);
+            const int ratchet = processor.gate.getRatchet (i);
+            const float chance = processor.gate.getChance (i);
+            const bool modified = row == 0 ? ratchet > 1 : chance < 0.999f;
+            g.setColour (modified ? (row == 0 ? accent : accentDim.brighter (0.4f)) : panelLight);
+            g.fillRect (cell);
+            if (row == 1 && modified) // jauge de probabilité
+            {
+                g.setColour (accent);
+                g.fillRect (cell.withWidth (cell.getWidth() * chance));
+            }
+            g.setColour ((modified ? highlight : textDim).withAlpha (active ? 1.0f : 0.3f));
+            const auto label = row == 0 ? (ratchet > 1 ? "x" + juce::String (ratchet) : juce::String ("-"))
+                                        : (modified ? juce::String (juce::roundToInt (chance * 100.0f)) : juce::String ("-"));
+            g.drawText (label, cell, juce::Justification::centred);
+        }
+    }
+}
+
+int StepLevelEditor::stepAt (float x) const
+{
+    const auto area = columns();
+    return juce::jlimit (0, strobe::maxSteps - 1, (int) ((x - area.getX()) / (area.getWidth() / (float) strobe::maxSteps)));
 }
 
 void StepLevelEditor::paintAt (juce::Point<float> p, bool toggle)
 {
     const auto area = barsArea();
-    const int i = juce::jlimit (0, strobe::maxSteps - 1, (int) ((p.x - area.getX()) / (area.getWidth() / (float) strobe::maxSteps)));
+    const int i = stepAt (p.x);
     if (toggle)
     {
         if (i != lastToggled)
@@ -98,10 +137,51 @@ void StepLevelEditor::paintAt (juce::Point<float> p, bool toggle)
 void StepLevelEditor::mouseDown (const juce::MouseEvent& e)
 {
     lastToggled = -1;
+    dragRow = 0;
+    if (e.position.x < labelW)
+        return;
+    const int i = stepAt (e.position.x);
+    const int dir = e.mods.isRightButtonDown() ? -1 : 1;
+    if (ratchetRow().expanded (0.0f, 2.0f).contains (e.position))
+    {
+        // clic : x1 -> x2 -> x3 -> x4 -> x1 (clic droit : à l'envers)
+        dragRow = 1;
+        dragValue = (processor.gate.getRatchet (i) - 1 + dir + 4) % 4 + 1;
+        processor.gate.setRatchet (i, dragValue);
+        lastToggled = i;
+        return;
+    }
+    if (chanceRow().expanded (0.0f, 2.0f).contains (e.position))
+    {
+        // clic : 100 -> 75 -> 50 -> 25 -> 100 %
+        dragRow = 2;
+        const int idx = juce::jlimit (0, 3, juce::roundToInt ((1.0f - processor.gate.getChance (i)) * 4.0f));
+        dragValue = (idx + dir + 4) % 4;
+        processor.gate.setChance (i, 1.0f - 0.25f * (float) dragValue);
+        lastToggled = i;
+        return;
+    }
     paintAt (e.position, e.mods.isRightButtonDown());
 }
 
-void StepLevelEditor::mouseDrag (const juce::MouseEvent& e) { paintAt (e.position, e.mods.isRightButtonDown()); }
+void StepLevelEditor::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragRow == 0)
+    {
+        if (e.mouseDownPosition.x >= labelW)
+            paintAt (e.position, e.mods.isRightButtonDown());
+        return;
+    }
+    // glisser sur une rangée : recopie la valeur choisie
+    const int i = stepAt (e.position.x);
+    if (i == lastToggled)
+        return;
+    lastToggled = i;
+    if (dragRow == 1)
+        processor.gate.setRatchet (i, dragValue);
+    else
+        processor.gate.setChance (i, 1.0f - 0.25f * (float) dragValue);
+}
 
 //==============================================================================
 juce::Point<float> CurveEditor::toScreen (strobe::PumpCurve::Point p) const
@@ -223,6 +303,11 @@ StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
     gateKnobs[2].attach (*this, s, "smooth", "SMOOTH");
     gateKnobs[3].attach (*this, s, "duty", "DUTY");
     gateKnobs[4].attach (*this, s, "depth", "DEPTH");
+    gateKnobs[5].attach (*this, s, "split", "SPLIT");
+    gateKnobs[5].slider.setTooltip ("Le gate ne hache que les frequences au-dessus de SPLIT : le bas du pad reste continu. FULL = tout le signal");
+    pumpSourceChoice.attach (*this, s, "psource", "PUMP SOURCE");
+    pumpSourceChoice.box.setTooltip ("SIDECHAIN : le pump suit le kick envoye dans l'entree sidechain du plugin (menu Sidechain d'Ableton)");
+    steps.setTooltip ("Barres : clic/glisser = niveau, clic droit = on/off. RATCHET : clic = x1..x4. CHANCE : clic = 100/75/50/25 %");
     pumpKnobs[0].attach (*this, s, "pdepth", "PUMP");
     pumpKnobs[1].attach (*this, s, "mix", "MIX");
     pumpKnobs[2].attach (*this, s, "output", "OUTPUT");
@@ -247,7 +332,7 @@ StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
 
     addAndMakeVisible (steps);
     addAndMakeVisible (curve);
-    setSize (1060, 676);
+    setSize (1120, 726);
 }
 
 StrobeAudioProcessorEditor::~StrobeAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -268,12 +353,12 @@ void StrobeAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
 
-    gatePanel = area.removeFromTop (230);
+    gatePanel = area.removeFromTop (280);
     {
         auto r = gatePanel.reduced (22, 10).withTrimmedTop (16);
         auto buttons = r.removeFromTop (26);
         for (auto* b : gatePresetButtons)
-            b->setBounds (buttons.removeFromLeft (100).reduced (2, 0));
+            b->setBounds (buttons.removeFromLeft (92).reduced (2, 0));
         r.removeFromTop (6);
         steps.setBounds (r);
     }
@@ -301,8 +386,10 @@ void StrobeAudioProcessorEditor::resized()
     }
     {
         auto col = r.removeFromLeft (100);
-        pumpRateChoice.setBounds (col.withTrimmedTop (16).removeFromTop (44));
-        col.removeFromTop (60);
+        col.removeFromTop (16);
+        pumpRateChoice.setBounds (col.removeFromTop (44));
+        col.removeFromTop (8);
+        pumpSourceChoice.setBounds (col.removeFromTop (44));
         r.removeFromLeft (6);
         layoutKnobs (r.removeFromLeft (3 * kw), pumpKnobs, kw);
         r.removeFromLeft (10);

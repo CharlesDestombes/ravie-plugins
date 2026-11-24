@@ -92,6 +92,168 @@ int main (int argc, char* argv[])
     }
     std::cout << "  (erreurs : " << mismatches << ")\n";
 
+    // --- Tests des nouveautés ---
+    int failures = 0;
+    auto runFresh = [&] (StrobeAudioProcessor& p, juce::AudioBuffer<float>& io)
+    {
+        p.setPlayHead (&phd);
+        p.prepareToPlay (sr, block);
+        juce::AudioBuffer<float> b;
+        for (int pos = 0; pos < io.getNumSamples(); pos += block)
+        {
+            const int n = juce::jmin (block, io.getNumSamples() - pos);
+            phd.ppq = pos / sr * bpm / 60.0;
+            b.setSize (io.getNumChannels(), n, false, false, true);
+            for (int c = 0; c < io.getNumChannels(); ++c)
+                b.copyFrom (c, 0, io, c, pos, n);
+            p.processBlock (b, midi);
+            for (int c = 0; c < io.getNumChannels(); ++c)
+                io.copyFrom (c, pos, b, c, 0, n);
+        }
+    };
+    auto setOn = [] (StrobeAudioProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+    const int len = (int) (4 * 4 * 60.0 / bpm * sr);
+    {
+        // Ratchet x2 sur le pas 1 : deux impulsions dans la double-croche
+        StrobeAudioProcessor p;
+        p.setPlayConfigDetails (2, 2, sr, block);
+        p.gate.loadPreset (6);
+        p.gate.set (0, 1.0f);
+        p.gate.setRatchet (0, 2);
+        setOn (p, "duty", 0.5f);
+        setOn (p, "smooth", 0.3f);
+        juce::AudioBuffer<float> io (2, len);
+        io.copyFrom (0, 0, in, 0, 0, len);
+        io.copyFrom (1, 0, in, 1, 0, len);
+        runFresh (p, io);
+        juce::String shape;
+        const int bar = (int) (4 * sixteenth * 4); // 2e mesure
+        for (int k = 0; k < 4; ++k)
+        {
+            const int a = bar + (int) ((k + 0.2) * sixteenth / 4), b = bar + (int) ((k + 0.8) * sixteenth / 4);
+            shape << (io.getRMSLevel (0, a, b - a) > in.getRMSLevel (0, a, b - a) * 0.3f ? "x" : ".");
+        }
+        const bool ok = shape == "x.x.";
+        failures += ok ? 0 : 1;
+        std::cout << "ratchet x2 : quarts de double-croche " << shape << " (attendu x.x.)" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    {
+        // Probabilité 50 % : le pas joue environ une fois sur deux
+        StrobeAudioProcessor p;
+        p.setPlayConfigDetails (2, 2, sr, block);
+        p.gate.loadPreset (6);
+        p.gate.set (0, 1.0f);
+        p.gate.setChance (0, 0.5f);
+        setOn (p, "length", 1.0f);
+        juce::AudioBuffer<float> io (2, len);
+        io.copyFrom (0, 0, in, 0, 0, len);
+        io.copyFrom (1, 0, in, 1, 0, len);
+        runFresh (p, io);
+        int played = 0, steps = 0;
+        for (int st = 1; (st + 1) * sixteenth < len; ++st, ++steps)
+        {
+            const int a = (int) ((st + 0.1) * sixteenth), b = (int) ((st + 0.4) * sixteenth);
+            played += io.getRMSLevel (0, a, b - a) > in.getRMSLevel (0, a, b - a) * 0.3f ? 1 : 0;
+        }
+        const float ratio = (float) played / (float) steps;
+        const bool ok = ratio > 0.3f && ratio < 0.7f;
+        failures += ok ? 0 : 1;
+        std::cout << "chance 50 % : " << played << " pas joues sur " << steps << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    {
+        // SPLIT 200 Hz, gate fermé : le grave (60 Hz) passe, l'aigu (3 kHz) est coupé
+        StrobeAudioProcessor p;
+        p.setPlayConfigDetails (2, 2, sr, block);
+        p.gate.loadPreset (6);
+        setOn (p, "split", 200.0f);
+        juce::AudioBuffer<float> io (2, len), low (2, len);
+        for (int i = 0; i < len; ++i)
+        {
+            const float l = 0.4f * (float) std::sin (2 * juce::MathConstants<double>::pi * 60.0 * i / sr);
+            const float h = 0.4f * (float) std::sin (2 * juce::MathConstants<double>::pi * 3000.0 * i / sr);
+            for (int c = 0; c < 2; ++c) { io.setSample (c, i, l + h); low.setSample (c, i, l); }
+        }
+        runFresh (p, io);
+        const float outDb = juce::Decibels::gainToDecibels (io.getRMSLevel (0, len / 2, len / 2));
+        const float lowDb = juce::Decibels::gainToDecibels (low.getRMSLevel (0, len / 2, len / 2));
+        const bool ok = std::abs (outDb - lowDb) < 1.5f;
+        failures += ok ? 0 : 1;
+        std::cout << "split 200 Hz, gate ferme : sortie " << outDb << " dB, grave seul " << lowDb << " dB" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    {
+        // Sidechain : le pump creuse le son sur chaque coup de kick
+        StrobeAudioProcessor p;
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        const bool layoutOk = p.setBusesLayout (layout);
+        p.setRateAndBufferSizeDetails (sr, block);
+        std::cout << "   bus sidechain : " << (layoutOk ? "actif" : "refuse") << ", entrees " << p.getTotalNumInputChannels() << "\n";
+        setOn (p, "depth", 0.0f);
+        setOn (p, "pdepth", 1.0f);
+        setOn (p, "psource", 1.0f);
+        juce::AudioBuffer<float> io (4, len);
+        const double beat = 60.0 / bpm * sr;
+        for (int i = 0; i < len; ++i)
+        {
+            const double t = std::fmod ((double) i, beat) / sr;
+            const float kick = t < 0.08 ? (float) (std::sin (2 * juce::MathConstants<double>::pi * 55.0 * t) * std::exp (-t * 30.0)) : 0.0f;
+            io.setSample (0, i, in.getSample (0, i));
+            io.setSample (1, i, in.getSample (1, i));
+            io.setSample (2, i, kick);
+            io.setSample (3, i, kick);
+        }
+        runFresh (p, io);
+        const int b4 = (int) (4 * beat);
+        const float duck = io.getRMSLevel (0, b4 + (int) (0.005 * sr), (int) (0.03 * sr));
+        const float open = io.getRMSLevel (0, b4 + (int) (0.75 * beat), (int) (0.1 * beat));
+        const float depthDb = juce::Decibels::gainToDecibels (duck / open);
+        const bool ok = depthDb < -10.0f;
+        failures += ok ? 0 : 1;
+        std::cout << "sidechain : creusement sur le kick " << depthDb << " dB" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+
+    // Bandeau commun : UNDO et A/B (via les vrais boutons de l'éditeur)
+    {
+        StrobeAudioProcessor p;
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        std::function<juce::Button* (juce::Component&, const juce::String&)> find = [&] (juce::Component& c, const juce::String& text) -> juce::Button*
+        {
+            if (auto* b = dynamic_cast<juce::Button*> (&c); b != nullptr && b->getButtonText() == text)
+                return b;
+            for (auto* child : c.getChildren())
+                if (auto* r = find (*child, text))
+                    return r;
+            return nullptr;
+        };
+        auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (900); };
+        auto depth = [&] { return p.apvts.getRawParameterValue ("depth")->load(); };
+        wait();
+        setOn (p, "depth", 0.3f);
+        p.gate.set (3, 0.5f);
+        wait();
+        find (*ed, "UNDO")->triggerClick();
+        wait();
+        const bool undoOk = std::abs (depth() - 1.0f) < 0.01f && p.gate.get (3) > 0.99f;
+        find (*ed, "REDO")->triggerClick();
+        wait();
+        const bool redoOk = std::abs (depth() - 0.3f) < 0.01f;
+        find (*ed, "B")->triggerClick();
+        wait();
+        setOn (p, "depth", 0.7f);
+        wait();
+        find (*ed, "A")->triggerClick();
+        wait();
+        const float a = depth();
+        find (*ed, "B")->triggerClick();
+        wait();
+        const float b = depth();
+        const bool abOk = std::abs (a - 0.3f) < 0.01f && std::abs (b - 0.7f) < 0.01f;
+        const bool ok = undoOk && redoOk && abOk;
+        failures += ok ? 0 : 1;
+        std::cout << "bandeau : undo " << (undoOk ? "oui" : "non") << ", redo " << (redoOk ? "oui" : "non") << ", A = " << a << " / B = " << b
+                  << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+
     juce::WavAudioFormat wav;
     auto file = cwd.getChildFile (argv[1]);
     file.deleteFile();
@@ -102,6 +264,7 @@ int main (int argc, char* argv[])
 
     if (argc > 3 && juce::String (argv[2]) == "--ui")
     {
+        proc.gate.loadPreset (4); // STUTTER : montre les ratchets et probabilités
         phd.ppq = 3.37; // tête de lecture au milieu d'une mesure pour la capture
         buf.setSize (2, block, false, false, true);
         proc.processBlock (buf, midi);
@@ -113,5 +276,6 @@ int main (int argc, char* argv[])
         os.truncate();
         juce::PNGImageFormat().writeImageToStream (img, os);
     }
-    return mismatches == 0 ? 0 : 3;
+    std::cout << (mismatches + failures == 0 ? "TESTS STROBE OK" : "ECHECS STROBE") << "\n";
+    return mismatches + failures == 0 ? 0 : 3;
 }

@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 namespace
 {
@@ -395,7 +396,7 @@ void Acid303AudioProcessor::setStateInformation (const void* data, int sizeInByt
 //==============================================================================
 juce::AudioProcessorEditor* Acid303AudioProcessor::createEditor()
 {
-    return new Acid303AudioProcessorEditor (*this);
+    return new ravie::ui::EditorShell<Acid303AudioProcessorEditor> (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

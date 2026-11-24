@@ -14,13 +14,14 @@ namespace
 {
 struct FakePlayHead : juce::AudioPlayHead
 {
+    bool playing = true;
     double bpm = 90.0, ppq = 0.0;
     juce::Optional<PositionInfo> getPosition() const override
     {
         PositionInfo info;
         info.setBpm (bpm);
         info.setPpqPosition (ppq);
-        info.setIsPlaying (true);
+        info.setIsPlaying (playing);
         return info;
     }
 };
@@ -158,5 +159,82 @@ int main (int argc, char* argv[])
     writeWav (cwd.getChildFile (argv[1]), out, sr);
     std::cout << "syllabes generees " << syllables << ", transitoires detectes " << onsetSet.size() << ", evenements "
               << proc.visEventCount.load() << ", peak " << juce::Decibels::gainToDecibels (peak) << " dBFS\n";
-    return std::isfinite (peak) && peak < 4.0f ? 0 : 2;
+    int failures = 0;
+    // Tape stop : un sinus 440 Hz doit ralentir (moins de passages par zéro en fin de pas)
+    {
+        ShredAudioProcessor p;
+        p.setPlayHead (&ph);
+        p.setPlayConfigDetails (2, 2, sr, block);
+        p.prepareToPlay (sr, block);
+        for (int i = 0; i < shred::maxSteps; ++i)
+            p.pattern.set (i, i == 8 ? shred::stepStop : shred::stepOff);
+        const int len = (int) (4 * 60.0 / bpm * sr * 2);
+        juce::AudioBuffer<float> io (2, len);
+        for (int i = 0; i < len; ++i)
+            for (int c = 0; c < 2; ++c)
+                io.setSample (c, i, 0.5f * (float) std::sin (2 * juce::MathConstants<double>::pi * 440.0 * i / sr));
+        juce::MidiBuffer m;
+        for (int pos = 0; pos < len; pos += block)
+        {
+            const int n = juce::jmin (block, len - pos);
+            ph.ppq = pos / sr * bpm / 60.0;
+            buf.setSize (2, n, false, false, true);
+            for (int c = 0; c < 2; ++c) buf.copyFrom (c, 0, io, c, pos, n);
+            p.processBlock (buf, m);
+            for (int c = 0; c < 2; ++c) io.copyFrom (c, pos, buf, c, 0, n);
+        }
+        // pas 9 en 1/16 : début à 2 noires
+        const double stepLen = 60.0 / bpm * sr / 4.0, start = 2.0 * 60.0 / bpm * sr;
+        auto crossings = [&] (double a, double b)
+        {
+            int z = 0;
+            for (int i = (int) a + 1; i < (int) b; ++i)
+                z += (io.getSample (0, i - 1) < 0.0f) != (io.getSample (0, i) < 0.0f) ? 1 : 0;
+            return (double) z / ((b - a) / sr) / 2.0; // Hz approximatifs
+        };
+        const double early = crossings (start + 0.05 * stepLen, start + 0.3 * stepLen);
+        const double late = crossings (start + 0.6 * stepLen, start + 0.9 * stepLen);
+        const bool ok = early > 250.0 && late < early * 0.5; // vitesse (1-u)^1.6 : ~0.74 puis ~0.1
+        failures += ok ? 0 : 1;
+        std::cout << "tape stop : " << (int) early << " Hz au debut du pas, " << (int) late << " Hz a la fin" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    // MIDI : une note C déclenche un CHOP même transport arrêté, la relâcher rend le son sec
+    {
+        ShredAudioProcessor p;
+        FakePlayHead stopped;
+        stopped.playing = false;
+        p.setPlayHead (&stopped);
+        p.setPlayConfigDetails (2, 2, sr, block);
+        p.prepareToPlay (sr, block);
+        juce::AudioBuffer<float> b (2, block);
+        auto feed = [&] (int from, juce::MidiBuffer& m)
+        {
+            for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, voice, c, from, block);
+            p.processBlock (b, m);
+            float diff = 0.0f;
+            for (int i = 0; i < block; ++i)
+                diff = juce::jmax (diff, std::abs (b.getSample (0, i) - voice.getSample (0, from + i)));
+            return diff;
+        };
+        juce::MidiBuffer none;
+        int pos = 0;
+        for (; pos < (int) (2.0 * sr); pos += block) feed (pos, none);
+        juce::MidiBuffer on;
+        on.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8) 120), 0);
+        feed (pos, on);
+        pos += block;
+        float during = 0.0f;
+        for (int k = 0; k < 20; ++k, pos += block) during = juce::jmax (during, feed (pos, none));
+        juce::MidiBuffer off;
+        off.addEvent (juce::MidiMessage::noteOff (1, 60), 0);
+        feed (pos, off);
+        pos += block;
+        for (int k = 0; k < 4; ++k, pos += block) feed (pos, none);
+        const float after = feed (pos, none);
+        const bool ok = during > 0.01f && after < 1.0e-6f;
+        failures += ok ? 0 : 1;
+        std::cout << "MIDI : ecart pendant la note " << during << ", apres relachement " << after << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    std::cout << (failures == 0 ? "TESTS SHRED OK" : "ECHECS SHRED") << "\n";
+    return std::isfinite (peak) && peak < 4.0f && failures == 0 ? 0 : 2;
 }

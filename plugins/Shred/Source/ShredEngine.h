@@ -13,7 +13,8 @@ namespace shred
 {
 constexpr int maxSteps = 16;
 constexpr int maxOnsets = 64;
-enum StepMode : int { stepOff = 0, stepChop = 1, stepRoll = 2 };
+enum StepMode : int { stepOff = 0, stepChop = 1, stepRoll = 2, stepStop = 3 };
+constexpr int numStepModes = 4;
 
 /** Pattern de 16 pas (OFF / CHOP / ROLL), lisible sans verrou côté audio. */
 class Pattern
@@ -30,16 +31,16 @@ public:
     void clear() noexcept { for (int i = 0; i < maxSteps; ++i) set (i, stepOff); }
     void loadDefault() noexcept
     {
-        const char* line = "....C...C.R.CRRR"; // C = chop, R = roll
+        const char* line = "....C...C.R.CRRS"; // C = chop, R = roll, S = tape stop
         for (int i = 0; i < maxSteps; ++i)
-            set (i, line[i] == 'C' ? stepChop : (line[i] == 'R' ? stepRoll : stepOff));
+            set (i, line[i] == 'C' ? stepChop : (line[i] == 'R' ? stepRoll : (line[i] == 'S' ? stepStop : stepOff)));
     }
     void randomise (ravie::dsp::FastRandom& rng) noexcept
     {
         for (int i = 0; i < maxSteps; ++i)
         {
             const float r = rng.next01();
-            set (i, r < 0.45f ? stepOff : (r < 0.75f ? stepChop : stepRoll));
+            set (i, r < 0.45f ? stepOff : (r < 0.72f ? stepChop : (r < 0.94f ? stepRoll : stepStop)));
         }
     }
 
@@ -130,6 +131,12 @@ public:
 
         sliceStart = start;
         sliceLen = len;
+        if (s.mode == stepStop) // tape stop : on relit le son en direct en ralentissant jusqu'à l'arrêt
+        {
+            stopPos = (double) (total - 4); // juste derrière la tête d'écriture
+            sliceStart = total - 4;
+            sliceLen = 0;
+        }
         eventLen = (int64_t) s.stepSamples;
         spacing = s.mode == stepRoll ? std::max<int64_t> (64, (int64_t) s.burstSamples) : eventLen;
         numRepeats = (int) std::max<int64_t> (1, (eventLen + spacing - 1) / spacing);
@@ -139,12 +146,31 @@ public:
 
     bool isEventActive() const noexcept { return eventActive; }
 
+    /** Termine l'événement en cours avec un court fondu (relâchement d'une note MIDI). */
+    void releaseEvent() noexcept
+    {
+        if (eventActive)
+            eventLen = std::min (eventLen, t + (int64_t) (0.004 * fs));
+    }
+
     /** Échantillon de l'événement en cours (0 entre les répétitions). */
     void renderEvent (float& l, float& r) noexcept
     {
         l = r = 0.0f;
         if (! eventActive)
             return;
+        if (settings.mode == stepStop)
+        {
+            const double u = (double) t / (double) eventLen;
+            const double rate = std::pow (1.0 - u, 1.6); // ralenti façon platine qu'on coupe
+            const float fade = (float) std::min ({ 1.0, (double) t / (0.002 * fs), (double) (eventLen - t) / (0.004 * fs) });
+            l = read (0, stopPos) * fade;
+            r = read (1, stopPos) * fade;
+            stopPos += rate;
+            if (++t >= eventLen)
+                eventActive = false;
+            return;
+        }
 
         const int k = (int) (t / spacing);
         const int64_t local = t - (int64_t) k * spacing;
@@ -235,7 +261,7 @@ private:
         return a + (b - a) * frac;
     }
 
-    double fs = 44100.0;
+    double fs = 44100.0, stopPos = 0.0;
     std::array<std::vector<float>, 2> data;
     int size = 1;
     int64_t total = 0;

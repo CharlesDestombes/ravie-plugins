@@ -1,8 +1,18 @@
 RΛVIE plugins - Installation
 ============================
 
-WINDOWS
--------
+WINDOWS - LE PLUS SIMPLE : L'INSTALLEUR
+---------------------------------------
+1. Lance "RAVIE-plugins-Setup.exe" et coche les plugins voulus. Il les copie dans
+   C:\Program Files\Common Files\VST3\ (il demande les droits administrateur).
+   L'installeur n'est pas signé : si Windows affiche "Windows a protégé votre ordinateur",
+   clique sur "Informations complémentaires" puis "Exécuter quand même".
+   Pour désinstaller : Paramètres > Applications > "RAVIE plugins".
+2. Dans Ableton : Préférences > Plug-ins > activer "Utiliser le dossier système VST3",
+   puis cliquer sur "Rescanner".
+
+WINDOWS - A LA MAIN (avec le zip)
+---------------------------------
 1. Copie le(s) dossier(s) "*.vst3" (par ex. "RAVIE Acid303.vst3") dans :
        C:\Program Files\Common Files\VST3\
 2. Dans Ableton : Préférences > Plug-ins > activer "Utiliser le dossier système VST3",
@@ -17,6 +27,18 @@ MAC
    Ouvre le Terminal et lance une fois :
        sudo xattr -dr com.apple.quarantine /Library/Audio/Plug-Ins/VST3/RAVIE*
 3. Dans Ableton : Préférences > Plug-ins > activer les VST3 système, puis "Rescanner".
+
+
+COMMUN A TOUS LES PLUGINS (bandeau du haut)
+-------------------------------------------
+- PRESET : SAVE enregistre tes réglages dans un fichier ".ravie" (dans Documents/RAVIE/Presets).
+  Envoie ce fichier à tes potes : ils l'ajoutent avec le menu du nom du preset > "Importer".
+  < et > passent d'un preset à l'autre. Un preset d'un plugin est refusé par les autres.
+- COMPARE : A et B sont deux mémoires. Règle, clique sur B, règle autrement, puis passe de A
+  à B pour comparer. "A > B" copie la mémoire active dans l'autre.
+- HISTORY : UNDO / REDO, y compris pour les motifs et les courbes dessinés.
+- SIZE : taille de la fenêtre (75 % à 200 %), ou tire le coin en bas à droite.
+- Laisse la souris sur un bouton : une infobulle explique à quoi il sert.
 
 
 ACID303 - Mode d'emploi rapide
@@ -111,13 +133,19 @@ SHRED - Mode d'emploi rapide
     vide = la voix passe normalement
     CHOP = rejoue la dernière syllabe détectée au début du pas (découpe "hachée")
     ROLL = rafale de répétitions de cette syllabe (BURST = vitesse : 1/32, 1/64...)
-  Clic = vide > CHOP > ROLL. Glisser pour peindre plusieurs pas.
+    STOP = tape stop : le son ralentit jusqu'à l'arrêt, comme une platine qu'on coupe
+  Clic = vide > CHOP > ROLL > STOP. Glisser pour peindre plusieurs pas.
 - SENS : sensibilité de la détection. GATE : durée jouée de chaque répétition.
   CHANCE : probabilité qu'un pas se déclenche (variations). REVERSE : proba de rejouer à l'envers.
   PITCH RAMP : la rafale monte (ou descend) en hauteur jusqu'à la dernière répétition.
   DECAY : chaque répétition un peu moins forte.
 - LOCK : garde la même syllabe pendant tout le pattern (capturée au pas 1).
 - La zone violette montre la syllabe qui est rejouée.
+- JEU AU CLAVIER : envoie une piste MIDI vers SHRED (sur la piste MIDI : "MIDI To" = la piste
+  de l'acapella, puis "RAVIE Shred"). Dans chaque octave :
+    C = CHOP, C# = ROLL, D = ROLL deux fois plus rapide, D# = TAPE STOP, E = CHOP à l'envers.
+  L'effet dure tant que la note est tenue (une mesure maximum) et marche même transport arrêté.
+  La vélocité règle le volume de l'effet. Une note tenue a la priorité sur le séquenceur.
 
 
 STROBE - Mode d'emploi rapide
@@ -125,13 +153,21 @@ STROBE - Mode d'emploi rapide
 - Effet audio : trance gate + pump de sidechain, synchronisés au tempo d'Ableton.
   Transport arrêté = le son passe sans traitement.
 - GATE : dessine le niveau de chaque pas à la souris (clic droit = on/off).
-  Presets : TRANCE A / B, 16THS, OFFBEAT, RANDOM, CLEAR.
+  Presets : TRANCE A / B, 16THS, OFFBEAT, STUTTER, RANDOM, CLEAR.
+  RATCHET (sous les barres) : clic = le pas est rejoué x2, x3 ou x4 (roulement).
+  CHANCE : clic = 100 / 75 / 50 / 25 % de chances que le pas joue (le motif vit tout seul).
+  Glisser sur ces rangées recopie la valeur sur plusieurs pas.
   GATE RATE (1/8, 1/16, 1/32, 1/16T), LENGTH (1 à 32 pas), SWING,
   SMOOTH (douceur des fronts, en ms), DUTY (durée d'ouverture dans chaque pas), DEPTH.
+  SPLIT : le gate ne hache que les fréquences au-dessus de cette valeur (ex. 250 Hz) :
+  le bas du pad reste continu, seul le haut est haché. FULL = tout le signal.
   L / R : mode ping-pong, les pas pairs à gauche, les impairs à droite.
 - PUMP CURVE : dessine la forme du "pompage" sur la durée de PUMP RATE (1/8 à 1 mesure).
   Clic dans le vide = ajouter un point, glisser = déplacer, double-clic = supprimer.
   Presets : DUCK (sidechain classique), HARD, BOUNCE, SAW, FLAT. PUMP = profondeur.
+- PUMP SOURCE = SIDECHAIN : le pump suit ton vrai kick au lieu de la courbe.
+  Dans Ableton : ouvre le panneau du plugin (triangle à gauche du titre), section Sidechain,
+  choisis la piste du kick. Plus le kick est fort, plus le son se creuse (PUMP = profondeur).
 
 
 ANTHEM - Mode d'emploi rapide
@@ -150,9 +186,18 @@ ANTHEM - Mode d'emploi rapide
   eurodance sur les contretemps, 8THS, PUMP, TRANCE 3-3-2, STABS), OCTAVE,
   VOICE LEAD (renversements automatiques pour que les accords s'enchaînent sans sauts),
   OPEN (voicing ouvert), BASS (fondamentale à la basse).
-- ARP : MODE (UP, DOWN, UP/DOWN, RANDOM, CHORD ORDER), RATE, OCTAVES, GATE.
+- LIFT : monte toute la grille de 1 à 4 demi-tons. C'est le changement de tonalité du
+  dernier refrain : automatise-le dans Ableton au bon moment.
+- STRUM : les notes de l'accord partent l'une après l'autre (en ms). HUMAN : petits écarts
+  de timing et de vélocité pour un jeu moins machine.
+- ARP : MODE (UP, DOWN, UP/DOWN, RANDOM, CHORD ORDER), RATE, OCTAVES, GATE,
+  SWING (50 % = droit, 66 % = ternaire ; agit aussi sur le rythme des accords).
+- DRAG MIDI : attrape la tuile et lâche-la sur une piste MIDI d'Ableton : tu obtiens un clip
+  avec exactement ce que joue ANTHEM (accords, basse, arpège, swing, strum...), à retoucher
+  dans le piano roll. Un simple clic ouvre le dossier Documents/RAVIE/Anthem MIDI.
 - OUTPUT : CHORDS, ARP ou CHORDS + ARP (l'arpège passe alors une octave au-dessus).
-- SYNTH (volume du synthé intégré, OFF = MIDI seulement), TONE, SHAPE (PLUCK <> PAD).
+- SUPERSAW : SYNTH (volume du synthé intégré, OFF = MIDI seulement), TONE, SHAPE (PLUCK <> PAD),
+  DETUNE (écart entre les 7 scies : plus haut = plus large et plus trance).
 
 
 VERDICT - Mode d'emploi rapide
@@ -166,6 +211,9 @@ master (après le limiteur). Il ne modifie jamais le son exporté (voir plus bas
     volume que ta track (sinon la plus forte paraît toujours meilleure).
     MONO, ECOUTE SUR (simulation de systèmes), SOLO BANDE (ex. KICK/BASS 30-80 pour juger le
     conflit kick/basse), RESET (remet les mesures à zéro, ex. après avoir bouclé ton drop).
+    SYNC (allumé par défaut) : la référence suit le transport d'Ableton. Elle repart du début
+    de sa région à chaque lecture et à chaque tour de boucle, et s'arrête quand Ableton
+    s'arrête. Boucle ton drop, choisis le drop de la réf : les deux tournent ensemble.
 - COMPARE :
     CHARGER REF (WAV, MP3, AIFF, FLAC). Glisse sur la forme d'onde pour choisir la région
     (ex. le drop de la réf) ; boucle ton propre drop dans Ableton, fais RESET, lance la lecture :
@@ -177,6 +225,9 @@ master (après le limiteur). Il ne modifie jamais le son exporté (voir plus bas
   spectrogramme (une résonance qui revient à chaque kick = une ligne qui clignote).
 - LOUDNESS : LUFS momentané / court terme / intégré, true peak (pics entre échantillons),
   LRA, PLR. Plateformes : de combien ta track sera baissée (valeurs réglables : clique dessus).
+  60 S / MORCEAU : MORCEAU affiche la carte de tout le morceau (le volume à chaque seconde,
+  rangé selon la position dans Ableton), avec le passage le plus fort et le plus calme.
+  Joue ta track en entier une fois pour la remplir.
 - STEREO : vectorscope, corrélation de phase, largeur par bande, perte en mono par bande.
 - SYSTEMS : téléphone, laptop, écouteurs, voiture, bluetooth, sono de club, cube, faible volume.
   Ce sont des approximations par filtres, utiles pour repérer les gros problèmes.

@@ -32,6 +32,25 @@ private:
     AnthemAudioProcessor& processor;
 };
 
+/** Tuile à glisser dans Ableton : génère un clip MIDI de la grille. Clic = ouvre le dossier. */
+class MidiDragTile : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit MidiDragTile (AnthemAudioProcessor& p) : processor (p)
+    {
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        setTooltip ("Glisse cette tuile sur une piste MIDI d'Ableton : tu obtiens un clip avec les accords et l'arpege tels qu'ils sont joues. Clic : ouvre le dossier des clips.");
+    }
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    AnthemAudioProcessor& processor;
+    bool dragging = false;
+    juce::String lastFile;
+};
+
 class AnthemAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
@@ -46,12 +65,13 @@ private:
 
     ravie::ui::Choice keyChoice, scaleChoice, progChoice, lengthChoice, customLenChoice;
     ravie::ui::Choice typeChoice, rhythmChoice, arpModeChoice, arpRateChoice, outChoice;
-    ravie::ui::Knob octaveKnob, arpOctKnob, arpGateKnob;
-    std::array<ravie::ui::Knob, 3> synthKnobs; // level tone shape
+    ravie::ui::Knob octaveKnob, liftKnob, strumKnob, humanKnob, arpOctKnob, arpGateKnob, swingKnob;
+    std::array<ravie::ui::Knob, 4> synthKnobs; // level tone shape detune
     ravie::ui::Toggle voiceLeadToggle, spreadToggle, bassToggle, midiKeyToggle;
 
     ProgressionView progression;
     KeyboardView keyboard;
+    MidiDragTile dragTile;
     juce::Rectangle<int> progPanel, keysPanel, chordPanel, arpPanel, synthPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnthemAudioProcessorEditor)

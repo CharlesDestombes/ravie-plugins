@@ -9,17 +9,21 @@ faits avec [JUCE](https://juce.com) en C++.
 | **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
 | **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
 | **Hammer** | Instrument | Générateur de kick gabber / hardcore : enveloppe de pitch, queue, click, chaîne de distorsion, presets |
-| **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll) calées sur le tempo |
-| **Strobe** | Effet | Trance gate 32 pas (niveaux, swing, smoothing, ping-pong) + pump de sidechain dessiné à la main |
-| **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, arpégiateur, sortie MIDI + synthé supersaw intégré |
-| **Verdict** | Analyse | Comparaison à une référence (volume aligné), écart spectral commenté, profils de genre, LUFS / true peak / LRA, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
+| **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
+| **Strobe** | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
+| **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
+| **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
+
+Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
+comparaison A/B, annuler / rétablir, fenêtre redimensionnable (75 à 200 %), infobulles en français.
 
 ## Récupérer les plugins compilés
 
 Pas besoin de compiler soi-même :
 
 - **Dernière version de dev** : onglet *Actions* du repo → dernier build vert → section
-  *Artifacts* → `RAVIE-plugins-Windows`.
+  *Artifacts* → `RAVIE-plugins-Windows` (contient l'installeur `RAVIE-plugins-Setup.exe`
+  et le zip des VST3).
 - **Versions publiées** : onglet *Releases*. Pour en publier une :
   `git tag v0.1.0 && git push origin v0.1.0` (compile Windows + Mac et crée la release).
 
@@ -33,7 +37,8 @@ ravie-plugins/
 ├── shared/include/ravie/ code commun à tous les plugins
 │   ├── dsp/              oscillateur PolyBLEP, filtres ladder / diode ladder, biquad,
 │   │                     delay ping-pong, aléatoire lissé, limiteur de sécurité
-│   └── ui/               look & feel RΛVIE, sélecteur à cases, potards / menus / rangée de pas
+│   └── ui/               look & feel RΛVIE, sélecteur à cases, potards / menus / rangée de pas,
+│                         coque d'éditeur (presets, A/B, undo, zoom), infobulles
 ├── plugins/
 │   ├── Acid303/          un dossier par plugin
 │   ├── AcidFilter/
@@ -43,6 +48,7 @@ ravie-plugins/
 │   ├── Strobe/
 │   ├── Anthem/
 │   └── Verdict/
+├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
 ```

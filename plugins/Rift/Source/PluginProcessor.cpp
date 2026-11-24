@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 namespace
 {
@@ -377,7 +378,7 @@ void RiftAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 
 juce::AudioProcessorEditor* RiftAudioProcessor::createEditor()
 {
-    return new RiftAudioProcessorEditor (*this);
+    return new ravie::ui::EditorShell<RiftAudioProcessorEditor> (*this);
 }
 
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()

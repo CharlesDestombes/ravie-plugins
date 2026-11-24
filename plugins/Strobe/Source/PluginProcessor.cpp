@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -30,6 +31,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout StrobeAudioProcessor::create
     floatParam ("smooth", "Smooth", smooth, 3.0f, [] (float v) { return String (v, 1) + " ms"; });
     floatParam ("duty", "Duty", { 0.1f, 1.0f }, 0.6f, percent);
     floatParam ("depth", "Gate Depth", { 0.0f, 1.0f }, 1.0f, percent);
+    NormalisableRange<float> split { 20.0f, 2000.0f };
+    split.setSkewForCentre (200.0f);
+    floatParam ("split", "Gate Split", split, 20.0f, [] (float v) { return v < 25.0f ? String ("FULL") : String (roundToInt (v)) + " Hz"; });
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "psource", 1 }, "Pump Source", StringArray { "CURVE", "SIDECHAIN" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "stereo", 1 }, "Stereo Ping-Pong", false));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "prate", 1 }, "Pump Rate", pumpChoices, 1));
     floatParam ("pdepth", "Pump Depth", { 0.0f, 1.0f }, 0.0f, percent);
@@ -41,7 +46,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout StrobeAudioProcessor::create
 StrobeAudioProcessor::StrobeAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
 }
@@ -49,13 +55,25 @@ StrobeAudioProcessor::StrobeAudioProcessor()
 bool StrobeAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo())
+            return false;
+    }
     return (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo()) && layouts.getMainInputChannelSet() == out;
 }
 
-void StrobeAudioProcessor::prepareToPlay (double sr, int)
+void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     sampleRate = sr;
     envL = envR = bypassL = bypassR = 1.0f;
+    juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
+    crossover.prepare (spec);
+    crossover.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
+    scEnv = 0.0f;
+    lastStep = -1;
+    stepPlays = true;
 }
 
 void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
@@ -80,6 +98,25 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float pumpDepth = get ("pdepth");
     const float mix = get ("mix");
     const float outGain = juce::Decibels::decibelsToGain (get ("output"));
+    const float splitHz = get ("split");
+    const bool useSplit = splitHz >= 25.0f;
+    if (useSplit)
+        crossover.setCutoffFrequency (splitHz);
+
+    // Sidechain : le pump suit le kick d'une autre piste au lieu de la courbe dessinée
+    const bool scMode = get ("psource") > 0.5f;
+    const float* sc[2] = { nullptr, nullptr };
+    if (scMode && getBusCount (true) > 1 && getBus (true, 1)->isEnabled())
+    {
+        auto scBus = getBusBuffer (buffer, true, 1);
+        if (scBus.getNumChannels() > 0)
+        {
+            sc[0] = scBus.getReadPointer (0);
+            sc[1] = scBus.getReadPointer (scBus.getNumChannels() > 1 ? 1 : 0);
+        }
+    }
+    const float scAttack = 1.0f - std::exp (-1.0f / (0.001f * (float) sampleRate));
+    const float scRelease = 1.0f - std::exp (-1.0f / (0.12f * (float) sampleRate));
 
     const float attack = 1.0f - std::exp (-1.0f / (0.5f * smoothMs * 0.001f * (float) sampleRate));
     const float release = 1.0f - std::exp (-1.0f / (smoothMs * 0.001f * (float) sampleRate));
@@ -106,7 +143,16 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 --k;
             const double local = (p - boundary (k)) / (boundary (k + 1) - boundary (k));
             const int index = (int) (((k % length) + length) % length);
-            const float level = local < duty ? gate.get (index) : 0.0f;
+            if (k != lastStep) // nouveau pas : on tire sa probabilité une fois
+            {
+                lastStep = k;
+                const float chance = gate.getChance (index);
+                stepPlays = chance >= 0.999f || rng.next01() < chance;
+            }
+            // Ratchet : le pas est découpé en 1 à 4 sous-pas, chacun avec le même duty
+            const int ratchet = gate.getRatchet (index);
+            const double sub = local * ratchet - std::floor (local * ratchet);
+            const float level = (stepPlays && sub < duty) ? gate.get (index) : 0.0f;
 
             if (stereo) // ping-pong : pas pairs à gauche, impairs à droite
             {
@@ -120,19 +166,31 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 playingStep.store (index, std::memory_order_relaxed);
 
             // --- Pump ---
-            double phase = std::fmod (q / pumpLen, 1.0);
-            if (phase < 0.0)
-                phase += 1.0;
-            pumpGain = 1.0f - pumpDepth * (1.0f - pump.lookup (phase));
-            if (i == 0)
-                pumpPhase.store ((float) phase, std::memory_order_relaxed);
+            if (scMode)
+            {
+                const float x = sc[0] != nullptr ? juce::jmax (std::abs (sc[0][i]), std::abs (sc[1][i])) : 0.0f;
+                scEnv += (x - scEnv) * (x > scEnv ? scAttack : scRelease);
+                pumpGain = 1.0f - pumpDepth * juce::jlimit (0.0f, 1.0f, scEnv * 2.0f); // à -6 dBFS : creusement maximal
+                if (i == 0)
+                    pumpPhase.store (-1.0f, std::memory_order_relaxed);
+            }
+            else
+            {
+                double phase = std::fmod (q / pumpLen, 1.0);
+                if (phase < 0.0)
+                    phase += 1.0;
+                pumpGain = 1.0f - pumpDepth * (1.0f - pump.lookup (phase));
+                if (i == 0)
+                    pumpPhase.store ((float) phase, std::memory_order_relaxed);
+            }
 
             envL += (targetL - envL) * (targetL > envL ? attack : release);
             envR += (targetR - envR) * (targetR > envR ? attack : release);
             bypassL += (1.0f - depth * (1.0f - envL) - bypassL) * 0.5f;
             bypassR += (1.0f - depth * (1.0f - envR) - bypassR) * 0.5f;
-            gL = bypassL * pumpGain;
-            gR = bypassR * pumpGain;
+            gL = bypassL;
+            gR = bypassR;
+            pumpNow = pumpGain;
         }
         else
         {
@@ -142,12 +200,29 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             envL = envR = 1.0f;
             gL = bypassL;
             gR = bypassR;
+            pumpNow = 1.0f;
+            lastStep = -1;
         }
 
+        // Gate seulement au-dessus de SPLIT (le grave reste continu), pump sur tout le signal.
+        // Le grave est extrait par un Linkwitz-Riley et l'aigu = signal - grave : gate ouvert => sortie identique.
         const float inL = left[i], inR = right[i];
-        left[i] = (inL + (inL * gL - inL) * mix) * outGain;
+        float wetL, wetR;
+        if (useSplit)
+        {
+            const float lowL = crossover.processSample (0, inL);
+            const float lowR = crossover.processSample (1, inR);
+            wetL = (lowL + (inL - lowL) * gL) * pumpNow;
+            wetR = (lowR + (inR - lowR) * gR) * pumpNow;
+        }
+        else
+        {
+            wetL = inL * gL * pumpNow;
+            wetR = inR * gR * pumpNow;
+        }
+        left[i] = (inL + (wetL - inL) * mix) * outGain;
         if (numCh > 1)
-            right[i] = (inR + (inR * gR - inR) * mix) * outGain;
+            right[i] = (inR + (wetR - inR) * mix) * outGain;
     }
 
     if (! host.playing)
@@ -155,8 +230,8 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         playingStep.store (-1, std::memory_order_relaxed);
         pumpPhase.store (-1.0f, std::memory_order_relaxed);
     }
-    gainL.store (gL, std::memory_order_relaxed);
-    gainR.store (gR, std::memory_order_relaxed);
+    gainL.store (gL * pumpNow, std::memory_order_relaxed);
+    gainR.store (gR * pumpNow, std::memory_order_relaxed);
 }
 
 void StrobeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
@@ -164,6 +239,7 @@ void StrobeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     state.setProperty ("gate", gate.toString(), nullptr);
     state.setProperty ("pump", pump.toString(), nullptr);
+    state.setProperty ("mods", gate.modifiersToString(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -176,10 +252,14 @@ void StrobeAudioProcessor::setStateInformation (const void* data, int sizeInByte
     auto state = juce::ValueTree::fromXml (*xml);
     if (state.hasProperty ("gate"))
         gate.fromString (state.getProperty ("gate").toString());
+    if (state.hasProperty ("mods"))
+        gate.modifiersFromString (state.getProperty ("mods").toString());
+    else
+        gate.resetModifiers();
     if (state.hasProperty ("pump"))
         pump.fromString (state.getProperty ("pump").toString());
     apvts.replaceState (state);
 }
 
-juce::AudioProcessorEditor* StrobeAudioProcessor::createEditor() { return new StrobeAudioProcessorEditor (*this); }
+juce::AudioProcessorEditor* StrobeAudioProcessor::createEditor() { return new ravie::ui::EditorShell<StrobeAudioProcessorEditor> (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new StrobeAudioProcessor(); }

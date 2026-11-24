@@ -146,7 +146,17 @@ public:
         loadButton.onClick = [this] { chooseReference(); };
         buildButton.onClick = [this] { buildProfile(); };
         loadProfileButton.onClick = [this] { chooseProfile(); };
-        for (auto* c : std::initializer_list<juce::Component*> { &loadButton, &buildButton, &loadProfileButton, &waveform, &targetSelector })
+        snapshotButton.onClick = [this]
+        {
+            const auto f = processor.snapshotMix();
+            if (f.existsAsFile())
+                snapshotInfo = "PHOTO ENREGISTREE : " + f.getFileNameWithoutExtension().toUpperCase() + " (CHARGE-LA COMME PROFIL POUR COMPARER)";
+            else
+                snapshotInfo = "LANCE LA LECTURE AVANT DE PRENDRE UNE PHOTO DU MIX";
+            repaint();
+        };
+        snapshotButton.setTooltip ("Enregistre l'equilibre actuel du mix. Charge-le plus tard comme PROFIL pour voir ce qui a change entre deux versions.");
+        for (auto* c : std::initializer_list<juce::Component*> { &loadButton, &buildButton, &loadProfileButton, &snapshotButton, &waveform, &targetSelector })
             addAndMakeVisible (c);
     }
 
@@ -168,11 +178,14 @@ public:
         buildButton.setBounds (targetRow.removeFromLeft (200));
         targetRow.removeFromLeft (6);
         loadProfileButton.setBounds (targetRow.removeFromLeft (150));
-        profileArea = targetRow.withTrimmedLeft (12);
+        snapshotButton.setBounds (targetRow.removeFromRight (170));
+        profileArea = targetRow.withTrimmedLeft (12).withTrimmedRight (8);
         r.removeFromTop (10);
         chartArea = r.removeFromTop (r.getHeight() - 150);
         r.removeFromTop (8);
-        remarksArea = r;
+        remarksArea = r.removeFromLeft (r.getWidth() * 56 / 100);
+        r.removeFromLeft (14);
+        eqArea = r;
     }
 
     void paint (juce::Graphics& g) override
@@ -245,12 +258,70 @@ public:
         }
         g.setColour (textDim);
         g.setFont (monoFont (9.0f));
-        g.drawText ("ECART MIX - CIBLE PAR TIERS D'OCTAVE (APRES ALIGNEMENT DE LOUDNESS), ZONE VERTE = TOLERANCE",
+        // Courbe d'EQ suggérée (ce qu'il faudrait appliquer au mix)
+        const auto moves = eqSuggestions (mix, target);
+        if (! moves.empty())
+        {
+            juce::Path curve;
+            const float w = plot.getWidth() / (float) numThirds;
+            for (int px = 0; px <= (int) plot.getWidth(); px += 2)
+            {
+                const float idx = (float) px / w - 0.5f;
+                float db = 0.0f;
+                for (auto& m : moves)
+                    db += eqMoveResponse (m, idx);
+                const float x = plot.getX() + (float) px, y = yFor (db);
+                if (px == 0) curve.startNewSubPath (x, y); else curve.lineTo (x, y);
+            }
+            g.setColour (highlight);
+            g.strokePath (curve, juce::PathStrokeType (2.0f));
+            for (auto& m : moves)
+            {
+                const float x = plot.getX() + (m.centreIndex + 0.5f) * w;
+                g.fillEllipse (x - 4.0f, yFor (eqMoveResponse (m, m.centreIndex)) - 4.0f, 8.0f, 8.0f);
+            }
+        }
+        g.setColour (textDim);
+        g.setFont (monoFont (9.0f));
+        g.drawText ("ECART MIX - CIBLE PAR TIERS D'OCTAVE (APRES ALIGNEMENT DE LOUDNESS), ZONE VERTE = TOLERANCE, LIGNE BLANCHE = EQ SUGGEREE",
                     chart.reduced (6, 3), juce::Justification::topLeft);
         g.setColour (outlineStrong);
         g.drawRect (chart, 1.0f);
 
-        drawRemarks (g, remarksArea.toFloat(), spectralRemarks (mix, target));
+        auto remarks = remarksArea.toFloat();
+        if (snapshotInfo.isNotEmpty())
+        {
+            g.setColour (accentBright);
+            g.setFont (monoFont (10.0f, true));
+            g.drawText (snapshotInfo, remarks.removeFromTop (16.0f), juce::Justification::centredLeft, true);
+        }
+        drawRemarks (g, remarks, spectralRemarks (mix, target));
+
+        // Liste des réglages d'EQ
+        auto eq = eqArea.toFloat();
+        g.setColour (panelLight);
+        g.fillRect (eq);
+        g.setColour (outlineStrong);
+        g.drawRect (eq, 1.0f);
+        auto inner = eq.reduced (12.0f, 8.0f);
+        g.setFont (monoFont (10.0f, true));
+        g.setColour (textDim);
+        g.drawText ("EQ SUGGEREE (PISTE DE DEPART, A L'OREILLE ENSUITE)", inner.removeFromTop (16.0f), juce::Justification::centredLeft);
+        g.setFont (monoFont (11.0f));
+        if (moves.empty())
+        {
+            g.setColour (text);
+            g.drawText (mix.valid && target.valid ? "Rien a corriger : equilibre dans la tolerance" : "En attente d'une cible et d'un mix analyse",
+                        inner.removeFromTop (20.0f), juce::Justification::centredLeft);
+        }
+        for (int i = 0; i < (int) moves.size(); ++i)
+        {
+            auto line = inner.removeFromTop (20.0f);
+            g.setColour (moves[(size_t) i].gainDb > 0 ? accentBright : highlight);
+            g.drawText (juce::String (i + 1) + ".", line.removeFromLeft (22.0f), juce::Justification::centredLeft);
+            g.setColour (text);
+            g.drawText (describe (moves[(size_t) i]), line, juce::Justification::centredLeft, true);
+        }
     }
 
 private:
@@ -303,9 +374,11 @@ private:
 
     RefWaveform waveform;
     SegmentedChoice targetSelector;
-    juce::TextButton loadButton { "CHARGER REF" }, buildButton { "CREER UN PROFIL..." }, loadProfileButton { "CHARGER PROFIL" };
+    juce::TextButton loadButton { "CHARGER REF" }, buildButton { "CREER UN PROFIL..." }, loadProfileButton { "CHARGER PROFIL" },
+        snapshotButton { "PHOTO DU MIX" };
     std::unique_ptr<juce::FileChooser> chooser, saver;
-    juce::Rectangle<int> statusArea, gainArea, targetLabel, profileArea, chartArea, remarksArea;
+    juce::Rectangle<int> statusArea, gainArea, targetLabel, profileArea, chartArea, remarksArea, eqArea;
+    juce::String snapshotInfo;
 };
 
 //==============================================================================
@@ -448,6 +521,12 @@ public:
             l->onTextChange = [this, i, l] { processor.setPlatformTarget (i, l->getText().getFloatValue()); };
             addAndMakeVisible (l);
         }
+        for (auto* b : { &recentButton, &songButton })
+            addAndMakeVisible (b);
+        recentButton.onClick = [this] { songView = false; updateViewButtons(); };
+        songButton.onClick = [this] { songView = true; updateViewButtons(); };
+        songButton.setTooltip ("Toute la duree du morceau, rangee selon la position dans Ableton : drops et breaks d'un coup d'oeil");
+        updateViewButtons();
         refresh();
     }
 
@@ -460,6 +539,11 @@ public:
         platformArea = bottom.removeFromRight (520);
         bottom.removeFromRight (12);
         historyArea = bottom;
+        {
+            auto br = historyArea.reduced (8, 20).removeFromBottom (24).removeFromRight (180);
+            songButton.setBounds (br.removeFromRight (90).reduced (1, 0));
+            recentButton.setBounds (br.removeFromRight (90).reduced (1, 0));
+        }
         auto rows = platformArea.reduced (10, 34);
         for (auto* e : editors)
         {
@@ -521,11 +605,18 @@ public:
             g.drawDashedLine ({ plot.getX(), yFor (plats[0].target), plot.getRight(), yFor (plats[0].target) }, dash, 2, 1.0f);
         }
         juce::Path p;
-        const int size = (int) processor.shortTermHistory.size(), w0 = processor.historyWrite.load();
+        const int songLen = processor.songLength.load();
+        const bool song = songView && songLen > 1;
+        const int size = song ? songLen : (int) processor.shortTermHistory.size();
+        const int w0 = processor.historyWrite.load();
+        auto valueAt = [&] (int i)
+        {
+            return song ? processor.songMap[(size_t) i].load() : processor.shortTermHistory[(size_t) ((w0 + i) % size)].load();
+        };
         bool started = false;
         for (int i = 0; i < size; ++i)
         {
-            const float v = processor.shortTermHistory[(size_t) ((w0 + i) % size)].load();
+            const float v = valueAt (i);
             if (v < -70.0f) { started = false; continue; }
             const float x = plot.getX() + plot.getWidth() * (float) i / (float) (size - 1);
             if (! started) { p.startNewSubPath (x, yFor (v)); started = true; } else p.lineTo (x, yFor (v));
@@ -533,7 +624,52 @@ public:
         g.setColour (accentBright);
         g.strokePath (p, juce::PathStrokeType (2.0f));
         g.setColour (textDim);
-        g.drawText ("SHORT TERM SUR 60 S (POINTILLES = CIBLE SPOTIFY)", h.reduced (6, 4), juce::Justification::topLeft);
+        if (song)
+        {
+            // graduations en minutes + passages le plus fort / le plus calme (fenêtres de 8 s)
+            const int stepSec = songLen > 360 ? 60 : 30;
+            for (int t = stepSec; t < songLen; t += stepSec)
+            {
+                const float x = plot.getX() + plot.getWidth() * (float) t / (float) (size - 1);
+                g.setColour (outline);
+                g.drawVerticalLine ((int) x, plot.getY(), plot.getBottom());
+                g.setColour (textDim);
+                g.drawText (juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2),
+                            juce::Rectangle<float> (x - 20, plot.getBottom() + 2, 40, 12), juce::Justification::centred);
+            }
+            float loud = -200.0f, quiet = 200.0f;
+            int loudAt = 0, quietAt = 0;
+            for (int i = 0; i + 8 <= songLen; ++i)
+            {
+                float sum = 0.0f;
+                int count = 0;
+                for (int k = 0; k < 8; ++k)
+                    if (const float v = processor.songMap[(size_t) (i + k)].load(); v > -70.0f) { sum += v; ++count; }
+                if (count < 6) continue;
+                const float m = sum / (float) count;
+                if (m > loud) { loud = m; loudAt = i; }
+                if (m < quiet) { quiet = m; quietAt = i; }
+            }
+            juce::String info = "CARTE DU MORCEAU (SHORT TERM PAR SECONDE DE LECTURE)";
+            if (loud > -100.0f && quiet < 100.0f)
+            {
+                auto mmss = [] (int t) { return juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2); };
+                info << "   PLUS FORT " << mmss (loudAt) << " : " << fmt (loud) << " LUFS   PLUS CALME " << mmss (quietAt) << " : "
+                     << fmt (quiet) << " LUFS   ECART " << fmt (loud - quiet) << " LU";
+                for (int at : { loudAt, quietAt })
+                {
+                    const float x0 = plot.getX() + plot.getWidth() * (float) at / (float) (size - 1);
+                    const float x1 = plot.getX() + plot.getWidth() * (float) (at + 8) / (float) (size - 1);
+                    g.setColour ((at == loudAt ? accent : juce::Colour (0xff3ddc84)).withAlpha (0.18f));
+                    g.fillRect (juce::Rectangle<float> (x0, plot.getY(), x1 - x0, plot.getHeight()));
+                }
+            }
+            g.setColour (textDim);
+            g.drawText (info, h.reduced (6, 4), juce::Justification::topLeft);
+        }
+        else
+            g.drawText (songView ? "CARTE DU MORCEAU : LANCE LA LECTURE DANS ABLETON" : "SHORT TERM SUR 60 S (POINTILLES = CIBLE SPOTIFY)",
+                        h.reduced (6, 4), juce::Justification::topLeft);
         g.setColour (outlineStrong);
         g.drawRect (h, 1.0f);
 
@@ -580,6 +716,15 @@ public:
     }
 
 private:
+    void updateViewButtons()
+    {
+        recentButton.setColour (juce::TextButton::buttonColourId, songView ? panelLight : accent);
+        songButton.setColour (juce::TextButton::buttonColourId, songView ? accent : panelLight);
+        repaint();
+    }
+    juce::TextButton recentButton { "60 S" }, songButton { "MORCEAU" };
+    bool songView = false;
+
     void refresh() override
     {
         const auto plats = processor.getPlatforms();
@@ -923,6 +1068,10 @@ VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor&
     addAndMakeVisible (listenSelector);
     matchToggle.attach (*this, s, "match", "MATCH");
     monoToggle.attach (*this, s, "mono", "MONO");
+    syncToggle.attach (*this, s, "sync", "SYNC");
+    syncToggle.button.setTooltip ("La reference suit le transport d'Ableton : elle repart du debut de la region a chaque lecture ou boucle");
+    matchToggle.button.setTooltip ("Ecoute la reference au meme volume que ton mix (comparaison honnete)");
+    monoToggle.button.setTooltip ("Ecoute en mono : ce qui disparait est en opposition de phase");
     systemChoice.attach (*this, s, "system", "ECOUTE SUR");
     soloChoice.attach (*this, s, "solo", "SOLO BANDE");
     resetButton.onClick = [this] { processor.resetAnalysis(); };
@@ -1005,6 +1154,8 @@ void VerdictAudioProcessorEditor::resized()
         matchToggle.button.setBounds (r.removeFromLeft (110).withSizeKeepingCentre (110, 30));
         r.removeFromLeft (8);
         monoToggle.button.setBounds (r.removeFromLeft (100).withSizeKeepingCentre (100, 30));
+        r.removeFromLeft (8);
+        syncToggle.button.setBounds (r.removeFromLeft (100).withSizeKeepingCentre (100, 30));
         r.removeFromLeft (16);
         systemChoice.setBounds (r.removeFromLeft (190));
         r.removeFromLeft (12);

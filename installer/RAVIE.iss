@@ -1,0 +1,55 @@
+; Installeur Windows des plugins RAVIE (Inno Setup 6).
+; Compile par la CI : iscc /DAppVersion=x.y.z /DStageDir=<dossier des .vst3> installer\RAVIE.iss
+; Installe les VST3 dans C:\Program Files\Common Files\VST3, le dossier qu'Ableton scanne par defaut.
+
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
+#ifndef StageDir
+  #define StageDir "..\dist\RAVIE-plugins"
+#endif
+
+[Setup]
+AppId={{7C1E4B52-9A0D-4F3B-8E61-2D5A9000FF01}
+AppName=RAVIE plugins
+AppVersion={#AppVersion}
+AppPublisher=RAVIE
+DefaultDirName={commoncf64}\VST3
+DisableDirPage=yes
+DefaultGroupName=RAVIE
+DisableProgramGroupPage=yes
+PrivilegesRequired=admin
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputBaseFilename=RAVIE-plugins-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayName=RAVIE plugins
+
+[Languages]
+Name: "french"; MessagesFile: "compiler:Languages\French.isl"
+
+[Types]
+Name: "full"; Description: "Tous les plugins"
+Name: "custom"; Description: "Choisir les plugins"; Flags: iscustom
+
+[Components]
+Name: "acid303"; Description: "Acid303 - synthe acid + sequenceur"; Types: full custom
+Name: "acidfilter"; Description: "AcidFilter - filtre acid diode ladder"; Types: full custom
+Name: "rift"; Description: "Rift - glitch / granulaire"; Types: full custom
+Name: "hammer"; Description: "Hammer - kick gabber / hardcore"; Types: full custom
+Name: "shred"; Description: "Shred - decoupe d'acapella"; Types: full custom
+Name: "strobe"; Description: "Strobe - trance gate + pump"; Types: full custom
+Name: "anthem"; Description: "Anthem - accords et arpeges eurodance"; Types: full custom
+Name: "verdict"; Description: "Verdict - analyse de mastering"; Types: full custom
+
+[Files]
+Source: "{#StageDir}\RAVIE Acid303.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Acid303.vst3"; Components: acid303; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE AcidFilter.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE AcidFilter.vst3"; Components: acidfilter; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Rift.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Rift.vst3"; Components: rift; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Hammer.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Hammer.vst3"; Components: hammer; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Shred.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Shred.vst3"; Components: shred; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Strobe.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Strobe.vst3"; Components: strobe; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Anthem.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Anthem.vst3"; Components: anthem; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Verdict.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Verdict.vst3"; Components: verdict; Flags: recursesubdirs createallsubdirs ignoreversion

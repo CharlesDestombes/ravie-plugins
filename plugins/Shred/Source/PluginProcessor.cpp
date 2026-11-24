@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+#include <ravie/ui/EditorShell.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -90,7 +91,40 @@ void ShredAudioProcessor::runSequencer (double stepPos, double stepSamples)
     visEventCount.fetch_add (1, std::memory_order_relaxed);
 }
 
-void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void ShredAudioProcessor::handleMidi (const juce::MidiMessage& m)
+{
+    // Jeu au clavier, par note (toutes octaves) : C = CHOP, C# = ROLL, D = ROLL x2, D# = TAPE STOP, E = CHOP inversé.
+    // La note tenue prolonge l'effet (jusqu'à une mesure), la relâcher le coupe.
+    if (m.isNoteOn())
+    {
+        const int pc = m.getNoteNumber() % 12;
+        if (pc > 4)
+            return;
+        auto s = pending;
+        s.mode = pc == 0 || pc == 4 ? shred::stepChop : (pc == 3 ? shred::stepStop : shred::stepRoll);
+        if (pc == 2)
+            s.burstSamples *= 0.5;
+        s.stepSamples = midiEventSamples;
+        s.reverse = pc == 4;
+        s.lock = false;
+        engine.startEvent (s);
+        midiNote = m.getNoteNumber();
+        midiGain = (float) m.getVelocity() / 127.0f;
+        visEventCount.fetch_add (1, std::memory_order_relaxed);
+    }
+    else if (m.isNoteOff() && m.getNoteNumber() == midiNote)
+    {
+        engine.releaseEvent();
+        midiNote = -1;
+    }
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+    {
+        engine.releaseEvent();
+        midiNote = -1;
+    }
+}
+
+void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
@@ -111,6 +145,8 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     pending.rampSt = get ("ramp");
     pending.decay = get ("decay");
     pending.lock = get ("lock") > 0.5f;
+    midiEventSamples = samplesPerQuarter * 4.0;
+    auto midiIt = midi.cbegin();
 
     if (! host.playing && wasPlaying)
     {
@@ -128,6 +164,8 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     {
         const float inL = left[i], inR = right[i];
         engine.push (inL, inR);
+        for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
+            handleMidi ((*midiIt).getMessage());
 
         // Forme d'onde pour l'affichage (crête par case de ~4 ms)
         const int64_t bin = engine.getTotal() / binSize;
@@ -140,20 +178,21 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         }
         binPeak = juce::jmax (binPeak, std::abs (inL), std::abs (inR));
 
-        if (host.playing)
+        if (host.playing && midiNote < 0) // une note MIDI tenue a la priorité sur le séquenceur
             runSequencer ((host.ppq + i * host.bpm / 60.0 / sampleRate) * stepsPerQuarter, stepSamples);
 
         float wL = 0.0f, wR = 0.0f;
         const bool active = engine.isEventActive();
         if (active)
             engine.renderEvent (wL, wR);
-        wetGain += ((active ? mix : 0.0f) - wetGain) * fadeCoef;
+        wetGain += ((active ? mix * (midiNote >= 0 ? midiGain : 1.0f) : 0.0f) - wetGain) * fadeCoef;
 
         left[i] = (inL + (wL - inL) * wetGain) * outGain;
         if (numCh > 1)
             right[i] = (inR + (wR - inR) * wetGain) * outGain;
     }
 
+    midi.clear();
     engine.copyOnsets (visOnsets);
     visTotal.store (engine.getTotal(), std::memory_order_relaxed);
     visSliceStart.store (engine.getSliceStart(), std::memory_order_relaxed);
@@ -179,9 +218,9 @@ void ShredAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     const auto steps = state.getProperty ("pattern").toString();
     for (int i = 0; i < juce::jmin (shred::maxSteps, steps.length()); ++i)
-        pattern.set (i, juce::jlimit (0, 2, (int) steps[i] - (int) '0'));
+        pattern.set (i, juce::jlimit (0, shred::numStepModes - 1, (int) steps[i] - (int) '0'));
     apvts.replaceState (state);
 }
 
-juce::AudioProcessorEditor* ShredAudioProcessor::createEditor() { return new ShredAudioProcessorEditor (*this); }
+juce::AudioProcessorEditor* ShredAudioProcessor::createEditor() { return new ravie::ui::EditorShell<ShredAudioProcessorEditor> (*this); }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new ShredAudioProcessor(); }

@@ -52,7 +52,7 @@ private:
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
     ravie::ui::SegmentedChoice listenSelector;
-    ravie::ui::Toggle matchToggle, monoToggle;
+    ravie::ui::Toggle matchToggle, monoToggle, syncToggle;
     ravie::ui::Choice systemChoice, soloChoice;
     juce::TextButton resetButton { "RESET" };
     juce::OwnedArray<juce::TextButton> tabs;
