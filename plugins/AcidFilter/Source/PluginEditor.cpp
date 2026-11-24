@@ -4,7 +4,7 @@
 namespace
 {
 constexpr int editorWidth = 960;
-constexpr int editorHeight = 610;
+constexpr int editorHeight = 736;
 } // namespace
 
 AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioProcessor& p)
@@ -34,6 +34,17 @@ AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioP
     sourceAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "source", sourceBox);
     setupCombo (rateBox, rateLabel, AcidFilterAudioProcessor::rateChoices, "RATE");
     rateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "rate", rateBox);
+
+    setupCombo (modeBox, modeLabel, AcidFilterAudioProcessor::modeChoices, "MODE");
+    modeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "mode", modeBox);
+    modeBox.setTooltip ("LP = passe-bas acid classique, HP = passe-haut, BP = passe-bande (plus fin, plus nasal)");
+    setupCombo (lfoRateBox, lfoRateLabel, AcidFilterAudioProcessor::lfoRateChoices, "LFO RATE");
+    lfoRateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "lforate", lfoRateBox);
+    lfoRateBox.setTooltip ("Vitesse du LFO, calee sur le tempo d'Ableton");
+    setupKnob (lfoAmtKnob, "lfoamt", "LFO AMT");
+    lfoAmtKnob.slider.setTooltip ("Balayage automatique du filtre par le LFO (en octaves)");
+    setupKnob (spreadKnob, "spread", "SPREAD");
+    spreadKnob.slider.setTooltip ("Decale le filtre de gauche vers le bas et celui de droite vers le haut : son plus large");
 
     randomButton.onClick = [this] { processor.pattern.randomise(); };
     defaultButton.onClick = [this] { processor.pattern.loadDefault(); };
@@ -96,7 +107,7 @@ void AcidFilterAudioProcessorEditor::timerCallback()
     // Active / grise les contrôles selon la source de déclenchement
     const int source = processor.getSource();
     const bool seq = source == AcidFilterAudioProcessor::sourceSeq;
-    const bool input = source == AcidFilterAudioProcessor::sourceInput;
+    const bool input = source == AcidFilterAudioProcessor::sourceInput || source == AcidFilterAudioProcessor::sourceSidechain;
 
     auto setActive = [] (juce::Component& c, bool on)
     {
@@ -120,8 +131,9 @@ void AcidFilterAudioProcessorEditor::timerCallback()
 
     const char* hints[] = { "SYNC TEMPO HOTE / CLIC : TRIG > ACCENT > OFF",
                             "ENVOIE UN CLIP MIDI SUR CE PLUGIN / VELOCITE >= 110 = ACCENT",
-                            "SUIT LE NIVEAU DU SIGNAL D'ENTREE / REGLER SENS" };
-    sourceHint.setText (hints[juce::jlimit (0, 2, source)], juce::dontSendNotification);
+                            "SUIT LE NIVEAU DU SIGNAL D'ENTREE / REGLER SENS",
+                            "SUIT LA PISTE CHOISIE DANS LE MENU SIDECHAIN D'ABLETON / REGLER SENS" };
+    sourceHint.setText (hints[juce::jlimit (0, 3, source)], juce::dontSendNotification);
 }
 
 void AcidFilterAudioProcessorEditor::paint (juce::Graphics& g)
@@ -135,6 +147,7 @@ void AcidFilterAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, displayPanel.toFloat(), "RESPONSE");
     drawPanel (g, controlPanel.toFloat(), "FILTER  /  ENVELOPE  /  OUTPUT");
     drawPanel (g, triggerPanel.toFloat(), "TRIGGER");
+    drawPanel (g, modPanel.toFloat(), "MODE  /  LFO  /  STEREO");
 
     for (float x : dividerX)
         drawGroupDivider (g, x, (float) controlPanel.getY() + 26.0f, (float) controlPanel.getBottom() - 12.0f);
@@ -169,6 +182,28 @@ void AcidFilterAudioProcessorEditor::resized()
             mainKnobs[i].slider.setBounds (cell.reduced (6, 0));
             if (i == 2 || i == 5)
                 dividerX[i == 2 ? 0 : 1] = (float) r.getX();
+        }
+    }
+    area.removeFromTop (10);
+
+    // Mode, LFO, stéréo
+    modPanel = area.removeFromTop (116);
+    {
+        auto r = modPanel.reduced (22, 0).withTrimmedTop (30).withTrimmedBottom (8);
+        auto placeCombo = [&] (juce::Label& l, juce::ComboBox& b)
+        {
+            auto col = r.removeFromLeft (130);
+            l.setBounds (col.removeFromTop (16));
+            b.setBounds (col.removeFromTop (28));
+            r.removeFromLeft (24);
+        };
+        placeCombo (modeLabel, modeBox);
+        placeCombo (lfoRateLabel, lfoRateBox);
+        for (auto* k : { &lfoAmtKnob, &spreadKnob })
+        {
+            auto cell = r.removeFromLeft (100).withTrimmedTop (-14);
+            k->label.setBounds (cell.removeFromTop (16));
+            k->slider.setBounds (cell.reduced (10, 0));
         }
     }
     area.removeFromTop (10);

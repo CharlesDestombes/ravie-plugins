@@ -5,10 +5,10 @@ faits avec [JUCE](https://juce.com) en C++.
 
 | Plugin | Type | Description |
 |---|---|---|
-| **Acid303** | Instrument | Synthé basse façon TB-303 + séquenceur 16 pas synchronisé au tempo |
-| **AcidFilter** | Effet | Filtre diode ladder façon 303, enveloppe d'accent (séquenceur / MIDI / suiveur), saturation |
-| **Rift** | Effet | Nuage granulaire + glitch (stutter, reverse, pitch) + delay ping-pong + reverb, freeze |
-| **Hammer** | Instrument | Générateur de kick gabber / hardcore : enveloppe de pitch, queue, click, chaîne de distorsion, presets |
+| **Acid303** | Instrument | Synthé basse façon TB-303 (+ mods Devil Fish, delay) + séquenceur 16 pas, 8 patterns enchaînables, ratchets / probabilités, export MIDI |
+| **AcidFilter** | Effet | Filtre diode ladder façon 303 (LP / HP / BP), enveloppe d'accent (séquenceur / MIDI / suiveur / sidechain), LFO, saturation |
+| **Rift** | Effet | Nuage granulaire jouable au clavier + glitch + delay ping-pong + reverb, pad X/Y, gamme, freeze calé, ducking |
+| **Hammer** | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
 | **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |

@@ -66,6 +66,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout Acid303AudioProcessor::creat
             return (v > 0 ? "+" : "") + String (v) + " st";
         })));
 
+    // Banques de patterns
+    auto bankText = AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return String::charToString ((juce_wchar) ('A' + v - 1)); });
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "bank", 1 }, "Pattern", 1, acid::numBanks, 1, bankText));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "chain", 1 }, "Chain", 1, acid::numBanks, 1,
+                                                     AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
+                                                         return v == 1 ? String ("OFF") : String (v) + " PATT"; })));
+    // Mods Devil Fish
+    floatParam ("sub", "Sub Osc", { 0.0f, 1.0f }, 0.0f, percent);
+    floatParam ("ffm", "Filter FM", { 0.0f, 1.0f }, 0.0f, percent);
+    // Delay synchronisé
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "dtime", 1 }, "Delay Time", StringArray { "1/16", "1/8", "3/16", "1/4" }, 2));
+    floatParam ("dfb", "Delay Feedback", { 0.0f, 0.9f }, 0.45f, percent);
+    floatParam ("dmix", "Delay Mix", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
+
     return layout;
 }
 
@@ -89,6 +103,13 @@ Acid303AudioProcessor::Acid303AudioProcessor()
     pLength = apvts.getRawParameterValue ("length");
     pSwing = apvts.getRawParameterValue ("swing");
     pTranspose = apvts.getRawParameterValue ("transpose");
+    pBank = apvts.getRawParameterValue ("bank");
+    pChain = apvts.getRawParameterValue ("chain");
+    pSub = apvts.getRawParameterValue ("sub");
+    pFfm = apvts.getRawParameterValue ("ffm");
+    pDelayTime = apvts.getRawParameterValue ("dtime");
+    pDelayFb = apvts.getRawParameterValue ("dfb");
+    pDelayMix = apvts.getRawParameterValue ("dmix");
 }
 
 bool Acid303AudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -109,6 +130,9 @@ void Acid303AudioProcessor::prepareToPlay (double newSampleRate, int samplesPerB
     setLatencySamples ((int) std::round (oversampler->getLatencyInSamples()));
 
     voice.prepare (sampleRate * 2.0);
+    delay.prepare (sampleRate, 2.0);
+    delay.setDamping (3500.0f);
+    lastBankParam = -1;
 
     cutoffSmooth.reset (sampleRate, 0.02);
     cutoffSmooth.setCurrentAndTargetValue (pCutoff->load());
@@ -177,6 +201,18 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     swingShift = pSwing->load() / 3.0; // jusqu'à 1/3 de pas de décalage sur les pas impairs
     blockLength = juce::jlimit (1, acid::maxSteps, (int) pLength->load());
 
+    // Banque choisie (paramètre, ou note MIDI la plus récente : C-1..G-1)
+    const int bankParam = juce::jlimit (1, acid::numBanks, (int) pBank->load()) - 1;
+    if (bankParam != lastBankParam)
+    {
+        lastBankParam = bankParam;
+        midiBank = -1;
+    }
+    baseBank = midiBank >= 0 ? midiBank : bankParam;
+    chainLength = juce::jlimit (1, acid::numBanks, (int) pChain->load());
+    if (! seqActive)
+        playingBank.store (baseBank, std::memory_order_relaxed);
+
     // --- Rendu par morceaux de taille <= maxBlockSize (sécurité si l'hôte envoie plus) ---
     auto midiIt = midi.cbegin();
     const auto midiEnd = midi.cend();
@@ -195,8 +231,37 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     for (; midiIt != midiEnd; ++midiIt)
         handleMidi ((*midiIt).getMessage());
 
-    for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
-        buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+    // Delay ping-pong synchronisé (le synthé reste mono, l'écho part à gauche puis à droite)
+    const float dmix = pDelayMix->load();
+    const bool stereo = buffer.getNumChannels() > 1;
+    if (dmix > 0.001f)
+    {
+        static constexpr double delayQuarters[] = { 0.25, 0.5, 0.75, 1.0 };
+        delay.setDelaySamples ((float) (delayQuarters[juce::jlimit (0, 3, (int) pDelayTime->load())] * 60.0 / bpm * sampleRate));
+        delay.setFeedback (pDelayFb->load());
+        float* l = buffer.getWritePointer (0);
+        float* r = stereo ? buffer.getWritePointer (1) : nullptr;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            const float x = l[i];
+            float dl = 0.0f, dr = 0.0f;
+            delay.process (x, x, dl, dr);
+            l[i] = x + dl * dmix;
+            if (r != nullptr)
+                r[i] = x + dr * dmix;
+            else
+                l[i] += dr * dmix;
+        }
+        delayWasActive = true;
+    }
+    else
+    {
+        if (delayWasActive)
+            delay.reset();
+        delayWasActive = false;
+        for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
+            buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+    }
 }
 
 void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamples,
@@ -207,6 +272,8 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
     vp.decayMs = pDecay->load();
     vp.accent = pAccent->load();
     vp.slideMs = pSlide->load();
+    vp.sub = pSub->load();
+    vp.filterFm = pFfm->load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -259,13 +326,28 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
         const int index = (int) (((absStep % blockLength) + blockLength) % blockLength);
         playingStep.store (index, std::memory_order_relaxed);
 
-        const auto step = pattern.get (index);
+        // Début de cycle : on choisit la banque (changement de pattern toujours au début, comme sur une vraie 303)
+        if (index == 0 || currentBank < 0)
+        {
+            const long long cycle = (long long) std::floor ((double) absStep / (double) blockLength);
+            const int offset = chainLength > 1 ? (int) (((cycle % chainLength) + chainLength) % chainLength) : 0;
+            currentBank = (baseBank + offset) % acid::numBanks;
+            playingBank.store (currentBank, std::memory_order_relaxed);
+        }
+
+        auto step = banks[(size_t) currentBank].get (index);
+        if (step.gate && step.chance > 0 && rng.next01() > step.chanceValue())
+            step.gate = false; // probabilité : le pas saute ce tour-ci
+        ratchetCount = step.gate ? step.ratchet : 1;
+        lastSub = 0;
         if (step.gate)
         {
-            const bool legato = seqGate && currentSlide; // le pas précédent glisse vers celui-ci
-            voice.noteOn (noteForStep (step), step.accent, legato);
+            const bool legato = seqGate && currentSlide && ratchetCount == 1; // le pas précédent glisse vers celui-ci
+            ratchetNote = noteForStep (step);
+            ratchetAccent = step.accent;
+            voice.noteOn (ratchetNote, step.accent, legato);
             seqGate = true;
-            currentSlide = step.slide;
+            currentSlide = step.slide && ratchetCount == 1;
         }
         else
         {
@@ -274,6 +356,25 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
             seqGate = false;
             currentSlide = false;
         }
+    }
+
+    // Ratchet : la note est rejouée 2 à 4 fois dans le pas
+    if (stepTriggered && ratchetCount > 1)
+    {
+        const double span = (1.0 - stepStart) / ratchetCount;
+        const int sub = juce::jlimit (0, ratchetCount - 1, (int) ((frac - stepStart) / span));
+        if (sub != lastSub)
+        {
+            lastSub = sub;
+            voice.noteOn (ratchetNote, ratchetAccent, false);
+            seqGate = true;
+        }
+        if (seqGate && frac >= stepStart + span * ((double) sub + gateLength))
+        {
+            voice.noteOff();
+            seqGate = false;
+        }
+        return;
     }
 
     // Fin de la note (sauf si elle glisse vers la suivante)
@@ -292,6 +393,8 @@ void Acid303AudioProcessor::stopSequencer()
     currentSlide = false;
     stepTriggered = false;
     currentAbsStep = LLONG_MIN;
+    currentBank = -1;
+    ratchetCount = 1;
     playingStep.store (-1, std::memory_order_relaxed);
 }
 
@@ -302,6 +405,12 @@ void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
 
     if (m.isNoteOn())
     {
+        if (seqOn && m.getNoteNumber() >= bankNoteBase && m.getNoteNumber() < bankNoteBase + acid::numBanks)
+        {
+            // Notes C-1..G-1 : choix de la banque A..H (prise en compte au début du prochain cycle)
+            midiBank = m.getNoteNumber() - bankNoteBase;
+            return;
+        }
         if (seqOn)
         {
             // Avec le séquenceur : une note MIDI transpose le pattern (C3 = original)
@@ -363,10 +472,14 @@ void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
 void Acid303AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    juce::ValueTree patternTree ("PATTERN");
-    for (int i = 0; i < acid::maxSteps; ++i)
-        patternTree.setProperty ("s" + juce::String (i), (int) pattern.get (i).pack(), nullptr);
-    state.appendChild (patternTree, nullptr);
+    for (int b = 0; b < acid::numBanks; ++b)
+    {
+        juce::ValueTree patternTree ("PATTERN");
+        patternTree.setProperty ("bank", b, nullptr);
+        for (int i = 0; i < acid::maxSteps; ++i)
+            patternTree.setProperty ("s" + juce::String (i), (int) banks[(size_t) b].get (i).pack(), nullptr);
+        state.appendChild (patternTree, nullptr);
+    }
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -382,18 +495,89 @@ void Acid303AudioProcessor::setStateInformation (const void* data, int sizeInByt
     if (! state.hasType (apvts.state.getType()))
         return;
 
-    if (auto patternTree = state.getChildWithName ("PATTERN"); patternTree.isValid())
+    // Les anciennes sessions n'ont qu'un PATTERN (sans numéro) : il va dans la banque A, les autres sont vidées.
+    bool anyPattern = false;
+    for (int c = state.getNumChildren(); --c >= 0;)
     {
+        auto patternTree = state.getChild (c);
+        if (! patternTree.hasType ("PATTERN"))
+            continue;
+        const int b = juce::jlimit (0, acid::numBanks - 1, (int) patternTree.getProperty ("bank", 0));
         for (int i = 0; i < acid::maxSteps; ++i)
             if (patternTree.hasProperty ("s" + juce::String (i)))
-                pattern.set (i, acid::Step::unpack ((uint32_t) (int) patternTree["s" + juce::String (i)]));
-        state.removeChild (patternTree, nullptr);
+                banks[(size_t) b].set (i, acid::Step::unpack ((uint32_t) (int) patternTree["s" + juce::String (i)]));
+        if (! patternTree.hasProperty ("bank"))
+            for (int other = 1; other < acid::numBanks; ++other)
+                banks[(size_t) other].clear();
+        state.removeChild (c, nullptr);
+        anyPattern = true;
     }
+    juce::ignoreUnused (anyPattern);
 
     apvts.replaceState (state);
 }
 
 //==============================================================================
+juce::File Acid303AudioProcessor::exportMidiClip()
+{
+    // Les patterns joués (banque + chaîne) écrits note par note : accents = vélocité 127,
+    // slides = notes qui se chevauchent (legato, comme une 303 les attend), ratchets = notes rapprochées.
+    constexpr int ticks = 960;
+    const int rateIndex = juce::jlimit (0, 3, (int) pRate->load());
+    const double stepQ = 1.0 / stepsPerQuarter[rateIndex];
+    const int length = juce::jlimit (1, acid::maxSteps, (int) pLength->load());
+    const int chain = juce::jlimit (1, acid::numBanks, (int) pChain->load());
+    const int first = juce::jlimit (1, acid::numBanks, (int) pBank->load()) - 1;
+    const double swing = pSwing->load() / 3.0;
+
+    juce::MidiMessageSequence seq;
+    auto add = [&] (int note, int vel, double onQ, double offQ)
+    {
+        seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) vel).withTimeStamp (onQ * ticks));
+        seq.addEvent (juce::MidiMessage::noteOff (1, note).withTimeStamp (offQ * ticks));
+    };
+    for (int c = 0; c < chain; ++c)
+    {
+        const auto& pat = banks[(size_t) ((first + c) % acid::numBanks)];
+        for (int i = 0; i < length; ++i)
+        {
+            const auto s = pat.get (i);
+            if (! s.gate)
+                continue;
+            const long long abs = (long long) c * length + i;
+            const double start = ((double) abs + ((abs & 1) ? swing : 0.0)) * stepQ;
+            const int note = noteForStep (s) - midiTranspose;
+            const int vel = s.accent ? 127 : 90;
+            if (s.ratchet > 1)
+            {
+                const double span = (1.0 - ((abs & 1) ? swing : 0.0)) * stepQ / s.ratchet;
+                for (int r = 0; r < s.ratchet; ++r)
+                    add (note, vel, start + r * span, start + (r + gateLength) * span);
+                continue;
+            }
+            // un slide tient la note jusqu'au début de la suivante (+ un petit chevauchement)
+            const double end = s.slide ? start + stepQ * 1.06 : start + stepQ * gateLength;
+            add (note, vel, start, end);
+        }
+    }
+    seq.updateMatchedPairs();
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote (ticks);
+    file.addTrack (seq);
+
+    auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE").getChildFile ("Acid303 MIDI");
+    folder.createDirectory();
+    juce::String name = "ACID303 ";
+    for (int c = 0; c < chain; ++c)
+        name << juce::String::charToString ((juce::juce_wchar) ('A' + (first + c) % acid::numBanks));
+    auto out = folder.getChildFile (name + ".mid");
+    out.deleteFile();
+    juce::FileOutputStream stream (out);
+    if (! stream.openedOk() || ! file.writeTo (stream))
+        return {};
+    return out;
+}
+
 juce::AudioProcessorEditor* Acid303AudioProcessor::createEditor()
 {
     return new ravie::ui::EditorShell<Acid303AudioProcessorEditor> (*this);

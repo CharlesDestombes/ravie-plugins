@@ -32,7 +32,11 @@ private:
     ravie::ui::RavieLookAndFeel lookAndFeel; // déclaré avant les composants : détruit après eux
 
     std::array<Knob, 8> mainKnobs; // cutoff reso drive | envmod decay accent | mix output
-    Knob lengthKnob, sensKnob;
+    Knob lengthKnob, sensKnob, lfoAmtKnob, spreadKnob;
+    juce::ComboBox modeBox, lfoRateBox;
+    juce::Label modeLabel, lfoRateLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> modeAttachment, lfoRateAttachment;
+    juce::Rectangle<int> modPanel;
 
     juce::ComboBox sourceBox, rateBox;
     juce::Label sourceLabel, rateLabel;

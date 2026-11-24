@@ -5,13 +5,13 @@
 namespace
 {
 const char* noteNames[] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "C'" };
-const char* controlNames[] = { "OCT", "GATE", "ACC", "SLD" };
+const char* controlNames[] = { "OCT", "GATE", "ACC", "SLD", "RATCH", "CHANCE" };
 
 bool isBlackKey (int note) { const int n = note % 12; return n == 1 || n == 3 || n == 6 || n == 8 || n == 10; }
 } // namespace
 
-StepGrid::StepGrid (acid::Pattern& p, std::atomic<int>& ps, std::function<int()> len)
-    : pattern (p), playingStep (ps), getLength (std::move (len))
+StepGrid::StepGrid (std::function<acid::Pattern&()> p, std::atomic<int>& ps, std::function<int()> len)
+    : getPattern (std::move (p)), playingStep (ps), getLength (std::move (len))
 {
     startTimerHz (30);
 }
@@ -20,7 +20,7 @@ float StepGrid::columnWidth() const { return ((float) getWidth() - labelWidth) /
 
 juce::Rectangle<float> StepGrid::noteArea() const
 {
-    const float h = (float) getHeight() - headerHeight - 4.0f * controlRowHeight - gap;
+    const float h = (float) getHeight() - headerHeight - (float) numControlRows * controlRowHeight - gap;
     return { labelWidth, headerHeight, (float) getWidth() - labelWidth, h };
 }
 
@@ -33,10 +33,11 @@ juce::Rectangle<float> StepGrid::controlRowArea (int rowIndex) const
 void StepGrid::timerCallback()
 {
     const int ps = playingStep.load (std::memory_order_relaxed);
-    const auto v = pattern.getVersion();
+    const auto v = pat().getVersion();
     const int len = getLength();
-    if (ps != lastPlayingStep || v != lastVersion || len != lastLength)
+    if (ps != lastPlayingStep || v != lastVersion || len != lastLength || &pat() != lastPattern)
     {
+        lastPattern = &pat();
         lastPlayingStep = ps;
         lastVersion = v;
         lastLength = len;
@@ -69,7 +70,7 @@ void StepGrid::paint (juce::Graphics& g)
         g.drawText (noteNames[note], juce::Rectangle<float> (0.0f, notes.getY() + r * rowH, labelWidth - 10.0f, rowH),
                     juce::Justification::centredRight);
     }
-    for (int r = 0; r < 4; ++r)
+    for (int r = 0; r < numControlRows; ++r)
     {
         g.setColour (textDim);
         g.drawText (controlNames[r], controlRowArea (r).withX (0.0f).withWidth (labelWidth - 10.0f),
@@ -90,7 +91,7 @@ void StepGrid::paint (juce::Graphics& g)
     for (int i = 0; i < acid::maxSteps; ++i)
     {
         const float x = labelWidth + (float) i * colW;
-        const auto s = pattern.get (i);
+        const auto s = pat().get (i);
         const bool active = i < length;
         const float alpha = active ? 1.0f : 0.22f;
 
@@ -169,6 +170,28 @@ void StepGrid::paint (juce::Graphics& g)
                 g.drawRect (c, 1.0f);
             }
         }
+
+        // RATCHET / CHANCE
+        {
+            auto c = cellIn (4);
+            g.setColour (s.ratchet > 1 ? accent.withAlpha (alpha) : panelLight);
+            g.fillRect (c);
+            if (s.ratchet > 1)
+            {
+                g.setColour (highlight.withAlpha (alpha));
+                g.drawText ("x" + juce::String (s.ratchet), c, juce::Justification::centred);
+            }
+            c = cellIn (5);
+            g.setColour (panelLight);
+            g.fillRect (c);
+            if (s.chance > 0)
+            {
+                g.setColour (accentDim.withAlpha (alpha));
+                g.fillRect (c.withWidth (c.getWidth() * s.chanceValue()));
+                g.setColour (highlight.withAlpha (alpha));
+                g.drawText (juce::String (juce::roundToInt (s.chanceValue() * 100.0f)), c, juce::Justification::centred);
+            }
+        }
     }
 
     // Cadre
@@ -197,7 +220,7 @@ StepGrid::Hit StepGrid::hitTest (juce::Point<float> p) const
         return h;
     }
 
-    for (int r = 0; r < 4; ++r)
+    for (int r = 0; r < numControlRows; ++r)
         if (controlRowArea (r).contains (controlRowArea (r).getX(), p.y))
             h.row = (Row) (r + 1);
 
@@ -210,7 +233,7 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
     if (h.step < 0 || h.row == Row::none)
         return;
 
-    auto s = pattern.get (h.step);
+    auto s = pat().get (h.step);
     dragRow = h.row;
     lastDragStep = h.step;
 
@@ -230,10 +253,12 @@ void StepGrid::mouseDown (const juce::MouseEvent& e)
         case Row::gate: s.gate = dragValue = ! s.gate; break;
         case Row::accent: s.accent = dragValue = ! s.accent; break;
         case Row::slide: s.slide = dragValue = ! s.slide; break;
+        case Row::ratchet: s.ratchet = dragInt = (s.ratchet - 1 + (e.mods.isRightButtonDown() ? 3 : 1)) % 4 + 1; break;
+        case Row::chance: s.chance = dragInt = (s.chance + (e.mods.isRightButtonDown() ? 3 : 1)) % 4; break;
         case Row::none: break;
     }
 
-    pattern.set (h.step, s);
+    pat().set (h.step, s);
 }
 
 void StepGrid::mouseDrag (const juce::MouseEvent& e)
@@ -254,7 +279,7 @@ void StepGrid::applyDrag (const Hit& h)
         return;
     lastDragStep = h.step;
 
-    auto s = pattern.get (h.step);
+    auto s = pat().get (h.step);
     switch (dragRow)
     {
         case Row::note:
@@ -271,10 +296,12 @@ void StepGrid::applyDrag (const Hit& h)
         case Row::gate: s.gate = dragValue; break;
         case Row::accent: s.accent = dragValue; break;
         case Row::slide: s.slide = dragValue; break;
+        case Row::ratchet: s.ratchet = dragInt; break;
+        case Row::chance: s.chance = dragInt; break;
         case Row::octave:
         case Row::none: return;
     }
 
-    if (s.pack() != pattern.get (h.step).pack())
-        pattern.set (h.step, s);
+    if (s.pack() != pat().get (h.step).pack())
+        pat().set (h.step, s);
 }

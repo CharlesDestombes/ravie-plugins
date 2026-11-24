@@ -6,11 +6,13 @@
 namespace
 {
 constexpr int editorWidth = 1080;
-constexpr int editorHeight = 626;
+constexpr int editorHeight = 752;
 } // namespace
 
 RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), cloud (p)
+    : AudioProcessorEditor (&p), processor (p),
+      pad (*p.apvts.getParameter ("macrox"), *p.apvts.getParameter ("macroy")),
+      cloud (p)
 {
     setLookAndFeel (&lookAndFeel);
 
@@ -42,6 +44,27 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     delayAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "dtime", delayBox);
     setupLabel (rateLabel, "RATE");
     setupLabel (delayLabel, "DELAY");
+
+    // Jeu : clavier, gamme, freeze calé, ducking, pad X/Y
+    scaleBox.addItemList (RiftAudioProcessor::scaleChoices, 1);
+    freezeSyncBox.addItemList ({ "FREE", "BEAT", "BAR" }, 1);
+    addAndMakeVisible (scaleBox);
+    addAndMakeVisible (freezeSyncBox);
+    scaleAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "scale", scaleBox);
+    freezeSyncAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "fsync", freezeSyncBox);
+    setupLabel (scaleLabel, "SCALE");
+    setupLabel (freezeSyncLabel, "FREEZE SYNC");
+    scaleBox.setTooltip ("Ramene la hauteur des grains (et des intervalles de SPREAD) sur une gamme : le shimmer reste dans la tonalite");
+    freezeSyncBox.setTooltip ("BEAT / BAR : FREEZE (bouton ou pedale de sustain) ne bascule que sur le prochain temps / la prochaine mesure");
+    keysButton.setClickingTogglesState (true);
+    keysButton.setTooltip ("Les grains ne jouent que pendant les notes MIDI, a leur hauteur (C3 = hauteur d'origine). Plusieurs notes = accord.");
+    addAndMakeVisible (keysButton);
+    keysAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "keys", keysButton);
+    setupKnob (duckKnob, "duck", "DUCK");
+    duckKnob.slider.setTooltip ("L'effet s'efface quand le son sec joue et remonte dans les silences : plus de clarte");
+    setupLabel (playHint, "MIDI : NOTES = HAUTEUR DES GRAINS (KEYS) / PEDALE DE SUSTAIN = FREEZE");
+    playHint.setFont (ravie::ui::monoFont (10.0f));
+    addAndMakeVisible (pad);
 
     for (auto* b : { &syncButton, &freezeButton })
     {
@@ -148,6 +171,7 @@ void RiftAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, glitchPanel.toFloat(), "GLITCH");
     drawPanel (g, spacePanel.toFloat(), "SPACE");
     drawPanel (g, masterPanel.toFloat(), "MASTER");
+    drawPanel (g, playPanel.toFloat(), "PLAY");
     drawGroupDivider (g, grainDividerX, (float) grainPanel.getY() + 26.0f, (float) grainPanel.getBottom() - 12.0f);
 
     drawSerialPlate (g, getLocalBounds(), "RVE-RF01 / V" + juce::String (JucePlugin_VersionString));
@@ -166,7 +190,12 @@ void RiftAudioProcessorEditor::resized()
 
     // Nuage
     cloudPanel = area.removeFromTop (220);
-    cloud.setBounds (cloudPanel.reduced (22, 10).withTrimmedTop (14));
+    {
+        auto r = cloudPanel.reduced (22, 10).withTrimmedTop (14);
+        pad.setBounds (r.removeFromRight (r.getHeight()));
+        r.removeFromRight (14);
+        cloud.setBounds (r);
+    }
     area.removeFromTop (10);
 
     // Grains : 8 potards de grain | 2 potards de nuage
@@ -182,6 +211,26 @@ void RiftAudioProcessorEditor::resized()
             grainKnobs[i].label.setBounds (cell.removeFromTop (16));
             grainKnobs[i].slider.setBounds (cell.reduced (6, 0));
         }
+    }
+    area.removeFromTop (10);
+
+    // Rangée JEU
+    playPanel = area.removeFromTop (116);
+    {
+        auto r = playPanel.reduced (22, 0).withTrimmedTop (30).withTrimmedBottom (8);
+        playHint.setBounds (r.removeFromBottom (14).withTrimmedLeft (560));
+        keysButton.setBounds (r.removeFromLeft (110).withTrimmedTop (14).withHeight (30));
+        r.removeFromLeft (24);
+        for (auto [l, b] : { std::pair<juce::Label*, juce::ComboBox*> { &scaleLabel, &scaleBox }, { &freezeSyncLabel, &freezeSyncBox } })
+        {
+            auto col = r.removeFromLeft (140);
+            l->setBounds (col.removeFromTop (16));
+            b->setBounds (col.removeFromTop (28));
+            r.removeFromLeft (24);
+        }
+        auto cell = r.removeFromLeft (90).withTrimmedTop (-18);
+        duckKnob.label.setBounds (cell.removeFromTop (16));
+        duckKnob.slider.setBounds (cell.reduced (4, 0));
     }
     area.removeFromTop (10);
 
@@ -229,4 +278,39 @@ void RiftAudioProcessorEditor::resized()
         r = r.withSizeKeepingCentre (3 * knobW, r.getHeight());
         layoutKnobs (r, masterKnobs);
     }
+}
+
+//==============================================================================
+void XYPad::paint (juce::Graphics& g)
+{
+    using namespace ravie::ui;
+    auto r = getLocalBounds().toFloat();
+    g.setColour (colours::background);
+    g.fillRect (r);
+    g.setColour (colours::outline);
+    for (int i = 1; i < 4; ++i)
+    {
+        g.drawHorizontalLine ((int) (r.getY() + r.getHeight() * (float) i / 4.0f), r.getX(), r.getRight());
+        g.drawVerticalLine ((int) (r.getX() + r.getWidth() * (float) i / 4.0f), r.getY(), r.getBottom());
+    }
+    g.setColour (colours::outlineStrong);
+    g.drawRect (r, 1.0f);
+    g.setFont (monoFont (9.0f, true));
+    g.setColour (colours::textDim);
+    auto in = r.reduced (5.0f);
+    g.drawText ("CHAOS", in, juce::Justification::centredTop);
+    g.drawText ("CALME", in, juce::Justification::centredBottom);
+    g.drawText ("FIN", in, juce::Justification::centredLeft);
+    g.drawText ("LARGE", in, juce::Justification::centredRight);
+
+    auto pr = r.reduced (6.0f);
+    const float x = pr.getX() + px.getValue() * pr.getWidth();
+    const float y = pr.getBottom() - py.getValue() * pr.getHeight();
+    g.setColour (colours::accent.withAlpha (0.25f));
+    g.drawHorizontalLine ((int) y, r.getX(), r.getRight());
+    g.drawVerticalLine ((int) x, r.getY(), r.getBottom());
+    g.setColour (colours::accent.withAlpha (0.35f));
+    g.fillEllipse (x - 14.0f, y - 14.0f, 28.0f, 28.0f);
+    g.setColour (colours::accentBright);
+    g.fillEllipse (x - 6.0f, y - 6.0f, 12.0f, 12.0f);
 }

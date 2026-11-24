@@ -30,6 +30,7 @@ target_link_libraries(Hammer
         ravie_shared
         juce::juce_audio_utils
         juce::juce_dsp
+        juce::juce_audio_formats
     PUBLIC
         ravie_build_flags
         juce::juce_recommended_warning_flags)

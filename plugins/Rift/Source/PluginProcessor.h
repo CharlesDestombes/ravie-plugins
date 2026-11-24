@@ -25,7 +25,7 @@ public:
     bool hasEditor() const override { return true; }
 
     const juce::String getName() const override { return "RAVIE Rift"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 8.0; }
@@ -40,7 +40,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    static const juce::StringArray rateChoices, delayChoices;
+    static const juce::StringArray rateChoices, delayChoices, scaleChoices;
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -91,6 +91,19 @@ private:
     std::atomic<float>* pFreeze = nullptr;
     std::atomic<float>* pMix = nullptr;
     std::atomic<float>* pOutput = nullptr;
+    std::atomic<float>* pKeys = nullptr;
+    std::atomic<float>* pScale = nullptr;
+    std::atomic<float>* pFreezeSync = nullptr;
+    std::atomic<float>* pMacroX = nullptr;
+    std::atomic<float>* pMacroY = nullptr;
+    std::atomic<float>* pDuck = nullptr;
+
+    void handleMidi (const juce::MidiMessage& m) noexcept;
+    std::array<int, 8> held {};
+    int numHeld = 0;
+    bool pedalFreeze = false, frozen = false;
+    double lastFreezeGrid = -1.0e9;
+    float duckEnv = 0.0f;
 
     juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth;
 

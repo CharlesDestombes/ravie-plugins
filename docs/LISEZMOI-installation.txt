@@ -52,6 +52,20 @@ ACID303 - Mode d'emploi rapide
     * notes liées (qui se chevauchent) = slide
     * vélocité >= 110 = accent
 - Toutes les molettes sont automatisables dans Ableton (cutoff, reso, env mod...).
+- RATCH (sous SLD) : clic = le pas est rejoué x2, x3 ou x4 (roulement). Clic droit = à l'envers.
+  CHANCE : clic = 100 / 75 / 50 / 25 % de chances que le pas joue. Glisser = recopier.
+- PATTERN BANK : 8 patterns A à H. Clique une lettre : le pattern change au début du
+  prochain cycle (comme sur une vraie 303). Maj + clic sur une lettre = y copier le pattern
+  affiché. En MIDI : notes C-1 à G-1 = patterns A à H (pendant la lecture).
+  CHAIN : enchaîne les patterns (3 = A, B, C puis on recommence, à partir de la lettre choisie).
+  Le paramètre "Pattern" est automatisable pour changer de pattern dans l'arrangement.
+- DRAG MIDI : glisse la tuile sur une piste MIDI : le pattern (et la chaîne) devient un clip,
+  accents (vélocité 127) et slides (notes liées) compris.
+- SCALE + NOTES / ACC / SLIDE / RHYTHM : ne retire au sort qu'une rangée, dans la gamme
+  choisie (MINOR, PHRYGIAN très acid techno, DORIAN, HARM MIN, PENTA, BLUES).
+- SUB : carré une octave en dessous. FLT FM : l'oscillateur module le filtre (son plus
+  sale et métallique). Ce sont deux mods de la célèbre "Devil Fish".
+- DELAY : écho ping-pong synchronisé (1/16, 1/8, 3/16, 1/4), FEEDBACK et MIX (OFF par défaut).
 
 
 ACIDFILTER - Mode d'emploi rapide
@@ -69,8 +83,13 @@ ACIDFILTER - Mode d'emploi rapide
               "MIDI To" = la piste où est AcidFilter, puis choisir "RAVIE AcidFilter".
               Vélocité >= 110 = accent.
     * INPUT : suit le niveau du signal entrant (effet auto-wah). Régler SENS.
+    * SIDECHAIN : suit une autre piste (ex. le kick) choisie dans la section Sidechain du
+              plugin dans Ableton (triangle à gauche du titre). Régler SENS.
 - La courbe en haut montre la réponse du filtre en direct ; la barre ENV montre l'enveloppe.
 - MIX permet le filtrage parallèle (mélange sec / filtré).
+- MODE : LP (passe-bas diode, le son acid), HP (passe-haut), BP (passe-bande, plus nasal).
+- LFO : balayage automatique du filtre calé sur le tempo (LFO RATE de 1/1 à 1/8T, LFO AMT en
+  octaves). SPREAD : filtre de gauche plus bas, de droite plus haut -> son plus large.
 
 
 RIFT - Mode d'emploi rapide
@@ -93,6 +112,17 @@ RIFT - Mode d'emploi rapide
 - FREEZE : fige le son capturé (et la reverb) -> nappe infinie à jouer avec les grains.
 - DICE tire au sort une nouvelle texture. INIT remet tout par défaut.
 - Un limiteur de sécurité empêche le niveau d'exploser même avec tous les feedbacks à fond.
+- PAD X/Y (à droite du nuage) : gauche = grains fins et serrés, droite = larges et espacés ;
+  bas = calme, haut = chaos. Un seul geste pour faire évoluer la texture (automatisable).
+  Double-clic = retour au centre.
+- PLAY :
+    KEYS : les grains ne jouent que pendant les notes MIDI, à leur hauteur (C3 = hauteur
+    d'origine, plusieurs notes = accord). RIFT devient un instrument d'ambiance.
+    Pour lui envoyer du MIDI : sur une piste MIDI, "MIDI To" = la piste de RIFT, puis "RAVIE Rift".
+    SCALE : la hauteur des grains (et les intervalles de SPREAD) reste dans une gamme.
+    FREEZE SYNC : BEAT / BAR = le freeze ne bascule que sur le prochain temps / la prochaine
+    mesure. La pédale de sustain (CC64) fait aussi freeze.
+    DUCK : l'effet s'efface quand le son sec joue et remonte dans les silences.
 
 
 HAMMER - Mode d'emploi rapide
@@ -123,6 +153,19 @@ HAMMER - Mode d'emploi rapide
   à chaque réglage. Infos : longueur, hauteurs départ > note > fin, niveau crête.
 - PRESETS : < > pour parcourir, SAVE pour enregistrer le tien. Les presets perso sont rangés
   dans Documents/RAVIE/Hammer Presets (fichiers .hammer, à partager avec tes potes !).
+  (Le bandeau du haut fait la même chose en .ravie, avec en plus le sample importé.)
+- TYPE : deux distorsions en plus, RAVE (asymétrique, grain de boîte à rythmes poussée) et
+  DIGI (repli serré, métallique, industriel).
+- TRANSIENT LAYER : LOAD WAV charge ton propre clic / attaque (WAV, AIFF, FLAC, 2 s max),
+  joué à chaque coup par-dessus le kick. LEVEL, TUNE. Le son est enregistré dans la session
+  et dans les presets .ravie : tes potes l'ont aussi.
+- RUMBLE : le kick part dans une reverb saturée et filtrée, qui se creuse à chaque coup :
+  le grondement continu de la techno industrielle et du hardcore. AMOUNT, SIZE (longueur),
+  TONE (filtre), DRIVE.
+- DICE : choisis un style (GABBER, HARDSTYLE, FRENCHCORE, INDUSTRIAL) puis DICE tire un kick
+  au hasard dans les réglages qui sonnent pour ce style. Garde la sortie, KEY et le sample.
+- DRAG WAV : glisse la tuile dans Ableton (piste audio, Simpler, Drum Rack) : le kick y arrive
+  en WAV 24 bits. Clic = ouvre Documents/RAVIE/Hammer Kicks.
 
 
 SHRED - Mode d'emploi rapide

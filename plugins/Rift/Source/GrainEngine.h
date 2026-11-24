@@ -74,7 +74,33 @@ struct GrainSettings
     float width = 0.7f;        // 0..1 : dispersion stéréo
     float shape = 0.3f;        // 0 = grains doux (Hann), 1 = grains durs (glitch)
     float detuneCents = 0.0f;  // dérive (chaos)
+    int scale = 0;             // 0 = libre, sinon hauteur ramenée sur la gamme (voir quantise)
 };
+
+/** Ramène une hauteur (demi-tons par rapport à la fondamentale) sur la note la plus proche de la gamme. */
+inline float quantiseToScale (float st, int scale) noexcept
+{
+    static constexpr int masks[] = {
+        0,
+        0b101010110101, // majeur
+        0b010110101101, // mineur naturel
+        0b001010010101, // pentatonique majeure
+        0b010010101001, // pentatonique mineure
+        0b000010000001, // octaves + quintes
+    };
+    if (scale <= 0 || scale > 5)
+        return st;
+    const int mask = masks[scale];
+    const int base = (int) std::lround (st);
+    for (int d = 0; d <= 6; ++d)
+        for (int sgn : { 1, -1 })
+        {
+            const int n = base + sgn * d;
+            if ((mask >> (((n % 12) + 12) % 12)) & 1)
+                return (float) n;
+        }
+    return (float) base;
+}
 
 /**
     Moteur granulaire : jusqu'à 64 grains simultanés lisant le buffer de capture,
@@ -102,9 +128,10 @@ public:
 
         // Hauteur : base + intervalle aléatoire éventuel + dérive
         static constexpr float intervals[] = { 12.0f, -12.0f, 7.0f, 19.0f, -5.0f, 24.0f };
-        float st = s.pitch + s.detuneCents * 0.01f;
+        float st = s.pitch;
         if (rng.chance (s.spread))
             st += intervals[rng.nextInt() % 6];
+        st = quantiseToScale (st, s.scale) + s.detuneCents * 0.01f;
         const double ratio = std::pow (2.0, st / 12.0);
         const bool reverse = rng.chance (s.reverse);
 

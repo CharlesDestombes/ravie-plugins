@@ -10,6 +10,7 @@ const double delayBeats[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };       // 1/16 ..
 
 const juce::StringArray RiftAudioProcessor::rateChoices { "1/4", "1/8", "1/16", "1/32" };
 const juce::StringArray RiftAudioProcessor::delayChoices { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
+const juce::StringArray RiftAudioProcessor::scaleChoices { "FREE", "MAJOR", "MINOR", "PENTA MAJ", "PENTA MIN", "OCT + 5TH" };
 
 //==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createParameterLayout()
@@ -66,6 +67,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createPa
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 0.5f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return String (v, 1) + " dB"; });
 
+    // Jeu au clavier, gamme, freeze calé, pad X/Y, ducking
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "keys", 1 }, "Keys Mode", false));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scale", 1 }, "Scale", scaleChoices, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "fsync", 1 }, "Freeze Sync", StringArray { "FREE", "BEAT", "BAR" }, 0));
+    floatParam ("macrox", "Pad X", { 0.0f, 1.0f }, 0.5f, [] (float v) { return v < 0.48f ? "FIN " + String (roundToInt ((0.5f - v) * 200.0f)) + " %" : (v > 0.52f ? "LARGE " + String (roundToInt ((v - 0.5f) * 200.0f)) + " %" : String ("CENTRE")); });
+    floatParam ("macroy", "Pad Y", { 0.0f, 1.0f }, 0.5f, [] (float v) { return v < 0.48f ? "CALME " + String (roundToInt ((0.5f - v) * 200.0f)) + " %" : (v > 0.52f ? "CHAOS " + String (roundToInt ((v - 0.5f) * 200.0f)) + " %" : String ("CENTRE")); });
+    floatParam ("duck", "Duck", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
+
     return layout;
 }
 
@@ -85,6 +94,9 @@ RiftAudioProcessor::RiftAudioProcessor()
     pReverbSize = get ("rsize");  pReverbMix = get ("rmix");    pTone = get ("tone");
     pFeedback = get ("feedback"); pCloud = get ("cloud");       pFreeze = get ("freeze");
     pMix = get ("mix");           pOutput = get ("output");
+    pKeys = get ("keys");         pScale = get ("scale");
+    pFreezeSync = get ("fsync");  pMacroX = get ("macrox");
+    pMacroY = get ("macroy");     pDuck = get ("duck");
 
     for (auto& p : peaks)
         p.store (0.0f);
@@ -122,6 +134,10 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
 
     grainCountdown = 0.0f;
     grainNorm = 1.0f;
+    duckEnv = 0.0f;
+    numHeld = 0;
+    frozen = pFreeze->load() > 0.5f;
+    lastFreezeGrid = -1.0e9;
     lastTick = LLONG_MIN;
     fbL = fbR = stutterGain = 0.0f;
     toneLpL = toneLpR = toneHpL = toneHpR = 0.0f;
@@ -144,10 +160,37 @@ void RiftAudioProcessor::updatePeaks (float l, float r) noexcept
 }
 
 //==============================================================================
+void RiftAudioProcessor::handleMidi (const juce::MidiMessage& m) noexcept
+{
+    if (m.isNoteOn())
+    {
+        // pile des notes tenues (8 max) : chaque grain pioche l'une d'elles -> accords
+        for (int i = 0; i < numHeld; ++i)
+            if (held[(size_t) i] == m.getNoteNumber())
+                return;
+        if (numHeld < (int) held.size())
+            held[(size_t) numHeld++] = m.getNoteNumber();
+    }
+    else if (m.isNoteOff())
+    {
+        int w = 0;
+        for (int i = 0; i < numHeld; ++i)
+            if (held[(size_t) i] != m.getNoteNumber())
+                held[(size_t) w++] = held[(size_t) i];
+        numHeld = w;
+    }
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        numHeld = 0;
+    else if (m.isSustainPedalOn())
+        pedalFreeze = true;
+    else if (m.isSustainPedalOff())
+        pedalFreeze = false;
+}
+
 void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
-    midi.clear();
+    auto midiIt = midi.cbegin();
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = juce::jmin (2, getTotalNumOutputChannels());
@@ -169,12 +212,26 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     base.reverse = pReverse->load();
     base.width = pWidth->load();
     base.shape = pShape->load();
+    base.scale = juce::jlimit (0, 5, (int) pScale->load());
 
-    const float chaos = pChaos->load();
+    // Pad X/Y : X = grains fins et serrés <-> larges et espacés, Y = calme <-> chaos
+    const float mx = (pMacroX->load() - 0.5f) * 2.0f, my = (pMacroY->load() - 0.5f) * 2.0f;
+    base.sizeMs = juce::jlimit (10.0f, 2000.0f, base.sizeMs * std::exp2 (mx * 1.6f));
+    base.density = juce::jlimit (0.5f, 120.0f, base.density * std::exp2 (-mx * 1.4f));
+    base.spray = juce::jlimit (0.0f, 1.0f, base.spray + my * (my > 0.0f ? 0.45f : 0.3f));
+    base.spread = juce::jlimit (0.0f, 1.0f, base.spread + my * 0.4f);
+    base.reverse = juce::jlimit (0.0f, 1.0f, base.reverse + juce::jmax (0.0f, my) * 0.3f);
+
+    const float chaos = juce::jlimit (0.0f, 1.0f, pChaos->load() + my * 0.5f);
+    const bool keysMode = pKeys->load() > 0.5f;
+    const float duck = pDuck->load();
+    const float duckAttack = 1.0f - std::exp (-1.0f / (0.005f * (float) sampleRate));
+    const float duckRelease = 1.0f - std::exp (-1.0f / (0.25f * (float) sampleRate));
     const float stutterChance = pStutter->load();
     const bool sync = pSync->load() > 0.5f;
-    const bool freeze = pFreeze->load() > 0.5f;
-    visFrozen.store (freeze, std::memory_order_relaxed);
+    // FREEZE (bouton ou pédale de sustain) ; en BEAT / BAR il ne bascule que sur le prochain temps / la prochaine mesure
+    const bool freezeRequest = pFreeze->load() > 0.5f || pedalFreeze;
+    const int freezeSync = juce::jlimit (0, 2, (int) pFreezeSync->load());
     for (auto& d : drift)
         d.setRate (0.12f + chaos * 2.5f);
 
@@ -198,6 +255,23 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
     }
     bpm = juce::jlimit (20.0, 400.0, bpm);
+    {
+        bool switchNow = freezeSync == 0 || ! playing;
+        if (! switchNow && freezeRequest != frozen)
+        {
+            const double grid = freezeSync == 1 ? 1.0 : 4.0;
+            const double next = std::floor (ppq / grid + 1.0e-9) * grid;
+            switchNow = next > lastFreezeGrid + 1.0e-6 && lastFreezeGrid > -1.0e8;
+        }
+        if (playing)
+            lastFreezeGrid = std::floor (ppq / (freezeSync == 1 ? 1.0 : 4.0) + 1.0e-9) * (freezeSync == 1 ? 1.0 : 4.0);
+        else
+            lastFreezeGrid = -1.0e9;
+        if (switchNow)
+            frozen = freezeRequest;
+    }
+    const bool freeze = frozen;
+    visFrozen.store (freeze, std::memory_order_relaxed);
 
     const double tpq = ticksPerQuarter[juce::jlimit (0, 3, (int) pRate->load())];
     const double quartersPerSample = bpm / 60.0 / sampleRate;
@@ -227,8 +301,13 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     for (int i = 0; i < numSamples; ++i)
     {
+        for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
+            handleMidi ((*midiIt).getMessage());
+
         const float inL = left[i];
         const float inR = right[i];
+        const float level = juce::jmax (std::abs (inL), std::abs (inR));
+        duckEnv += (level - duckEnv) * (level > duckEnv ? duckAttack : duckRelease);
 
         // Dérives aléatoires (chaos)
         const float d0 = drift[0].next (rng) * chaos;
@@ -290,18 +369,28 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
 
         // --- Naissance des grains ---
+        // KEYS : les grains ne naissent que pendant qu'une note est tenue, à la hauteur de cette note (C3 = hauteur d'origine)
+        const bool canSpawn = ! keysMode || numHeld > 0;
+        auto spawnOne = [&]
+        {
+            auto gs = s;
+            if (keysMode && numHeld > 0)
+                gs.pitch += (float) (held[(size_t) (rng.nextInt() % (unsigned) numHeld)] - 60);
+            grains.spawn (gs, capture, rng);
+        };
         if (sync && playing)
         {
-            if (tick)
+            if (tick && canSpawn)
             {
                 const int count = 1 + (int) (s.density / 15.0f);
                 for (int g = 0; g < count; ++g)
-                    grains.spawn (s, capture, rng);
+                    spawnOne();
             }
         }
         else if ((grainCountdown -= 1.0f) <= 0.0f)
         {
-            grains.spawn (s, capture, rng);
+            if (canSpawn)
+                spawnOne();
             grainCountdown = (float) sampleRate / s.density * (0.5f + rng.next01());
         }
 
@@ -352,12 +441,17 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const float mix = mixSmooth.getNextValue();
         const float out = outputSmooth.getNextValue();
         const float dryGain = std::cos (mix * 1.5707963f) * out;
-        const float wetGain = std::sin (mix * 1.5707963f) * out;
+        // DUCK : l'effet s'efface quand le son sec joue, et remonte dans les silences
+        const float duckGain = 1.0f - duck * juce::jlimit (0.0f, 1.0f, duckEnv * 4.0f);
+        const float wetGain = std::sin (mix * 1.5707963f) * out * duckGain;
         left[i] = xL * dryGain + wL * wetGain;
         if (numChannels > 1)
             right[i] = xR * dryGain + wR * wetGain;
     }
 
+    for (; midiIt != midi.cend(); ++midiIt)
+        handleMidi ((*midiIt).getMessage());
+    midi.clear();
     grains.publish (visGrains, capture);
     visWritePos.store (capture.getWritePos(), std::memory_order_relaxed);
 }

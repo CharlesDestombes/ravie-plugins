@@ -14,7 +14,7 @@
 class StepGrid : public juce::Component, private juce::Timer
 {
 public:
-    StepGrid (acid::Pattern& pattern, std::atomic<int>& playingStep, std::function<int()> getLength);
+    StepGrid (std::function<acid::Pattern&()> getPattern, std::atomic<int>& playingStep, std::function<int()> getLength);
     ~StepGrid() override { stopTimer(); }
 
     void paint (juce::Graphics&) override;
@@ -22,7 +22,7 @@ public:
     void mouseDrag (const juce::MouseEvent&) override;
 
 private:
-    enum class Row { note, octave, gate, accent, slide, none };
+    enum class Row { note, octave, gate, accent, slide, ratchet, chance, none };
 
     struct Hit
     {
@@ -39,7 +39,10 @@ private:
     juce::Rectangle<float> controlRowArea (int rowIndex) const;
     float columnWidth() const;
 
-    acid::Pattern& pattern;
+    std::function<acid::Pattern&()> getPattern;
+    acid::Pattern& pat() const { return getPattern(); }
+    const acid::Pattern* lastPattern = nullptr;
+    int dragInt = 0;
     std::atomic<int>& playingStep;
     std::function<int()> getLength;
 
@@ -53,6 +56,7 @@ private:
     int lastDragStep = -1;
 
     static constexpr float labelWidth = 52.0f;
+    static constexpr int numControlRows = 6;
     static constexpr int numNoteRows = 13;
     static constexpr float controlRowHeight = 22.0f;
     static constexpr float gap = 8.0f;

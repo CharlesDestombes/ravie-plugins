@@ -8,7 +8,7 @@
 
 namespace hammer
 {
-enum class DistType { tube = 0, hard = 1, fold = 2, rect = 3 };
+enum class DistType { tube = 0, hard = 1, fold = 2, rect = 3, rave = 4, digi = 5 };
 
 /** Tous les réglages d'un kick. */
 struct KickParams
@@ -48,6 +48,16 @@ struct KickParams
     float sub = 0.4f;           // couche sub propre ajoutée après la distorsion
     float outputDb = 0.0f;
     bool clip = true;
+
+    // Couche de transitoire (sample importé joué à chaque coup)
+    float transientLevel = 0.0f;
+    float transientTuneSt = 0.0f;
+
+    // Rumble : réverbe distordue et filtrée, creusée par le kick
+    float rumble = 0.0f;
+    float rumbleSize = 0.7f;
+    float rumbleToneHz = 160.0f;
+    float rumbleDrive = 0.5f;
 
     float totalLengthMs() const noexcept { return attackMs + holdMs + tailMs; }
 
@@ -191,6 +201,23 @@ public:
             v.prepare (osRate);
         reset();
         dcR = 1.0f - (float) (6.2831853 * 12.0 / fs);
+        reverb.setSampleRate (fs);
+        rumbleHp.setHighpass (fs, 32.0, 0.7071);
+        envRelease = 1.0f - std::exp (-1.0f / (0.09f * (float) fs));
+    }
+
+    /** Nouveau sample de transitoire (thread message). sampleRate = fréquence du fichier. */
+    void setTransientSample (std::vector<float> data, double sampleRate)
+    {
+        const juce::SpinLock::ScopedLockType sl (transientLock);
+        transient = std::move (data);
+        transientRate = sampleRate;
+        transientPos = 1.0e12;
+    }
+    bool hasTransientSample() const
+    {
+        const juce::SpinLock::ScopedLockType sl (transientLock);
+        return ! transient.empty();
     }
 
     void reset()
@@ -205,6 +232,12 @@ public:
         holdCounter = 0;
         heldSample = 0.0f;
         coefsValid = false;
+        reverb.reset();
+        rumbleLp1.reset();
+        rumbleLp2.reset();
+        rumbleHp.reset();
+        kickEnv = 0.0f;
+        transientPos = 1.0e12;
     }
 
     float getLatencySamples() const { return oversampler != nullptr ? oversampler->getLatencyInSamples() : 0.0f; }
@@ -230,6 +263,19 @@ public:
             subLp2.setLowpass (osRate, split, 0.7071);
             coefsValid = true;
         }
+        if (std::abs (p.rumbleToneHz - lastRumbleTone) > 0.01f)
+        {
+            lastRumbleTone = p.rumbleToneHz;
+            rumbleLp1.setLowpass (fs, p.rumbleToneHz, 0.7071);
+            rumbleLp2.setLowpass (fs, p.rumbleToneHz, 0.7071);
+        }
+        juce::Reverb::Parameters rp;
+        rp.roomSize = 0.55f + 0.44f * p.rumbleSize;
+        rp.damping = 0.25f;
+        rp.wetLevel = 1.0f;
+        rp.dryLevel = 0.0f;
+        rp.width = 0.0f;
+        reverb.setParameters (rp);
     }
 
     void trigger (int midiNote, float velocity01) noexcept
@@ -242,6 +288,8 @@ public:
         voices[(size_t) current].choke();
         current = 1 - current;
         voices[(size_t) current].trigger (hz, gain);
+        transientPos = 0.0;
+        transientGain = gain;
     }
 
     bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive(); }
@@ -288,10 +336,32 @@ public:
 
         oversampler->processSamplesDown (block);
 
-        // Crush, anti-DC, volume, clipper (au taux de l'hôte)
+        // Couche de transitoire (au taux de l'hôte, avant le crush)
+        if (params.transientLevel > 0.001f)
+        {
+            const juce::SpinLock::ScopedTryLockType sl (transientLock);
+            if (sl.isLocked() && ! transient.empty())
+            {
+                const double step = transientRate / fs * std::exp2 (params.transientTuneSt / 12.0);
+                const auto len = (double) transient.size();
+                const float g = params.transientLevel * transientGain;
+                for (int i = 0; i < numSamples && transientPos < len - 1.0; ++i)
+                {
+                    const auto idx = (size_t) transientPos;
+                    const float frac = (float) (transientPos - (double) idx);
+                    out[i] += (transient[idx] + (transient[idx + 1] - transient[idx]) * frac) * g;
+                    transientPos += step;
+                }
+            }
+        }
+
+        // Crush, anti-DC, rumble, volume, clipper (au taux de l'hôte)
         const int holdLen = 1 + (int) std::round (params.crush * params.crush * 15.0f);
         const float levels = std::exp2 (16.0f - params.crush * 12.0f);
         const float gain = juce::Decibels::decibelsToGain (params.outputDb);
+        const bool useRumble = params.rumble > 0.001f;
+        const float rumbleDrive = 1.0f + params.rumbleDrive * params.rumbleDrive * 30.0f;
+        const float rumbleNorm = 1.0f / std::tanh (rumbleDrive * 0.5f);
 
         for (int i = 0; i < numSamples; ++i)
         {
@@ -310,7 +380,20 @@ public:
             dcX = s;
             dcY = y;
 
-            s = y * gain;
+            s = y;
+            if (useRumble)
+            {
+                // le kick part dans la réverbe, la queue est saturée, filtrée, puis creusée à chaque coup
+                float wet = y;
+                reverb.processMono (&wet, 1);
+                wet = std::tanh (wet * rumbleDrive) * rumbleNorm * 0.5f;
+                wet = rumbleHp.process (rumbleLp2.process (rumbleLp1.process (wet)));
+                const float a = std::abs (y);
+                kickEnv = a > kickEnv ? a : kickEnv + (a - kickEnv) * envRelease;
+                const float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.5f);
+                s += wet * params.rumble * 2.0f * duck;
+            }
+            s *= gain;
             if (params.clip)
                 s = juce::jlimit (-0.966f, 0.966f, s); // -0.3 dBFS
             out[i] = s;
@@ -336,6 +419,10 @@ private:
                 const float y = std::tanh (x);
                 return y > 0.0f ? y : y * 0.25f;
             }
+            case DistType::rave: // asymétrique : harmoniques paires, grain de vieille boîte à rythmes poussée
+                return std::tanh (1.3f * x + 0.35f * x * std::abs (x)) * 0.9f;
+            case DistType::digi: // repli sinusoïdal serré : son métallique, industriel
+                return 0.65f * std::sin (x * 4.0f) + 0.35f * juce::jlimit (-1.0f, 1.0f, x);
         }
         return x;
     }
@@ -351,5 +438,14 @@ private:
     int holdCounter = 0;
     float heldSample = 0.0f;
     bool coefsValid = false;
+
+    juce::Reverb reverb;
+    ravie::dsp::Biquad rumbleLp1, rumbleLp2, rumbleHp;
+    float lastRumbleTone = -1.0f, kickEnv = 0.0f, envRelease = 0.001f;
+
+    mutable juce::SpinLock transientLock;
+    std::vector<float> transient;
+    double transientRate = 44100.0, transientPos = 1.0e12;
+    float transientGain = 1.0f;
 };
 } // namespace hammer

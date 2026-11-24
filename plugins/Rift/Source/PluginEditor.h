@@ -6,6 +6,54 @@
 #include "CloudDisplay.h"
 #include "PluginProcessor.h"
 
+/** Pad X/Y : pilote deux macros (texture des grains et chaos) d'un seul geste. Double-clic = centre. */
+class XYPad : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    XYPad (juce::RangedAudioParameter& x, juce::RangedAudioParameter& y) : px (x), py (y)
+    {
+        setTooltip ("Gauche : grains fins et serres / droite : larges et espaces. Bas : calme / haut : chaos. Double-clic : centre.");
+        startTimerHz (30);
+    }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        px.beginChangeGesture();
+        py.beginChangeGesture();
+        moveTo (e.position);
+    }
+    void mouseDrag (const juce::MouseEvent& e) override { moveTo (e.position); }
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        px.endChangeGesture();
+        py.endChangeGesture();
+    }
+    void mouseDoubleClick (const juce::MouseEvent&) override
+    {
+        px.setValueNotifyingHost (0.5f);
+        py.setValueNotifyingHost (0.5f);
+    }
+
+private:
+    void moveTo (juce::Point<float> p)
+    {
+        auto r = getLocalBounds().toFloat().reduced (6.0f);
+        px.setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, (p.x - r.getX()) / r.getWidth()));
+        py.setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, 1.0f - (p.y - r.getY()) / r.getHeight()));
+    }
+    void timerCallback() override
+    {
+        if (std::abs (px.getValue() - lastX) > 1.0e-6f || std::abs (py.getValue() - lastY) > 1.0e-6f)
+        {
+            lastX = px.getValue();
+            lastY = py.getValue();
+            repaint();
+        }
+    }
+    juce::RangedAudioParameter &px, &py;
+    float lastX = -1.0f, lastY = -1.0f;
+};
+
 class RiftAudioProcessorEditor : public juce::AudioProcessorEditor
 {
 public:
@@ -36,8 +84,15 @@ private:
     std::array<Knob, 4> spaceKnobs;   // dfb dmix rsize rmix
     std::array<Knob, 3> masterKnobs;  // tone mix output
 
-    juce::ComboBox rateBox, delayBox;
-    juce::Label rateLabel, delayLabel;
+    juce::ComboBox rateBox, delayBox, scaleBox, freezeSyncBox;
+    juce::Label rateLabel, delayLabel, scaleLabel, freezeSyncLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scaleAttachment, freezeSyncAttachment;
+    juce::ToggleButton keysButton { "KEYS" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keysAttachment;
+    Knob duckKnob;
+    XYPad pad;
+    juce::Label playHint;
+    juce::Rectangle<int> playPanel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAttachment, delayAttachment;
 
     juce::ToggleButton syncButton { "SYNC" }, freezeButton { "FREEZE" };

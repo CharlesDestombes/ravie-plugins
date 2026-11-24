@@ -8,6 +8,25 @@
 #include "KickDisplay.h"
 #include "PluginProcessor.h"
 
+/** Tuile à glisser dans Ableton : rend le kick en WAV. Clic = ouvre le dossier. */
+class KickDragTile : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit KickDragTile (HammerAudioProcessor& p) : processor (p)
+    {
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        setTooltip ("Glisse cette tuile sur une piste audio ou un Drum Rack d'Ableton : le kick y arrive en WAV. Clic : ouvre le dossier des kicks.");
+    }
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    HammerAudioProcessor& processor;
+    bool dragging = false;
+    juce::String lastFile;
+};
+
 class HammerAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -43,6 +62,12 @@ private:
     std::array<Knob, 2> clickKnobs;  // level tone
     std::array<Knob, 8> distKnobs;   // drive focus bite freq | amount smash tone crush
     std::array<Knob, 3> outKnobs;    // sub velocity output
+    std::array<Knob, 2> layerKnobs;  // level tune
+    std::array<Knob, 4> rumbleKnobs; // amount size tone drive
+    juce::TextButton layerLoadButton { "LOAD WAV" }, layerClearButton { "CLEAR" }, diceButton { "DICE" };
+    juce::Label layerNameLabel;
+    juce::ComboBox styleBox;
+    KickDragTile dragTile;
 
     juce::ToggleButton keyTrackButton { "KEY" }, clipButton { "CLIP" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keyTrackAttachment, clipAttachment;
@@ -58,7 +83,7 @@ private:
     KickDisplay display;
     HitPad hitPad;
 
-    juce::Rectangle<int> displayPanel, pitchPanel, ampPanel, clickPanel, distPanel, outPanel;
+    juce::Rectangle<int> displayPanel, pitchPanel, ampPanel, clickPanel, distPanel, outPanel, layerPanel, rumblePanel, dicePanel, exportPanel;
 
     static constexpr int userIdOffset = 1000;
 

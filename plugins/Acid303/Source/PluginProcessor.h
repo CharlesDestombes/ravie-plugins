@@ -5,6 +5,8 @@
 
 #include "AcidVoice.h"
 #include "Pattern.h"
+#include <ravie/dsp/PingPongDelay.h>
+#include <ravie/dsp/Random.h>
 
 #include <climits>
 
@@ -42,7 +44,12 @@ public:
     static const juce::StringArray rateChoices;
 
     juce::AudioProcessorValueTreeState apvts;
-    acid::Pattern pattern;
+    std::array<acid::Pattern, acid::numBanks> banks;
+    std::atomic<int> playingBank { 0 };      // banque jouée (ou choisie, à l'arrêt)
+    /** Le pattern affiché et édité : celui de la banque en cours. */
+    acid::Pattern& currentPattern() noexcept { return banks[(size_t) juce::jlimit (0, acid::numBanks - 1, playingBank.load())]; }
+    /** Écrit les patterns (banque + chaîne) en clip MIDI, pour les glisser dans Ableton. */
+    juce::File exportMidiClip();
     std::atomic<int> playingStep { -1 }; // pour l'affichage de la tête de lecture
 
     int getPatternLength() const noexcept { return (int) pLength->load(); }
@@ -76,6 +83,20 @@ private:
     std::atomic<float>* pLength = nullptr;
     std::atomic<float>* pSwing = nullptr;
     std::atomic<float>* pTranspose = nullptr;
+    std::atomic<float>* pBank = nullptr;
+    std::atomic<float>* pChain = nullptr;
+    std::atomic<float>* pSub = nullptr;
+    std::atomic<float>* pFfm = nullptr;
+    std::atomic<float>* pDelayTime = nullptr;
+    std::atomic<float>* pDelayFb = nullptr;
+    std::atomic<float>* pDelayMix = nullptr;
+    ravie::dsp::PingPongDelay delay;
+    ravie::dsp::FastRandom rng { 0x303u };
+    bool delayWasActive = false;
+    int lastBankParam = -1, midiBank = -1, baseBank = 0, chainLength = 1, currentBank = -1;
+    int ratchetCount = 1, lastSub = 0, ratchetNote = 36;
+    bool ratchetAccent = false;
+    static constexpr int bankNoteBase = 12; // C-1 dans Ableton
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmooth;
     juce::SmoothedValue<float> resoSmooth, envModSmooth, driveSmooth, waveSmooth, volumeSmooth;

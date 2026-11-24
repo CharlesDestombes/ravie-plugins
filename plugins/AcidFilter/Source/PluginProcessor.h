@@ -12,7 +12,8 @@
 class AcidFilterAudioProcessor : public juce::AudioProcessor
 {
 public:
-    enum Source { sourceSeq = 0, sourceMidi = 1, sourceInput = 2 };
+    enum Source { sourceSeq = 0, sourceMidi = 1, sourceInput = 2, sourceSidechain = 3 };
+    enum Mode { modeLP = 0, modeHP = 1, modeBP = 2 };
 
     AcidFilterAudioProcessor();
     ~AcidFilterAudioProcessor() override = default;
@@ -43,6 +44,7 @@ public:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     static const juce::StringArray rateChoices, sourceChoices;
+    static const juce::StringArray modeChoices, lfoRateChoices;
 
     // --- Modèle du filtre, partagé avec l'affichage de la courbe ---
     static float resonanceToK (float reso) noexcept { return 17.3f * reso; }
@@ -66,7 +68,34 @@ private:
     void runSequencer (double stepPos);
     void stopSequencer();
 
+    /** Filtre à variable d'état (topologie TPT) pour les modes HP et BP. */
+    struct Svf
+    {
+        float ic1 = 0.0f, ic2 = 0.0f, a1 = 0.0f, a2 = 0.0f, a3 = 0.0f, k = 1.0f;
+        void reset() noexcept { ic1 = ic2 = 0.0f; }
+        void set (float fc, float fs, float q) noexcept
+        {
+            const float g = std::tan (juce::MathConstants<float>::pi * juce::jmin (fc, 0.45f * fs) / fs);
+            k = 1.0f / q;
+            a1 = 1.0f / (1.0f + g * (g + k));
+            a2 = g * a1;
+            a3 = g * a2;
+        }
+        void tick (float v0, float& lp, float& bp, float& hp) noexcept
+        {
+            const float v3 = v0 - ic2;
+            const float v1 = a1 * ic1 + a2 * v3;
+            const float v2 = ic2 + a2 * ic1 + a3 * v3;
+            ic1 = 2.0f * v1 - ic1;
+            ic2 = 2.0f * v2 - ic2;
+            lp = v2;
+            bp = v1;
+            hp = v0 - k * v1 - v2;
+        }
+    };
     std::array<ravie::dsp::DiodeLadderFilter, 2> filters;
+    std::array<Svf, 2> svfs;
+    double lfoPhase = 0.0;
     acidfilter::AccentEnvelope envelope;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     int maxBlockSize = 512;
@@ -84,6 +113,10 @@ private:
     std::atomic<float>* pRate = nullptr;
     std::atomic<float>* pLength = nullptr;
     std::atomic<float>* pSens = nullptr;
+    std::atomic<float>* pMode = nullptr;
+    std::atomic<float>* pLfoRate = nullptr;
+    std::atomic<float>* pLfoAmt = nullptr;
+    std::atomic<float>* pSpread = nullptr;
 
     juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> cutoffSmooth;
     juce::SmoothedValue<float> resoSmooth, driveSmooth, envModSmooth, mixSmooth, outputSmooth;

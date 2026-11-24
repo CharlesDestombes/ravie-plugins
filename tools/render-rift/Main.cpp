@@ -77,6 +77,139 @@ bool writeWav (const juce::File& file, const juce::AudioBuffer<float>& buffer, d
 
 int main (int argc, char* argv[])
 {
+    if (argc > 1 && juce::String (argv[1]) == "--tests")
+    {
+        juce::ScopedJuceInitialiser_GUI init;
+        constexpr double sr = 48000.0;
+        constexpr int bs = 480;
+        int failures = 0;
+        auto check = [&] (bool ok, const juce::String& what) { failures += ok ? 0 : 1; std::cout << what << (ok ? "  OK" : "  ECHEC") << "\n"; };
+        struct Head : juce::AudioPlayHead
+        {
+            double ppq = 0.0;
+            bool playing = true;
+            juce::Optional<PositionInfo> getPosition() const override
+            {
+                PositionInfo i;
+                i.setBpm (120.0);
+                i.setPpqPosition (ppq);
+                i.setIsPlaying (playing);
+                return i;
+            }
+        } head;
+        auto set = [] (RiftAudioProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        auto prepare = [&] (RiftAudioProcessor& p)
+        {
+            p.setPlayHead (&head);
+            p.setPlayConfigDetails (2, 2, sr, bs);
+            p.prepareToPlay (sr, bs);
+            for (auto [id, v] : { std::pair<const char*, float> { "mix", 1.0f }, { "cloud", 1.0f }, { "dmix", 0.0f }, { "rmix", 0.0f }, { "spread", 0.0f },
+                                  { "chaos", 0.0f }, { "stutter", 0.0f }, { "reverse", 0.0f }, { "feedback", 0.0f }, { "spray", 0.1f } })
+                set (p, id, v);
+        };
+        auto run = [&] (RiftAudioProcessor& p, juce::AudioBuffer<float>& io, std::function<void (int, juce::MidiBuffer&)> perBlock = {})
+        {
+            juce::AudioBuffer<float> b;
+            for (int pos = 0; pos < io.getNumSamples(); pos += bs)
+            {
+                const int n = juce::jmin (bs, io.getNumSamples() - pos);
+                head.ppq = pos / sr * 2.0;
+                b.setSize (2, n, false, false, true);
+                for (int c = 0; c < 2; ++c) b.copyFrom (c, 0, io, c, pos, n);
+                juce::MidiBuffer m;
+                if (perBlock) perBlock (pos, m);
+                p.processBlock (b, m);
+                for (int c = 0; c < 2; ++c) io.copyFrom (c, pos, b, c, 0, n);
+            }
+        };
+        auto sine = [&] (double hz, double seconds)
+        {
+            juce::AudioBuffer<float> b (2, (int) (seconds * sr));
+            for (int i = 0; i < b.getNumSamples(); ++i)
+                for (int c = 0; c < 2; ++c)
+                    b.setSample (c, i, 0.4f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * hz * i / sr));
+            return b;
+        };
+        auto freq = [&] (const juce::AudioBuffer<float>& b, int from, int n)
+        {
+            int z = 0;
+            for (int i = from + 1; i < from + n; ++i)
+                z += (b.getSample (0, i - 1) < 0.0f && b.getSample (0, i) >= 0.0f) ? 1 : 0;
+            return (double) z / ((double) n / sr);
+        };
+        // 1. KEYS : rien sans note, une octave au-dessus avec C4 tenu
+        {
+            RiftAudioProcessor p;
+            prepare (p);
+            set (p, "keys", 1.0f);
+            auto io = sine (440.0, 4.0);
+            run (p, io, [&] (int pos, juce::MidiBuffer& m) { if (pos == (int) (2.0 * sr)) m.addEvent (juce::MidiMessage::noteOn (1, 72, (juce::uint8) 100), 0); });
+            const float silent = io.getRMSLevel (0, (int) (1.0 * sr), (int) (0.9 * sr));
+            const float playing = io.getRMSLevel (0, (int) (3.0 * sr), (int) (0.9 * sr));
+            const double hz = freq (io, (int) (3.0 * sr), (int) (0.9 * sr));
+            check (silent < 0.002f && playing > 0.02f && std::abs (hz - 880.0) < 40.0,
+                   "keys : " + juce::String (silent, 4) + " sans note, " + juce::String (playing, 3) + " avec C4 a " + juce::String ((int) hz) + " Hz (attendu 880)");
+        }
+        // 2. Gamme
+        check (rift::quantiseToScale (4.2f, 2) == 5.0f && rift::quantiseToScale (6.0f, 1) == 7.0f && rift::quantiseToScale (11.0f, 4) == 12.0f
+                   && rift::quantiseToScale (7.0f, 5) == 7.0f && rift::quantiseToScale (-3.0f, 2) == -2.0f,
+               "gamme : hauteurs ramenees sur la gamme");
+        // 3. FREEZE calé sur la mesure
+        {
+            RiftAudioProcessor p;
+            prepare (p);
+            set (p, "fsync", 2.0f);
+            auto io = sine (220.0, 3.0);
+            bool beforeBar = false, afterBar = false;
+            run (p, io, [&] (int pos, juce::MidiBuffer&) {
+                const double q = pos / sr * 2.0;
+                if (std::abs (q - 1.3) < 0.011) set (p, "freeze", 1.0f);
+                if (q > 2.0 && q < 3.9) beforeBar |= p.visFrozen.load();
+                if (q > 4.05) afterBar = p.visFrozen.load();
+            });
+            check (! beforeBar && afterBar, "freeze BAR : declenche a 1.3, gele seulement a la mesure suivante");
+        }
+        // 4. DUCK : l'effet se retire pendant le son sec
+        {
+            float ratios[2];
+            for (int k = 0; k < 2; ++k)
+            {
+                RiftAudioProcessor p;
+                prepare (p);
+                set (p, "rmix", 0.8f);
+                set (p, "duck", k == 0 ? 0.0f : 1.0f);
+                auto io = sine (330.0, 4.0);
+                for (int i = 0; i < io.getNumSamples(); ++i)
+                    if (std::fmod ((double) i / sr, 1.0) > 0.5)
+                        for (int c = 0; c < 2; ++c) io.setSample (c, i, 0.0f);
+                run (p, io);
+                const float on = io.getRMSLevel (0, (int) (2.1 * sr), (int) (0.35 * sr));
+                const float off = io.getRMSLevel (0, (int) (2.6 * sr), (int) (0.35 * sr));
+                ratios[k] = on / juce::jmax (1.0e-6f, off);
+            }
+            check (ratios[1] < ratios[0] * 0.3f, "duck : effet pendant / apres le son " + juce::String (ratios[0], 2) + " sans duck, " + juce::String (ratios[1], 2) + " avec");
+        }
+        // 5. Pad X/Y aux extrêmes
+        {
+            bool ok = true;
+            for (float x : { 0.0f, 1.0f })
+                for (float y : { 0.0f, 1.0f })
+                {
+                    RiftAudioProcessor p;
+                    prepare (p);
+                    set (p, "macrox", x);
+                    set (p, "macroy", y);
+                    auto io = sine (300.0, 2.0);
+                    run (p, io);
+                    for (int i = 0; i < io.getNumSamples(); ++i)
+                        ok = ok && std::isfinite (io.getSample (0, i)) && std::abs (io.getSample (0, i)) < 2.0f;
+                }
+            check (ok, "pad X/Y aux 4 coins : signal fini et borne");
+        }
+        std::cout << (failures == 0 ? "TESTS RIFT OK" : "ECHECS RIFT") << "\n";
+        return failures == 0 ? 0 : 3;
+    }
+
     juce::ScopedJuceInitialiser_GUI juceInit;
     const auto cwd = juce::File::getCurrentWorkingDirectory();
     if (argc < 2)

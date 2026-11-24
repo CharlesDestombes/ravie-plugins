@@ -109,6 +109,13 @@ int main (int argc, char* argv[])
     {
         proc.loadFactoryPreset (findPreset (argv[3]));
         const double bpm = argc > 4 ? std::atof (argv[4]) : 180.0;
+        for (int a = 5; a < argc; ++a) // réglages en plus : id=valeur
+        {
+            const juce::String kv (argv[a]);
+            if (auto* q = proc.apvts.getParameter (kv.upToFirstOccurrenceOf ("=", false, false)))
+                q->setValueNotifyingHost (q->convertTo0to1 (kv.fromFirstOccurrenceOf ("=", false, false).getFloatValue()));
+        }
+        proc.prepareToPlay (sr, blockSize);
         const int beat = (int) (60.0 / bpm * sr);
         std::vector<int> hits;
         for (int b = 0; b < 16; ++b)
@@ -135,6 +142,98 @@ int main (int argc, char* argv[])
         hammer::applyValues (proc.apvts, values);
         auto out = renderHits (proc, proc.readParams().totalLengthMs() * 0.001 + 0.1, { 0 });
         return writeWav (cwd.getChildFile (argv[2]), out) ? 0 : 1;
+    }
+
+    if (mode == "tests")
+    {
+        int failures = 0;
+        auto check = [&] (bool ok, const juce::String& what) { failures += ok ? 0 : 1; std::cout << what << (ok ? "  OK" : "  ECHEC") << "\n"; };
+        auto set = [&] (HammerAudioProcessor& p, const char* id, float v) { auto* q = p.apvts.getParameter (id); q->setValueNotifyingHost (q->convertTo0to1 (v)); };
+        auto rms = [] (const juce::AudioBuffer<float>& b, double from, double to) { return b.getRMSLevel (0, (int) (from * sr), (int) ((to - from) * sr)); };
+        auto finite = [] (const juce::AudioBuffer<float>& b) { for (int i = 0; i < b.getNumSamples(); ++i) if (! std::isfinite (b.getSample (0, i))) return false; return true; };
+
+        // Rumble : de l'énergie grave longtemps après la fin du kick
+        {
+            proc.loadFactoryPreset (0);
+            set (proc, "tail", 300.0f);
+            const auto dry = renderHits (proc, 2.0, { 0 });
+            set (proc, "rumble", 0.6f);
+            proc.prepareToPlay (sr, blockSize);
+            const auto wet = renderHits (proc, 2.0, { 0 });
+            const float a = juce::Decibels::gainToDecibels (rms (dry, 0.7, 1.4) + 1.0e-9f), b = juce::Decibels::gainToDecibels (rms (wet, 0.7, 1.4));
+            check (b > a + 30.0f && b > -40.0f && finite (wet), "rumble : queue apres le kick " + juce::String (a, 1) + " dB -> " + juce::String (b, 1) + " dB");
+            // creusé pendant l'attaque : le rumble ne doit pas ajouter de crête
+            const float pa = dry.getMagnitude (0, 0, (int) (0.05 * sr)), pb = wet.getMagnitude (0, 0, (int) (0.05 * sr));
+            check (pb < pa * 1.1f, "rumble creuse sous l'attaque : crete " + juce::String (pa, 3) + " -> " + juce::String (pb, 3));
+        }
+        // Couche de transitoire : un clic de bruit importé + passage par l'état
+        {
+            proc.loadFactoryPreset (0);
+            auto tmp = juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("hammer_layer_test.wav");
+            juce::AudioBuffer<float> click (1, (int) (0.02 * sr));
+            juce::Random r (7);
+            for (int i = 0; i < click.getNumSamples(); ++i)
+                click.setSample (0, i, (r.nextFloat() * 2.0f - 1.0f) * (1.0f - (float) i / (float) click.getNumSamples()));
+            {
+                juce::WavAudioFormat wav;
+                tmp.deleteFile();
+                std::unique_ptr<juce::OutputStream> st (tmp.createOutputStream());
+                auto w = wav.createWriterFor (st, juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (1).withBitsPerSample (24));
+                w->writeFromAudioSampleBuffer (click, 0, click.getNumSamples());
+            }
+            set (proc, "click", 0.0f);
+            set (proc, "tone", 2000.0f);
+            const auto base = renderHits (proc, 0.3, { 0 });
+            const bool loaded = proc.loadLayerFile (tmp);
+            set (proc, "tlevel", 1.0f);
+            const auto layered = renderHits (proc, 0.3, { 0 });
+            // énergie haute fréquence : différence premier ordre
+            auto hf = [] (const juce::AudioBuffer<float>& b) { double e = 0; for (int i = 1; i < (int) (0.02 * sr); ++i) { const double d = b.getSample (0, i) - b.getSample (0, i - 1); e += d * d; } return e; };
+            check (loaded && hf (layered) > hf (base) * 3.0, "couche importee : energie aigue x" + juce::String (hf (layered) / juce::jmax (1.0e-12, hf (base)), 1));
+            juce::MemoryBlock st;
+            proc.getStateInformation (st);
+            HammerAudioProcessor other;
+            other.setStateInformation (st.getData(), (int) st.getSize());
+            check (other.getLayerName() == "hammer_layer_test", "sample sauve dans l'etat (preset partageable) : " + other.getLayerName());
+            proc.clearLayer();
+            tmp.deleteFile();
+        }
+        // Export WAV
+        {
+            proc.loadFactoryPreset (2);
+            const auto f = proc.renderKickToFile();
+            juce::AudioFormatManager fm;
+            fm.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> rd (fm.createReaderFor (f));
+            const double len = rd != nullptr ? (double) rd->lengthInSamples / rd->sampleRate : 0.0;
+            float hi = 0;
+            if (rd != nullptr)
+            {
+                juce::AudioBuffer<float> b ((int) rd->numChannels, (int) rd->lengthInSamples);
+                rd->read (&b, 0, b.getNumSamples(), 0, true, true);
+                hi = b.getMagnitude (0, b.getNumSamples());
+            }
+            check (rd != nullptr && len > 0.2 && hi > 0.3f, "export WAV : " + f.getFileName() + ", " + juce::String (len, 2) + " s, crete " + juce::String (hi, 2));
+        }
+        // Dé par style + nouveaux types de distorsion
+        for (int style = 0; style < 4; ++style)
+        {
+            proc.randomizeStyle (style);
+            proc.prepareToPlay (sr, blockSize);
+            const auto hit = renderHits (proc, proc.readParams().totalLengthMs() * 0.001 + 0.2, { 0 });
+            const float peak = hit.getMagnitude (0, 0, hit.getNumSamples());
+            check (finite (hit) && peak > 0.2f && peak < 0.97f, proc.getPresetName() + " : crete " + juce::String (peak, 2) + ", type "
+                                                                   + HammerAudioProcessor::typeChoices[(int) proc.apvts.getRawParameterValue ("dtype")->load()]);
+        }
+        for (int t : { 4, 5 })
+        {
+            proc.loadFactoryPreset (0);
+            set (proc, "dtype", (float) t);
+            const auto hit = renderHits (proc, 0.5, { 0 });
+            check (finite (hit) && hit.getMagnitude (0, 0, hit.getNumSamples()) > 0.2f, "distorsion " + HammerAudioProcessor::typeChoices[t]);
+        }
+        std::cout << (failures == 0 ? "TESTS HAMMER OK" : "ECHECS HAMMER") << "\n";
+        return failures == 0 ? 0 : 3;
     }
 
     if (mode == "ui" && argc > 2)

@@ -11,7 +11,13 @@ const double stepsPerQuarter[] = { 2.0, 4.0, 6.0, 8.0 };
 } // namespace
 
 const juce::StringArray AcidFilterAudioProcessor::rateChoices { "1/8", "1/16", "1/16T", "1/32" };
-const juce::StringArray AcidFilterAudioProcessor::sourceChoices { "SEQ", "MIDI", "INPUT" };
+const juce::StringArray AcidFilterAudioProcessor::sourceChoices { "SEQ", "MIDI", "INPUT", "SIDECHAIN" };
+const juce::StringArray AcidFilterAudioProcessor::modeChoices { "LP", "HP", "BP" };
+const juce::StringArray AcidFilterAudioProcessor::lfoRateChoices { "1/1", "1/2", "1/4", "1/8", "1/16", "1/4T", "1/8T" };
+namespace
+{
+const double lfoQuarters[] = { 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0 };
+}
 
 //==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout AcidFilterAudioProcessor::createParameterLayout()
@@ -50,6 +56,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcidFilterAudioProcessor::cr
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "length", 1 }, "Length", 1, acidfilter::maxSteps, 16));
     floatParam ("sens", "Sensitivity", { 0.0f, 1.0f }, 0.5f, percent);
 
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Filter Mode", modeChoices, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lforate", 1 }, "LFO Rate", lfoRateChoices, 2));
+    floatParam ("lfoamt", "LFO Amount", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : "+-" + String (v * 2.0f, 1) + " oct"; });
+    floatParam ("spread", "Stereo Spread", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("MONO") : "+-" + String (v * 0.5f, 2) + " oct"; });
+
     return layout;
 }
 
@@ -57,7 +68,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcidFilterAudioProcessor::cr
 AcidFilterAudioProcessor::AcidFilterAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
     pCutoff = apvts.getRawParameterValue ("cutoff");
@@ -72,6 +84,10 @@ AcidFilterAudioProcessor::AcidFilterAudioProcessor()
     pRate = apvts.getRawParameterValue ("rate");
     pLength = apvts.getRawParameterValue ("length");
     pSens = apvts.getRawParameterValue ("sens");
+    pMode = apvts.getRawParameterValue ("mode");
+    pLfoRate = apvts.getRawParameterValue ("lforate");
+    pLfoAmt = apvts.getRawParameterValue ("lfoamt");
+    pSpread = apvts.getRawParameterValue ("spread");
 }
 
 bool AcidFilterAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -79,6 +95,12 @@ bool AcidFilterAudioProcessor::isBusesLayoutSupported (const BusesLayout& layout
     const auto out = layouts.getMainOutputChannelSet();
     if (out != juce::AudioChannelSet::mono() && out != juce::AudioChannelSet::stereo())
         return false;
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo())
+            return false;
+    }
     return layouts.getMainInputChannelSet() == out;
 }
 
@@ -94,6 +116,9 @@ void AcidFilterAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
 
     for (auto& f : filters)
         f.prepare (sampleRate * 2.0);
+    for (auto& f : svfs)
+        f.reset();
+    lfoPhase = 0.0;
     envelope.prepare (sampleRate);
 
     cutoffSmooth.reset (sampleRate, 0.02);
@@ -131,7 +156,7 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     envelope.setAccentAmount (pAccent->load());
 
     // --- Source de déclenchement ---
-    const int source = juce::jlimit (0, 2, (int) pSource->load());
+    const int source = juce::jlimit (0, 3, (int) pSource->load());
     if (source != currentSource)
     {
         stopSequencer();
@@ -160,6 +185,27 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     stepsPerSample = bpm / 60.0 * stepsPerQuarter[rateIndex] / sampleRate;
     blockLength = juce::jlimit (1, acidfilter::maxSteps, (int) pLength->load());
     const float sensGain = juce::Decibels::decibelsToGain (pSens->load() * 36.0f - 6.0f);
+
+    // Sidechain : l'enveloppe suit le kick (ou autre) d'une autre piste
+    const float* sc[2] = { nullptr, nullptr };
+    if (source == sourceSidechain && getBusCount (true) > 1 && getBus (true, 1)->isEnabled())
+    {
+        auto scBus = getBusBuffer (buffer, true, 1);
+        if (scBus.getNumChannels() > 0)
+        {
+            sc[0] = scBus.getReadPointer (0);
+            sc[1] = scBus.getReadPointer (scBus.getNumChannels() > 1 ? 1 : 0);
+        }
+    }
+
+    // LFO synchronisé (calé sur la position d'Ableton quand il joue)
+    const int mode = juce::jlimit (0, 2, (int) pMode->load());
+    const float lfoAmt = pLfoAmt->load() * 2.0f; // octaves
+    const double lfoPeriod = lfoQuarters[juce::jlimit (0, 6, (int) pLfoRate->load())];
+    const double lfoInc = bpm / 60.0 / lfoPeriod / sampleRate;
+    if (playing)
+        lfoPhase = std::fmod (ppq / lfoPeriod, 1.0);
+    const float spreadOct = pSpread->load() * 0.5f;
 
     auto midiIt = midi.cbegin();
     const auto midiEnd = midi.cend();
@@ -195,6 +241,11 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                     level = juce::jmax (level, std::abs (channels[ch][i]));
                 env = envelope.tickFollower (level * sensGain);
             }
+            else if (source == sourceSidechain)
+            {
+                const float level = sc[0] != nullptr ? juce::jmax (std::abs (sc[0][sampleIndex]), std::abs (sc[1][sampleIndex])) : 0.0f;
+                env = envelope.tickFollower (level * sensGain);
+            }
             else
             {
                 if (seqActive)
@@ -205,30 +256,53 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
 
             // Fréquence de coupure modulée
             k = resonanceToK (resoSmooth.getNextValue());
+            const float lfo = lfoAmt > 0.0f ? lfoAmt * (float) std::sin (juce::MathConstants<double>::twoPi * lfoPhase) : 0.0f;
+            lfoPhase += lfoInc;
+            if (lfoPhase >= 1.0)
+                lfoPhase -= 1.0;
             const float octaves = std::log2 (cutoffSmooth.getNextValue())
                                 + envModSmooth.getNextValue() * envModOctaves * env
-                                + accentCv * accentOctaves;
+                                + accentCv * accentOctaves + lfo;
             fcInternal = juce::jlimit (20.0f, (float) sampleRate * 0.9f,
                                        std::exp2 (octaves) * cutoffCompensation (k));
 
             // Saturation : drive + un coup de plus sur les accents
             const float saturation = 1.0f + driveSmooth.getNextValue() * 7.0f + accentCv * 2.5f;
             const float gain = makeupGain (k) * std::sqrt (saturation);
+            const float reso01 = juce::jlimit (0.0f, 1.0f, pReso->load());
+            const float svfQ = 0.6f + reso01 * reso01 * 14.0f;
+            const float svfBpGain = 1.0f + 0.5f / svfQ;
             const float mix = mixSmooth.getNextValue();
             const float outGain = outputSmooth.getNextValue();
 
             for (int ch = 0; ch < numChannels; ++ch)
             {
                 auto& f = filters[(size_t) ch];
-                f.setCutoff (fcInternal);
+                // SPREAD : gauche un peu plus bas, droite un peu plus haut
+                const float fc = spreadOct > 0.0f && numChannels > 1
+                                     ? juce::jlimit (20.0f, (float) sampleRate * 0.9f, fcInternal * std::exp2 (ch == 0 ? -spreadOct : spreadOct))
+                                     : fcInternal;
+                f.setCutoff (fc);
                 f.setResonance (k);
                 f.setSaturation (saturation);
+                auto& svf = svfs[(size_t) ch];
+                if (mode != modeLP)
+                    svf.set (juce::jmin (fc / cutoffCompensation (k), (float) sampleRate * 0.9f), (float) sampleRate * 2.0f, svfQ);
 
                 float* data = os.getChannelPointer ((size_t) ch);
                 for (int j = 0; j < 2; ++j)
                 {
                     const float dry = data[2 * i + j];
-                    const float wet = std::tanh (f.process (dry) * gain); // écrêtage doux de sortie
+                    float wet;
+                    if (mode == modeLP)
+                        wet = std::tanh (f.process (dry) * gain); // écrêtage doux de sortie
+                    else
+                    {
+                        // HP / BP : filtre à variable d'état résonant, même saturation en entrée et en sortie
+                        float lp, bp, hp;
+                        svf.tick (std::tanh (dry * saturation) / saturation, lp, bp, hp);
+                        wet = std::tanh ((mode == modeHP ? hp : bp * svfBpGain) * std::sqrt (saturation));
+                    }
                     data[2 * i + j] = (dry + (wet - dry) * mix) * outGain;
                 }
             }

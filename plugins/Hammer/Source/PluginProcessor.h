@@ -47,6 +47,17 @@ public:
     juce::String getPresetName() const { const juce::ScopedLock sl (nameLock); return presetName; }
     void loadFactoryPreset (int index);
 
+    /** Couche de transitoire : WAV/AIFF importé (2 s max), joué à chaque coup. */
+    bool loadLayerFile (const juce::File& file);
+    void clearLayer();
+    juce::String getLayerName() const;
+
+    /** Rend un coup en WAV 24 bits (Documents/RAVIE/Hammer Kicks) pour le glisser dans Ableton. */
+    juce::File renderKickToFile();
+
+    /** Tire un kick au hasard dans le style choisi (0 gabber, 1 hardstyle, 2 frenchcore, 3 industrial). */
+    void randomizeStyle (int style);
+
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<int> triggerCount { 0 };  // pour l'animation de l'écran
     std::atomic<int> lastNote { 36 };
@@ -62,7 +73,13 @@ private:
     juce::CriticalSection nameLock;
     juce::String presetName { "INIT" };
 
-    std::atomic<float>* raw[26] {};
+    bool loadLayerData (const juce::MemoryBlock& fileData, const juce::String& name);
+
+    juce::CriticalSection layerLock;
+    juce::MemoryBlock layerFileData;
+    juce::String layerName;
+
+    std::atomic<float>* raw[32] {};
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HammerAudioProcessor)
 };

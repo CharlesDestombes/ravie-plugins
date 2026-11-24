@@ -126,7 +126,9 @@ public:
         auto r = getLocalBounds().reduced (0, 5);
         r.removeFromLeft (70);
         prevButton.setBounds (r.removeFromLeft (28));
-        nameButton.setBounds (r.removeFromLeft (230).reduced (3, 0));
+        // le nom du preset prend la place qui reste (fenêtres étroites : ACIDFILTER, SHRED...)
+        const int nameW = juce::jlimit (110, 230, getWidth() - 800);
+        nameButton.setBounds (r.removeFromLeft (nameW).reduced (3, 0));
         nextButton.setBounds (r.removeFromLeft (28));
         r.removeFromLeft (4);
         saveButton.setBounds (r.removeFromLeft (64));

@@ -19,6 +19,8 @@ struct VoiceParams
     float accent = 0.6f;      // 0..1
     float slideMs = 60.0f;    // temps de glissé
     float drive = 0.2f;       // 0..1 (saturation de sortie)
+    float sub = 0.0f;         // 0..1 : carré une octave en dessous (mod Devil Fish)
+    float filterFm = 0.0f;    // 0..1 : l'oscillateur module la coupure (mod Devil Fish)
 };
 
 /**
@@ -86,7 +88,14 @@ public:
         const float hz = 440.0f * std::exp2 ((pitch + params.tuneCents * 0.01f - 69.0f) / 12.0f);
         osc.setPhaseIncrement (hz / fs);
         const auto o = osc.process();
-        const float x = o.saw + (o.square - o.saw) * params.wave;
+        float x = o.saw + (o.square - o.saw) * params.wave;
+        if (params.sub > 0.001f)
+        {
+            subPhase += hz / fs * 0.5f;
+            subPhase -= std::floor (subPhase);
+            // carré adouci (moins d'aliasing qu'un carré brut)
+            x += params.sub * 0.8f * std::tanh (6.0f * std::sin (6.2831853f * subPhase));
+        }
 
         // --- Enveloppe d'amplitude ---
         switch (stage)
@@ -112,7 +121,8 @@ public:
         accentCv += (accentTarget - accentCv) * accentCoef;
 
         // --- Filtre ---
-        const float octaves = std::log2 (params.cutoffHz) + params.envMod * 4.0f * meg + accentCv * 3.0f;
+        const float octaves = std::log2 (params.cutoffHz) + params.envMod * 4.0f * meg + accentCv * 3.0f
+                            + params.filterFm * 2.5f * x;
         filter.setCutoff (std::clamp (std::exp2 (octaves), 20.0f, 0.42f * fs));
         filter.setResonance (3.9f * params.resonance);
         float y = filter.process (x);
@@ -130,6 +140,7 @@ public:
     }
 
 private:
+    float subPhase = 0.0f;
     enum class Stage { idle, attack, sustain, release };
 
     void updateCoefficients() noexcept
