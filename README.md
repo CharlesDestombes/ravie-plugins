@@ -17,6 +17,538 @@ faits avec [JUCE](https://juce.com) en C++.
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
 comparaison A/B, annuler / rétablir, fenêtre redimensionnable (75 à 200 %), infobulles en français.
 
+Le mode d'emploi bouton par bouton est dans
+[`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-installation.txt). Ce README explique
+**comment les plugins fonctionnent** : ce qui se passe dans le son, dans quel ordre, et
+comment en tirer le meilleur.
+
+## Sommaire
+
+- [Principes communs](#principes-communs)
+- [Le bandeau commun](#le-bandeau-commun-presets-ab-historique-taille)
+- [Acid303](#acid303--synthé-basse-et-séquenceur)
+- [AcidFilter](#acidfilter--filtre-acid-pour-nimporte-quel-son)
+- [Rift](#rift--nuage-granulaire-et-glitch)
+- [Hammer](#hammer--forge-à-kicks)
+- [Shred](#shred--découpe-dacapella)
+- [Strobe](#strobe--trance-gate-et-pump)
+- [Anthem](#anthem--accords-et-arpèges-eurodance)
+- [Verdict](#verdict--analyse-de-mastering)
+- [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
+
+---
+
+## Principes communs
+
+- **Tout est calé sur Ableton.** Les séquenceurs, gates, LFO, delays et arpèges lisent la
+  position et le tempo de la lecture (la « tête de lecture » de l'hôte). Ils ne tournent pas
+  dans leur coin : si tu boucles 4 mesures, le pattern repart pile au début de la boucle, et
+  si tu changes de tempo, tout suit.
+- **Transport arrêté = rien ne se déclenche tout seul.** Les effets laissent passer le son
+  (Strobe, Shred, AcidFilter en mode SEQ), les instruments se jouent au clavier.
+- **Suréchantillonnage.** Les étages qui saturent (filtres résonants, distorsions) tournent
+  à une fréquence d'échantillonnage 2× ou 4× plus haute, puis le son est ramené à celle du
+  projet. Ça évite le « repliement » (aliasing) : ces sifflements métalliques qui
+  apparaissent quand on sature fort à 44,1 kHz. Ableton compense automatiquement le petit
+  retard que ça ajoute.
+- **Tout est automatisable.** Chaque potard, menu et bouton est un paramètre que tu peux
+  dessiner dans l'arrangement ou assigner à un contrôleur MIDI (clic droit > Map dans Ableton).
+- **Rien n'explose.** Les plugins à réinjection (Rift, delays) ont un limiteur de sécurité
+  ou des saturations douces dans la boucle : même avec tous les feedbacks à fond, le niveau
+  reste borné.
+
+## Le bandeau commun (presets, A/B, historique, taille)
+
+Ce bandeau est le même pour les 8 plugins. Il ne connaît aucun réglage en particulier :
+il prend une **photo complète de l'état du plugin**, la même que celle qu'Ableton enregistre
+dans ta session. C'est pour ça qu'il capture aussi ce qui n'est pas un potard : les patterns
+dessinés, la courbe de pump de Strobe, le sample importé dans Hammer, les 8 banques
+d'Acid303…
+
+- **PRESET** : SAVE écrit cette photo dans un fichier `.ravie` (rangé dans
+  `Documents/RAVIE/Presets/<plugin>`). Le fichier porte le nom du plugin qui l'a créé : un
+  preset Hammer est refusé par Strobe. Pour partager : envoie le fichier, ton pote fait
+  « Importer » dans le menu du nom de preset.
+- **COMPARE (A / B)** : deux mémoires. Passer de A à B range l'état actuel dans la mémoire
+  active et charge l'autre. La première fois qu'on va sur B, B part d'une copie de A.
+- **HISTORY (UNDO / REDO)** : le bandeau regarde l'état toutes les ~0,35 s. Un changement
+  n'est enregistré que quand l'état est resté stable un instant : un geste complet sur un
+  potard compte pour **un seul** pas d'annulation, pas pour cinquante. 60 pas sont gardés.
+- **SIZE** : l'interface est dessinée à sa taille d'origine puis agrandie ou réduite d'un
+  bloc (75 à 200 %, ou en tirant le coin). La taille choisie est mémorisée par plugin.
+
+---
+
+## Acid303 — synthé basse et séquenceur
+
+**En une phrase :** un oscillateur, un filtre résonant qui « parle », une enveloppe, et un
+séquenceur qui joue des notes avec accents et glissés : la recette de la TB-303.
+
+### Chemin du signal
+
+```
+séquenceur 16 pas ──► note, accent, slide
+                         │
+oscillateur (scie <> carré) + SUB (carré une octave en dessous)
+   │
+   ▼
+filtre passe-bas 4 pôles résonant ◄── CUTOFF + ENV MOD × enveloppe + accent + FLT FM
+   │
+   ▼
+VCA (enveloppe d'amplitude, plus fort sur les accents) ──► DRIVE (saturation)
+   │
+   ▼
+delay ping-pong synchronisé (optionnel) ──► sortie stéréo
+```
+
+### Ce qui se passe
+
+- **L'oscillateur** est une dent de scie anti-repliement (technique *PolyBLEP*). WAVE la
+  fait glisser vers le carré. **SUB** ajoute un carré adouci une octave en dessous, juste
+  avant le filtre : la basse gagne du poids sans changer de caractère.
+- **Le filtre** est un passe-bas 4 pôles résonant (modèle « ladder » à délai nul). RESO
+  pousse la résonance jusqu'à l'auto-oscillation : c'est le cri acid. Plus la résonance
+  monte, plus le grave s'amincit, comme sur la vraie machine.
+- **L'enveloppe de filtre** ouvre le filtre au début de chaque note puis le referme
+  (DECAY). ENV MOD règle de combien d'octaves elle l'ouvre.
+- **L'accent** fait trois choses à la fois : la note est plus forte, l'enveloppe de filtre
+  est plus courte et plus haute, et une tension supplémentaire s'ajoute en se lissant. Deux
+  ou trois accents d'affilée **s'additionnent** : le filtre monte de plus en plus haut.
+  C'est ce qui donne le « wouah » qui grimpe sur les lignes acid.
+- **Le slide** : quand un pas a SLD, la note suivante n'est pas redéclenchée. La hauteur
+  glisse vers elle (SLIDE règle la durée du glissé) et l'enveloppe continue sans repartir.
+- **FLT FM** (mod Devil Fish) fait moduler la fréquence du filtre par l'oscillateur
+  lui-même : le son devient plus sale, plus métallique, presque FM.
+- **DRIVE** sature en sortie (tangente hyperbolique) : de la chaleur à petite dose, une
+  basse qui arrache à fond.
+
+### Le séquenceur
+
+- 16 pas, à 1/8, 1/16, 1/16T ou 1/32. Chaque note est tenue la moitié du pas, sauf si elle
+  glisse vers la suivante. SWING retarde les pas impairs (jusqu'à un tiers de pas).
+- **RATCH** : le pas est découpé en 2, 3 ou 4 notes rapides, chacune redéclenchée (pas de
+  glissé dans un roulement). **CHANCE** : à chaque passage, un tirage décide si le pas joue.
+- **Banques A à H** : 8 patterns en mémoire. Le changement n'a lieu qu'**au début du cycle
+  suivant**, pour ne jamais casser une mesure en cours. **CHAIN** joue plusieurs banques à la
+  suite : avec la banque C choisie et CHAIN = 3, on entend C, D, E, C, D, E…
+- **Transposition** : pendant la lecture, une note MIDI transpose le pattern (C3 = hauteur
+  d'origine). Les notes C-1 à G-1 choisissent la banque A à H.
+- **Mode clavier** (SEQ éteint) : Acid303 se joue comme un synthé mono. Deux notes qui se
+  chevauchent = slide, vélocité ≥ 110 = accent.
+- **Aléatoire** : RANDOM tire une ligne dans la gamme choisie, en favorisant la fondamentale,
+  la quinte et l'octave, avec des temps forts qui jouent presque toujours. Les boutons NOTES,
+  ACC, SLIDE, RHYTHM ne retirent qu'une rangée et gardent le reste.
+- **DRAG MIDI** écrit le pattern (ou la chaîne) en clip : accents = vélocité 127, slides =
+  notes qui se chevauchent légèrement (c'est ce qu'attend un clone de 303 pour glisser).
+
+### Astuces
+
+- Ligne de départ : CUTOFF bas (200–400 Hz), RESO 70–80 %, ENV MOD 50 %, DECAY court, deux
+  ou trois accents par mesure, un ou deux slides. Puis automatise CUTOFF et ENV MOD.
+- Gamme PHRYGIAN + SUB + un peu de FLT FM = acid techno sombre.
+- Prépare des variations dans les banques B, C, D (Maj + clic copie le pattern affiché), puis
+  change de banque par automation ou en jouant les notes C-1…G-1 en live.
+
+---
+
+## AcidFilter — filtre acid pour n'importe quel son
+
+**En une phrase :** le filtre et l'enveloppe d'une 303, séparés du synthé, pour les
+appliquer à une boucle de batterie, un pad, une voix, un groupe entier.
+
+### Chemin du signal
+
+```
+entrée ──► (suréchantillonnage ×2) ──► filtre ──► saturation douce ──► MIX sec/filtré ──► OUTPUT
+                                          ▲
+       CUTOFF + ENV MOD × enveloppe + accent + LFO (+ décalage L/R de SPREAD)
+                                          ▲
+           enveloppe déclenchée par : SEQ | MIDI | INPUT | SIDECHAIN
+```
+
+### Ce qui se passe
+
+- **Mode LP** : un filtre « diode ladder », le circuit de la 303 (différent du ladder 4 pôles
+  classique : résonance plus acide, saturation dans la boucle). DRIVE pousse le signal dans
+  le filtre lui-même, pas après. Un gain de compensation remonte le niveau quand la
+  résonance mange le grave.
+- **Modes HP et BP** : un filtre à variable d'état résonant (12 dB/octave), avec la même
+  saturation en entrée et en sortie. HP enlève le bas (pratique pour hacher une batterie
+  sans toucher au kick qu'on aurait mis ailleurs), BP ne garde qu'une bande : son nasal,
+  « téléphone qui parle ».
+- **L'enveloppe** fonctionne comme dans Acid303 (accent = enveloppe plus courte, plus de
+  saturation, accents consécutifs qui s'additionnent). Elle peut être déclenchée de 4 façons :
+  - **SEQ** : la rangée de 16 pas, calée sur le tempo (TRIG ou ACCENT par pas) ;
+  - **MIDI** : un clip MIDI envoyé au plugin, vélocité ≥ 110 = accent ;
+  - **INPUT** : un suiveur d'enveloppe sur le son qui entre → effet auto-wah, chaque coup
+    ouvre le filtre (SENS règle la sensibilité) ;
+  - **SIDECHAIN** : même suiveur, mais sur une autre piste (le kick) : le filtre s'ouvre sur
+    chaque kick, même si le son filtré est une nappe continue.
+- **LFO** : une sinusoïde calée sur la position d'Ableton (de 1/1 à 1/8T) ajoute un balayage
+  régulier, en octaves, par-dessus l'enveloppe.
+- **SPREAD** décale le filtre de gauche vers le bas et celui de droite vers le haut (jusqu'à
+  ±½ octave) : la résonance n'est pas au même endroit dans les deux oreilles, le son s'élargit.
+- L'écran RESPONSE montre la courbe réelle du filtre, recalculée en direct avec l'enveloppe.
+
+### Astuces
+
+- Sur une boucle de breakbeat : source INPUT, RESO haute, MIX 60 % (filtrage parallèle) :
+  le groove reste, le filtre « parle » par-dessus.
+- Sur un pad : source SIDECHAIN sur le kick + MODE HP + DECAY court = pad qui respire au
+  rythme du kick, sans pump de volume.
+
+---
+
+## Rift — nuage granulaire et glitch
+
+**En une phrase :** Rift enregistre en permanence les 6 dernières secondes du son et les
+rejoue en centaines de petits morceaux (des « grains ») décalés, transposés, inversés,
+puis les plonge dans un delay et une réverbe.
+
+### Chemin du signal
+
+```
+entrée ──► STUTTER (répétitions calées sur le tempo, insérées dans le son)
+              │
+              ▼
+       mémoire circulaire de 6 s ◄──── FEEDBACK (l'effet est réinjecté, saturé doucement)
+              │
+              ▼
+   jusqu'à 64 grains simultanés (position dans le passé, hauteur, sens, panoramique)
+              │
+              ▼
+     CLOUD (sec <> grains) ──► delay ping-pong ──► réverbe ──► TONE ──► limiteur de sécurité
+                                                                          │
+                                         DUCK (l'effet se retire quand le sec joue)
+                                                                          ▼
+                                                    MIX à puissance constante ──► sortie
+```
+
+### Ce qui se passe
+
+- **Un grain**, c'est un petit extrait (SIZE, de quelques ms à 2 s) lu dans la mémoire avec
+  une fenêtre de volume (SHAPE : douce en cloche, ou dure pour un son haché). Chaque grain
+  tire au sort :
+  - **où** il lit : plus SPRAY est haut, plus il va chercher loin dans le passé ;
+  - **à quelle hauteur** : PITCH, plus parfois un intervalle (octave, quinte…) selon SPREAD ;
+  - **dans quel sens** : REVERSE = probabilité d'être à l'envers ;
+  - **où dans la stéréo** : WIDTH.
+- **DENSITY** = combien de grains naissent par seconde (avec un léger hasard pour éviter
+  l'effet mitraillette). En **SYNC**, ils naissent sur la grille de tempo. Le volume est
+  normalisé selon le nombre de grains qui jouent : 3 ou 40 grains, le niveau reste stable.
+- **STUTTER** : à chaque division de RATE, une chance de répéter le dernier bout de son
+  2, 4 ou 8 fois, parfois à l'envers ou à vitesse double / moitié (effet bande).
+- **CHAOS** fait dériver lentement taille, spray, accordage et densité : la texture ne se
+  répète jamais tout à fait.
+- **FEEDBACK** réinjecte la sortie de l'effet dans la mémoire : les grains se nourrissent de
+  grains, la texture s'épaissit à chaque passage. Une saturation douce dans la boucle
+  empêche l'emballement.
+- **FREEZE** arrête l'enregistrement : les grains piochent dans un son figé, et la réverbe
+  passe en sustain infini. En FREEZE SYNC BEAT ou BAR, la bascule attend le prochain temps
+  ou la prochaine mesure. La pédale de sustain (CC64) fait aussi freeze.
+- **KEYS** : les grains ne naissent que pendant les notes MIDI tenues, transposés de
+  (note − C3). Avec plusieurs notes, chaque grain pioche l'une d'elles : on obtient un accord
+  fait de grains. Rift devient un instrument qui « joue » n'importe quel son.
+- **SCALE** ramène la hauteur de chaque grain sur la note la plus proche de la gamme (avant
+  la petite dérive de CHAOS) : le shimmer reste dans la tonalité.
+- **PAD X/Y** ne remplace pas les potards, il les **décale** : vers la droite, grains plus
+  longs et plus espacés ; vers la gauche, plus courts et plus serrés ; vers le haut, plus de
+  spray, de spread, de reverse et de chaos ; vers le bas, plus sage. Un seul geste à
+  automatiser pour faire évoluer toute la texture.
+- **DUCK** suit le niveau du son sec : quand il joue, l'effet baisse ; dans les silences,
+  il remonte. La voix ou le synthé restent lisibles, les fins de phrases s'envolent.
+
+### Astuces
+
+- Nappe à partir de rien : FREEZE sur un accord, SIZE long, SPRAY haut, CLOUD 100 %, puis
+  KEYS + un clavier : tu joues la nappe.
+- Glitch rythmique : SYNC, RATE 1/16, STUTTER 40 %, SHAPE dur, réverbe basse.
+
+---
+
+## Hammer — forge à kicks
+
+**En une phrase :** un kick synthétisé de A à Z (un sinus dont la hauteur chute très vite),
+puis une chaîne de distorsion pensée pour le gabber et le hardcore, avec un sub propre
+rajouté en phase.
+
+### Chemin du signal
+
+```
+note MIDI ──► oscillateur (sinus <> sinus saturé) ◄── enveloppe de pitch (START, TIME, CURVE, DROP)
+                 │  × enveloppe d'amplitude (ATTACK, HOLD, TAIL, SHAPE) + CLICK
+                 │
+   ┌─────────────┴────────────── suréchantillonnage ×4 ──────────────────────┐
+   │ DRIVE ─► FOCUS (passe-haut) ─► BITE (bosse de médiums) ─► TYPE + AMOUNT  │
+   │        ─► SMASH ─► TONE (passe-bas)                                      │
+   │                                                     + SUB (passe-bas du  │
+   │                                                       même filtre FOCUS) │
+   └──────────────────────────────────────────────────────────────────────────┘
+                 │
+     + TRANSIENT LAYER (ton sample) ─► CRUSH ─► anti-DC ─► + RUMBLE ─► OUTPUT ─► CLIP (-0,3 dBFS)
+```
+
+### Ce qui se passe
+
+- **Le corps du kick** : un sinus qui démarre START demi-tons au-dessus de la note et
+  redescend en TIME millisecondes. CURVE choisit la forme de la chute : exponentielle
+  classique, ou « zoom » (chute très raide puis longue traîne, le son tok-bouuum). DROP
+  continue de faire descendre la hauteur pendant toute la queue.
+- **KEY** : la note MIDI fixe la hauteur finale (C1 = 65 Hz). Accorde ton kick sur la
+  tonalité du morceau, ça change tout pour la basse.
+- **Deux voix qui se relaient** : un nouveau coup ne coupe pas net l'ancien, il le fait
+  disparaître en 4 ms pendant que le nouveau démarre. Pas de clic, même sur des rafales.
+- **La chaîne de distorsion**, dans l'ordre :
+  1. **DRIVE** : première saturation douce, qui épaissit.
+  2. **FOCUS** : un filtre de séparation enlève le grave **avant** la suite. La distorsion
+     travaille alors les médiums, là où naît le grain qui arrache, au lieu de transformer le
+     sub en bouillie.
+  3. **BITE / FREQ** : une bosse d'égaliseur avant le gros étage : on choisit quelle
+     fréquence va le plus saturer (le « mordant »).
+  4. **TYPE + AMOUNT** : la vraie distorsion. TUBE (chaude, asymétrique), HARD (écrêtage
+     net, le gabber), FOLD (repliement : le signal qui dépasse est renvoyé vers l'intérieur,
+     son métallique), RECT (fuzz asymétrique), RAVE (harmoniques paires, grain de boîte à
+     rythmes poussée dans le rouge), DIGI (repli très serré, industriel).
+  5. **SMASH** : troisième saturation, le mur de son.
+  6. **TONE** : passe-bas qui calme le haut du spectre.
+- **SUB** : un sinus propre, filtré par l'autre moitié du filtre FOCUS, ajouté après toute la
+  distorsion. Les deux moitiés du filtre de séparation sont **en phase à toutes les
+  fréquences** (filtre de Linkwitz-Riley) : monter le SUB renforce toujours le grave, il ne
+  peut jamais l'annuler. C'est ce qui permet d'avoir un kick à la fois violent et plein.
+- **TRANSIENT LAYER** : ton fichier (2 s max, normalisé) est rejoué à chaque coup, mélangé
+  avant le CRUSH : il passe dans la même fin de chaîne que le kick et s'y fond. Le fichier est
+  stocké **dans** la session et les presets `.ravie`.
+- **RUMBLE** : le kick est envoyé dans une réverbe, dont la sortie est saturée, filtrée
+  (garde seulement le grave, TONE) puis **creusée à chaque coup** par un suiveur d'enveloppe
+  du kick. Le grondement remplit l'espace entre les kicks sans jamais masquer l'attaque.
+- **CRUSH** réduit la résolution (moins de bits) et la fréquence (chaque échantillon est
+  répété) : grain numérique sale.
+- **CLIP** écrête à -0,3 dBFS : le kick ne dépasse jamais, même avec tout à fond.
+- **DICE** tire chaque réglage dans une plage qui « sonne » pour le style choisi (par ex.
+  hardstyle : queue longue qui descend beaucoup, FOLD ou TUBE ; frenchcore : court, rapide,
+  très écrasé). Il garde la sortie, KEY, le clipper et ton sample.
+- **DRAG WAV** rend un coup hors temps réel dans une copie du plugin (même réglages, même
+  sample), retire le retard du suréchantillonnage et écrit un WAV 24 bits.
+
+### Astuces
+
+- Body pas assez violent ? Monte FOCUS (150–250 Hz) et BITE, choisis HARD ou FOLD, puis
+  compense le poids avec SUB plutôt qu'en baissant FOCUS.
+- Kick qui « bave » sur la basse : raccourcis TAIL, SHAPE vers PUNCH, DROP plus fort.
+
+---
+
+## Shred — découpe d'acapella
+
+**En une phrase :** Shred écoute la voix, repère où commence chaque syllabe, et rejoue ces
+syllabes en rafales calées sur le tempo.
+
+### Chemin du signal
+
+```
+voix ──► mémoire de 8 s ──► détecteur de syllabes (transitoires)
+  │                                   │
+  │          séquenceur 16 pas / notes MIDI : CHOP, ROLL, STOP
+  │                                   ▼
+  └──────────► voix sèche ◄── fondu ──► syllabe rejouée (gate, pitch ramp, decay, reverse)
+                                      │
+                                    MIX ──► OUTPUT
+```
+
+### Ce qui se passe
+
+- **La détection** compare deux suiveurs de niveau : un rapide (qui réagit au moindre
+  changement) et un lent (le niveau « de fond »). Quand le rapide dépasse nettement le lent,
+  c'est une attaque : début de syllabe. SENS règle cet écart. Après une détection, le
+  détecteur attend 60 ms pour ne pas compter deux fois la même syllabe.
+- **CHOP** : au début du pas, Shred rejoue la dernière syllabe détectée, depuis son
+  attaque. Le résultat : la voix est découpée et recollée sur la grille rythmique.
+- **ROLL** : la même syllabe répétée en rafale, à la vitesse BURST (1/32, 1/64…). GATE
+  règle la durée jouée de chaque répétition, PITCH RAMP fait monter (ou descendre) la
+  hauteur répétition après répétition (effet riser), DECAY baisse le volume à chaque fois.
+- **STOP** : effet tape stop. Shred relit le son juste derrière l'enregistrement, en
+  ralentissant de plus en plus jusqu'à l'arrêt, comme une platine qu'on coupe.
+- **CHANCE** et **REVERSE** ajoutent du hasard : certains pas ne se déclenchent pas,
+  certaines syllabes partent à l'envers. **LOCK** garde la même syllabe tout le pattern.
+- Les transitions entre voix sèche et syllabes rejouées passent par de courts fondus :
+  pas de clic, même sur des coupes serrées.
+- **Au clavier MIDI**, chaque note de l'octave déclenche un effet (C = CHOP, C# = ROLL,
+  D = ROLL deux fois plus rapide, D# = STOP, E = CHOP à l'envers) tant qu'elle est tenue,
+  même transport arrêté. La vélocité règle le volume de l'effet.
+
+### Astuces
+
+- Mets SENS assez haut pour que chaque syllabe ait son trait blanc, puis baisse si les
+  « s » et les respirations déclenchent aussi.
+- Pour un build : ROLL sur les 4 derniers pas, BURST 1/32, PITCH RAMP vers le haut.
+
+---
+
+## Strobe — trance gate et pump
+
+**En une phrase :** Strobe coupe et rouvre le son en rythme (le gate), et le fait
+« pomper » comme sous un sidechain de kick (le pump).
+
+### Chemin du signal
+
+```
+entrée ──► séparation à SPLIT (grave continu | aigu haché)
+              │                     │
+              │               GATE (niveaux par pas, ratchets, chance, swing, duty,
+              │                     lissage, ping-pong L/R)
+              └─────────┬───────────┘
+                        ▼
+          PUMP (courbe dessinée, ou suiveur du sidechain)
+                        ▼
+                MIX sec/traité ──► OUTPUT
+```
+
+### Ce qui se passe
+
+- **Le gate** lit la grille de pas à la position d'Ableton. Chaque pas a un **niveau**
+  (0 à 100 %), le son passe pendant DUTY % du pas puis se ferme. SMOOTH adoucit les fronts
+  pour éviter les clics. DEPTH règle jusqu'où il ferme (100 % = silence).
+- **RATCHET** découpe le pas en 2, 3 ou 4 sous-pas, chacun avec le même DUTY : un roulement.
+  **CHANCE** est tirée une fois par pas : le motif change légèrement à chaque mesure.
+- **SWING** retarde les pas impairs. **L / R** (ping-pong) : pas pairs à gauche, impairs à
+  droite.
+- **SPLIT** : le son est séparé en deux bandes ; seule la bande haute passe dans le gate.
+  La bande basse est obtenue par un filtre de Linkwitz-Riley et la haute = son − basse :
+  gate grand ouvert, le son ressort **identique**. Résultat : le haut du pad est haché, le
+  bas reste continu et garde le morceau plein.
+- **Le pump** multiplie tout le signal par une courbe qui se répète sur PUMP RATE. La
+  courbe dessinée (points reliés en douceur) est précalculée en table de 512 valeurs pour
+  rester légère. En **SIDECHAIN**, la courbe est remplacée par un suiveur du kick (attaque
+  1 ms, relâchement 120 ms) : plus le kick tape fort, plus le son se creuse.
+
+### Astuces
+
+- Trance classique : TRANCE A, 1/16, SMOOTH un peu, SPLIT vers 200 Hz, pump DUCK à la noire.
+- Fin de phrase : preset STUTTER (ratchets en fin de mesure + pas à 50 %).
+
+---
+
+## Anthem — accords et arpèges eurodance
+
+**En une phrase :** Anthem fabrique une grille d'accords dans la tonalité choisie, la
+joue selon un rythme eurodance, l'arpège, et envoie tout en MIDI (avec un supersaw intégré
+pour entendre tout de suite).
+
+### Chemin du signal
+
+```
+KEY + SCALE + PROGRESSION ──► accords (TYPE, OCTAVE, VOICE LEAD, OPEN, BASS, LIFT)
+                                   │
+              ┌────────────────────┼────────────────────┐
+         RHYTHM (stabs…)      ARPÈGE (MODE, RATE,     basse
+              │                OCTAVES, GATE)           │
+              └─────── SWING, STRUM, HUMAN ─────────────┘
+                                   │
+                      sortie MIDI ──┴──► supersaw intégré (24 voix × 7 scies)
+```
+
+### Ce qui se passe
+
+- **La grille** est écrite en **degrés** (i–VI–III–VII…), pas en notes : changer KEY ou
+  SCALE transpose tout en restant juste. En mineur harmonique, le V devient majeur (la
+  tension classique avant de revenir au i).
+- **VOICE LEAD** choisit, pour chaque accord, le renversement qui bouge le moins par rapport
+  au précédent : les accords s'enchaînent sans sauts, comme un claviériste. **OPEN** écarte
+  les notes, **BASS** ajoute la fondamentale en dessous.
+- **RHYTHM** découpe chaque accord en stabs : contretemps (le son eurodance), croches,
+  3-3-2 trance… **SWING** retarde la 2e double-croche de chaque paire (accords et arpège).
+- **STRUM** décale chaque note de l'accord de quelques ms, du grave vers l'aigu.
+  **HUMAN** ajoute des petits retards et des variations de vélocité. Ces décalages sont
+  toujours vers l'après (on ne peut pas jouer dans le passé).
+- **LIFT** monte toutes les notes de 1 à 4 demi-tons : le changement de tonalité du dernier
+  refrain. Automatise-le au bon endroit.
+- **L'arpège** parcourt les notes de l'accord courant (UP, DOWN, UP/DOWN, RANDOM, ordre de
+  l'accord) sur OCTAVES octaves.
+- **Le supersaw** : 7 dents de scie désaccordées par voix (DETUNE règle l'écart), un filtre
+  (TONE) et une enveloppe de PLUCK à PAD. Mets SYNTH à OFF pour n'utiliser que le MIDI.
+- **DRAG MIDI** ne « devine » pas le clip : il fait jouer une copie d'Anthem hors temps réel
+  et enregistre ce qu'elle produit. Le clip contient donc exactement ce que tu entends,
+  swing, strum et humanisation compris.
+
+### Astuces
+
+- Eurodance express : i–VI–III–VII, RHYTHM OFFBEAT, ARP 1/16 UP sur 2 octaves, OUTPUT
+  CHORDS + ARP, DETUNE haut, LIFT +1 sur le dernier refrain.
+
+---
+
+## Verdict — analyse de mastering
+
+**En une phrase :** Verdict mesure ta track (volume, spectre, stéréo), la compare à des
+références, te dit en français ce qui cloche, et te fait entendre comment elle sonnera sur
+d'autres systèmes. Il ne modifie jamais le son exporté.
+
+### Comment il mesure
+
+- **Loudness (LUFS)** selon la norme utilisée par les plateformes (UIT BS.1770 / EBU R128) :
+  le son passe d'abord par un filtre qui imite la sensibilité de l'oreille (moins de poids
+  au grave), puis on mesure l'énergie sur 400 ms (*momentané*), 3 s (*court terme*) et sur
+  toute la lecture (*intégré*, en ignorant les silences et les passages très calmes).
+  Étalonnage vérifié : un sinus de référence à 997 Hz donne bien −6,02 LUFS.
+- **True peak** : le signal est suréchantillonné ×4 pour retrouver les crêtes **entre** les
+  échantillons. Une track à −0,1 dBFS en crête « normale » peut dépasser 0 dB une fois
+  convertie en MP3 / AAC : c'est ce que le true peak attrape.
+- **LRA** (plage de loudness) : l'écart entre passages calmes et forts. **PLR** : l'écart
+  entre crête et loudness, un indicateur de compression.
+- **Plateformes** : Spotify, YouTube, Apple… baissent les tracks trop fortes à leur cible
+  (−14 LUFS pour la plupart). Verdict calcule de combien ta track sera baissée : si elle
+  perd 6 dB, l'écrasement n'a servi à rien.
+- **Spectre** : analyse de Fourier sur 8192 points, regroupée en tiers d'octave et
+  **alignée en loudness** avant comparaison (une track plus forte n'a pas « plus de tout »).
+- **Stéréo** : corrélation de phase (−1 = opposition, le son disparaît en mono), largeur par
+  bande, et perte de niveau quand on passe en mono.
+
+### Comment il compare
+
+- **Référence** : le fichier est décodé, rééchantillonné et mesuré à part. MATCH le joue au
+  même loudness que ta track, pour que l'oreille ne préfère pas simplement le plus fort.
+  **SYNC** : la référence repart du début de sa région à chaque lecture et à chaque tour de
+  boucle d'Ableton. Boucle ton drop, place la région sur le drop de la réf : les deux
+  tournent ensemble.
+- **Profils** : la moyenne de 5 à 10 références d'un style, avec leur dispersion. La zone
+  verte du graphique vient de cette dispersion : là où les pros varient beaucoup, Verdict
+  est tolérant ; là où ils sont tous d'accord, il l'est moins.
+- **Remarques** : chaque bande hors tolérance devient une phrase (« +3 dB vers 250 Hz → ça
+  bave », « manque d'air »…). Des alertes surveillent aussi le grondement sous 25 Hz, le
+  décalage DC, la dureté 2–5 kHz, la sibilance, une basse trop large en stéréo, l'écrêtage.
+- **EQ suggérée** : l'écart cible − mix est lissé, puis Verdict cherche la plus grosse bosse,
+  la remplace par une cloche ou un shelf large, la retire de l'écart, et recommence (5
+  réglages maximum). On corrige des tendances larges, pas chaque tiers d'octave.
+- **PHOTO DU MIX** enregistre l'équilibre de ta version actuelle comme un profil : charge-le
+  plus tard pour voir ce qui a changé entre deux versions.
+- **Carte du morceau** : le court terme est rangé à la seconde selon la position dans
+  Ableton. Joue la track une fois en entier : tu vois les drops, les breaks, et l'écart
+  entre le passage le plus fort et le plus calme.
+
+### Écouter ailleurs, sans risque
+
+- **SYSTEMS** : téléphone, laptop, écouteurs, voiture, bluetooth, sono de club, cube, faible
+  volume. Ce sont des filtres qui imitent la réponse de chaque système (pas des modèles
+  exacts), utiles pour repérer une basse qui disparaît ou des aigus qui piquent.
+- **Sécurité export** : quand Ableton exporte (rendu hors temps réel), Verdict laisse passer
+  le son tel quel : pas de simulation, pas de mono, pas de référence. Impossible d'exporter
+  une track filtrée par erreur. Place-le en **dernier** sur le master.
+
+---
+
+## Brancher MIDI et sidechain dans Ableton
+
+| Plugin | Ce qu'il peut recevoir | Comment le brancher |
+|---|---|---|
+| Acid303, Hammer, Anthem | Notes MIDI | Ce sont des instruments : la piste MIDI joue directement dessus. |
+| Anthem → un autre synthé | Le MIDI produit par Anthem | Sur la piste du synthé : *MIDI From* = la piste d'Anthem, puis « RAVIE Anthem ». |
+| AcidFilter, Shred, Rift | Notes MIDI (déclenchement, effets au clavier, KEYS) | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
+| Strobe, AcidFilter | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Rift | Pédale de sustain (CC64) | Sur la piste MIDI branchée vers Rift : la pédale fait FREEZE. |
+
+Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem est un
+instrument qui produit aussi du MIDI, et que ses notes se récupèrent avec *MIDI From*.
+
 ## Récupérer les plugins compilés
 
 Pas besoin de compiler soi-même :
@@ -101,7 +633,16 @@ HammerRender stress                       # combinaisons extrêmes + rafales de 
 
 Chaque plugin a son outil de test dans `tools/` (rendu audio, vérifications chiffrées,
 captures d'écran), par ex. `VerdictRender` vérifie l'étalonnage loudness (sinus 997 Hz),
-le true peak et que la sortie reste intacte pendant un export.
+le true peak et que la sortie reste intacte pendant un export. Les tests des nouveautés :
+
+```bash
+HammerRender tests              # rumble, couche importée, export WAV, dé par style
+Acid303Render --tests           # chaînes de banques, ratchets, probabilité, delay, export MIDI
+AcidFilterRender --tests        # modes LP / HP / BP, LFO, spread, sidechain
+RiftRender --tests              # KEYS, gamme, freeze calé, duck, pad X/Y
+```
+
+Les outils de Shred, Strobe, Anthem et Verdict lancent leurs tests à chaque rendu.
 
 ## Ajouter un nouveau plugin
 
