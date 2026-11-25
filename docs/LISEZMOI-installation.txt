@@ -39,11 +39,13 @@ MAC
 
 BRANCHEMENTS DANS ABLETON (à lire une fois)
 -------------------------------------------
-- Instruments (ACID303, HAMMER, ANTHEM) : mets-les sur une piste MIDI, comme un synthé.
+- Instruments (ACID303, HAMMER, ANTHEM, HOOVER, EUCLIDE) : mets-les sur une piste MIDI,
+  comme un synthé.
 - Envoyer des notes MIDI à un EFFET (ACIDFILTER, SHRED, RIFT) : sur une piste MIDI vide,
   choisis "MIDI To" = la piste de l'effet, puis, dans le menu juste en dessous, le plugin.
 - Récupérer les notes d'ANTHEM pour un autre synthé : sur la piste du synthé,
   "MIDI From" = la piste d'ANTHEM, puis "RAVIE Anthem" juste en dessous.
+  Pareil pour piloter un Drum Rack avec EUCLIDE : "MIDI From" = la piste d'EUCLIDE.
 - Sidechain (STROBE, ACIDFILTER) : déplie le plugin avec le petit triangle à gauche de son
   titre, section "Sidechain", et choisis la piste du kick.
 
@@ -559,3 +561,102 @@ ONGLET SYSTEMS
 ONGLET REPORT
   La fiche de synthèse de toutes les mesures, sur une page.
   EXPORTER EN IMAGE (PNG)  Enregistre la fiche dans Documents/RAVIE/Verdict Reports.
+
+
+=========================================================================================
+HOOVER - leads hardcore, gabber et tekno
+=========================================================================================
+Synthé pour les leads des styles durs : hoover rave (Mentasm, "What the"), screech et
+alarmes gabber, square et acid tekno, sirènes, zaps, stabs. Jusqu'à 8 notes (POLY) ou une
+seule note avec liaisons (MONO / LEGATO). Molette de modulation = vibrato.
+
+SOUND
+  FACTORY SOUND   22 sons d'usine rangés par style (clic = menu, < > = précédent / suivant).
+                  Ils sont réglés pour sonner tous aussi fort (réglage LEVEL).
+                  HARDCORE : MENTASM, WHAT THE, DOMINATOR, RAVE STAB, HAPPY SAW,
+                             BELGIAN STAB, RAVE SIREN
+                  GABBER   : SCREECH, ALARM, TERROR SCREAM, ROTTERDAM LEAD, GABBER HOOVER,
+                             DISTO REESE, THUNDERDOME STAB
+                  TEKNO    : FREETEKNO SQUARE, ACID TEKNO, HARDTEK STAB, TRIBE LEAD,
+                             TEKNO SIREN, MENTAL ZAP, TEKNO WOBBLE, SPIRAL HOOVER
+  DICE            HARDCORE / GABBER / TEKNO : tire un son au hasard dans l'esprit du style
+                  (un son d'usine du style, puis ses réglages sont modifiés).
+  SCOPE           Forme d'onde de la sortie, nom du son, voix actives, LFO.
+  PLAY            Clavier : clique pour écouter sans clavier MIDI.
+
+OSCILLATORS
+  SHAPE           SAW (scie) > HOOVER (scie à largeur d'impulsion, au milieu) > PULSE (carré).
+  WIDTH / PWM     Largeur d'impulsion, et son mouvement par le LFO (le hoover qui "vit").
+  UNISON          1 à 7 oscillateurs par note (défaut 5). DETUNE : leur écart.
+                  STEREO : leur étalement gauche / droite.
+  SUB / SUB OCT   Carré une (-1 OCT) ou deux (-2 OCT) octaves sous la note.
+  FM / FM RATIO   Modulation de fréquence par un sinus (x0.5 à x7) : grain métallique.
+  SYNC            Oscillateur relancé de force (x1 à x8) : le cri des screech et alarmes.
+  NOISE           Bruit blanc.
+
+VOICE / PITCH
+  VOICE           POLY (accords), MONO (relance tout à chaque note), LEGATO (les notes liées
+                  ne relancent pas les enveloppes : la mélodie coule).
+  GLIDE           Glissement entre les notes. BEND : amplitude du pitch bend (défaut 12).
+  START / TIME    La note commence décalée de START demi-tons et rejoint sa hauteur en TIME
+                  ms : négatif = le "whoop" du hoover, très positif = le zap.
+  FALL            Plongeon de hauteur pendant le relâchement (RELEASE) : le hoover qui tombe.
+
+FILTER          TYPE (LP24, LP12, BP, HP), CUTOFF, RESO, KEY (suivi du clavier), ENV.
+MOD ENV         Enveloppe de modulation (ATTACK, DECAY, SUSTAIN, RELEASE). Elle agit sur le
+                filtre (ENV du panneau FILTER), sur la sync (> SYNC) et sur la FM (> FM).
+LFO             WAVE (SINE, TRI, SAW DN, SQUARE, S&H), SYNC (FREE ou calé sur le tempo,
+                1/1 à 1/16T), RATE (en FREE), > PITCH (vibrato, sirène), > CUT (wobble),
+                > WIDTH, > SYNC, FADE IN (le LFO arrive progressivement).
+AMP             ATTACK, DECAY, SUSTAIN, RELEASE, VELO (sensibilité à la vélocité),
+                LEVEL (niveau du son, réglé par les sons d'usine).
+DRIVE           TYPE (SOFT, HARD, FOLD, RECT, CRUSH), DRIVE, TONE (passe-bas après la
+                saturation), MIX.
+OUT             CHORUS (indispensable pour le hoover classique), OUTPUT (le volume de sortie
+                n'est jamais changé par les sons d'usine).
+
+
+=========================================================================================
+EUCLIDE - boîte à rythmes euclidienne
+=========================================================================================
+8 pistes. Pour chaque piste, tu choisis un nombre de pas (STEPS) et un nombre de coups
+(HITS) : EUCLIDE répartit les coups le plus régulièrement possible. 4 coups sur 16 = le
+4x4, 3 sur 8 = le tresillo, 5 sur 13 = une polyrythmie qui tourne contre la mesure.
+Les sons sont synthétisés (pas de samples) et EUCLIDE envoie aussi tout en MIDI
+(voir BRANCHEMENTS) : tu peux piloter un Drum Rack avec. Lance la lecture d'Ableton.
+
+TRACKS (une ligne par piste)
+  #               Clic = écouter le son. Il s'allume à chaque coup.
+  ON              Allume / coupe la piste (le motif continue de tourner).
+  SOUND           GABBER KICK, TEKNO KICK, DEEP KICK, SNARE, CLAP, CLOSED HAT, OPEN HAT,
+                  RIDE, RIM, TOM, PERC FM, METAL (choc industriel), ZAP (laser), NOISE,
+                  COWBELL, BLIP, SHAKER. Le CLOSED HAT coupe l'OPEN HAT, comme sur une 909.
+  PATTERN         Le motif à plat. Grand pavé = coup accentué.
+  Les barres : glisse dessus de gauche à droite. Double-clic = valeur par défaut.
+  STEPS           Longueur du motif, 1 à 32 pas.
+  HITS            Nombre de coups.
+  ROT             Fait tourner le motif (ex. 4 sur 16 décalé de 2 = les contretemps).
+  ACC             Nombre de coups accentués (vélocité 127), eux aussi bien répartis.
+  RATE            Vitesse des pas : 1/4, 1/8, 1/16, 1/32, 1/8T, 1/16T (triolets).
+  CHANCE          Probabilité que chaque coup soit joué : sous 100 %, le motif varie seul.
+  TUNE            Hauteur en demi-tons. DECAY : longueur du son. DRIVE : saturation.
+  LEVEL / PAN     Volume (dB) et position stéréo.
+  NOTE            Note MIDI envoyée. Une note reçue en MIDI fait aussi sonner la piste :
+                  joue le kit au clavier ou aux pads. Par défaut, notes General MIDI
+                  (kick C1, snare D1, clap D#1, charleys F#1 / A#1...) : compatibles Drum Rack.
+
+RINGS           Les 8 motifs en anneaux (piste 1 à l'extérieur), tête de lecture.
+
+KIT
+  KIT             11 kits d'usine (sons + rythmes) : GABBER 4X4, ROTTERDAM, TERROR,
+                  FRENCHCORE, INDUSTRIAL, HARDCORE 93, HAPPY HARDCORE, FREETEKNO, HARDTEK,
+                  TRIBE, POLYRHYTHM LAB.
+  DICE            HARDCORE / GABBER / TEKNO : nouveau groove du style au hasard. Le kick et le
+                  contretemps (pistes 1 et 2) restent, les 6 autres pistes changent de son,
+                  de motif, d'accents et de hauteur.
+GROOVE          SWING (pistes en 1/8, 1/16, 1/32 ; 50 % = droit, 66 % = ternaire),
+                HUMAN (petits écarts de timing et de vélocité).
+MASTER          BUS DRIVE (saturation de tout le kit), OUTPUT, SOUNDS (éteint = MIDI seul,
+                pour ne piloter qu'un Drum Rack).
+MIDI            DRAG MIDI : glisse la tuile sur une piste MIDI = clip de 4 mesures du motif.
+                Clic = ouvre Documents/RAVIE/Euclide MIDI.

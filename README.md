@@ -12,6 +12,8 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
+| **Hoover** | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
+| **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
 | **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
@@ -34,6 +36,8 @@ comment en tirer le meilleur.
 - [Strobe](#strobe--trance-gate-et-pump)
 - [Anthem](#anthem--accords-et-arpèges-eurodance)
 - [Verdict](#verdict--analyse-de-mastering)
+- [Hoover](#hoover--leads-hardcore-gabber-et-tekno)
+- [Euclide](#euclide--boîte-à-rythmes-euclidienne)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -536,18 +540,127 @@ d'autres systèmes. Il ne modifie jamais le son exporté.
 
 ---
 
+## Hoover — leads hardcore, gabber et tekno
+
+**En une phrase :** Hoover fabrique les leads des styles durs (hoover rave, screech et
+alarmes gabber, square et acid tekno, sirènes, zaps) à partir d'oscillateurs désaccordés,
+d'une sync, d'une FM, d'un filtre, d'une saturation et d'un chorus.
+
+### Chemin du signal
+
+```
+note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement) + LFO + bend
+                 │
+   UNISON (1 à 7 oscillateurs désaccordés, étalés en stéréo)
+     forme SHAPE : SAW ── HOOVER ── PULSE   (+ PWM, SYNC x1..x8, FM x0.5..x7)
+   + SUB (carré -1 / -2 oct) + NOISE
+                 │
+   FILTRE (LP24 ladder, LP12, BP, HP) ◄── MOD ENV, KEY, LFO
+                 │
+   AMP (ADSR, vélocité)
+                 │  ┌──────────── suréchantillonnage ×2 ────────────┐
+   somme des voix ──► DRIVE (SOFT, HARD, FOLD, RECT, CRUSH) ──► TONE ──► CHORUS ──► LEVEL + OUTPUT
+```
+
+### Ce qui se passe
+
+- **La forme HOOVER** (SHAPE au milieu) est une dent de scie à laquelle on ajoute une
+  impulsion de même fréquence : la scie « à largeur d'impulsion » des Roland Alpha Juno, à
+  l'origine du son Mentasm. **PWM** fait bouger cette largeur avec le LFO : c'est ce qui
+  fait vivre le hoover. Tout à droite, on obtient une impulsion pure (le carré tekno).
+- **L'unison** joue jusqu'à 7 oscillateurs par note, avec des écarts inégaux (comme un
+  supersaw) : DETUNE les écarte, STEREO les répartit à gauche et à droite. Le volume est
+  compensé pour qu'un unison de 7 ne sature pas.
+- **La hauteur** : START/TIME fait commencer la note plus bas (le « whoop » du hoover) ou
+  beaucoup plus haut (le zap), puis la ramène à sa hauteur. **FALL** la fait plonger pendant
+  le relâchement. En **LEGATO**, une note liée ne relance pas les enveloppes : la mélodie coule
+  et GLIDE glisse entre les notes.
+- **SYNC** relance l'oscillateur à chaque cycle d'un oscillateur maître invisible : le timbre
+  « crie ». Modulée par MOD ENV ou par le LFO, elle donne les screech et les alarmes.
+  **FM** module la phase par un sinus (rapport FM RATIO) : grain métallique.
+- **Les voix et la saturation tournent à 2× la fréquence d'échantillonnage**, puis sont
+  redescendues par un filtre polyphase : la sync, la FM et la distorsion crénellent beaucoup
+  moins. Un limiteur de sécurité tient la sortie sous 0 dBFS.
+- **Les sons d'usine** sont mesurés sur la même phrase et réglés (paramètre LEVEL) pour
+  sonner tous à environ −17 dB RMS. OUTPUT reste ton réglage : il n'est jamais changé par un
+  son d'usine.
+- **DICE** part d'un son d'usine du style, décale ses réglages continus (±25 % de leur
+  plage), et ajoute des touches propres au style (distorsion et sync pour le gabber, LFO calé
+  et pitch pour la tekno, FALL et chorus pour le hardcore).
+
+### Astuces
+
+- Hoover de rave : MENTASM ou WHAT THE en LEGATO, joue des notes longues et liées, et
+  automatise le pitch bend vers le bas en fin de phrase.
+- Screech gabber : SCREECH, monte FM et descends CUTOFF en BP pour le rendre plus nasal.
+- Alarme : ALARM, LFO SQUARE en 1/8 avec > PITCH à 5 demi-tons (la quarte qui alterne).
+
+---
+
+## Euclide — boîte à rythmes euclidienne
+
+**En une phrase :** Euclide répartit, sur chaque piste, un nombre de coups le plus
+régulièrement possible sur un nombre de pas, joue des sons de batterie synthétisés et envoie
+tout en MIDI.
+
+### Chemin du signal
+
+```
+position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
+                          │
+        motif euclidien (STEPS, HITS, ROT) + accents (ACC) + CHANCE + HUMAN
+                          │
+              ┌───────────┴───────────┐
+         sortie MIDI (NOTE)      synthèse (SOUND, TUNE, DECAY, DRIVE)
+                                      │  suréchantillonnage ×2
+                              LEVEL / PAN ──► BUS DRIVE ──► OUTPUT
+```
+
+### Ce qui se passe
+
+- **L'algorithme euclidien** : le pas i est joué si `(i × HITS) mod STEPS < HITS`. Ça donne
+  la répartition la plus régulière possible (les écarts entre coups ne diffèrent jamais de
+  plus d'un pas) : 4 sur 16 = le 4x4, 3 sur 8 = le tresillo, 5 sur 8 = le cinquillo. ROT
+  fait tourner le motif. Les **accents** sont eux-mêmes répartis de façon euclidienne parmi
+  les coups (4 accents sur 16 charleys = les temps).
+- **Chaque piste a sa propre longueur et sa propre vitesse** : une piste de 13 pas tourne
+  contre la mesure de 16, une piste en 1/16T contre une piste en 1/16. C'est la polyrythmie.
+- **Le séquenceur lit la position d'Ableton** à chaque échantillon : les coups tombent sur
+  le bon échantillon et suivent les boucles. Si la lecture démarre au milieu d'un pas, il
+  attend le pas suivant au lieu de jouer en retard.
+- **Les sons** sont synthétisés : kicks (sinus dont la hauteur chute, saturés), snare (deux
+  sinus + bruit filtré), clap (trois claquements + queue), cymbales (six carrés aux rapports
+  inharmoniques de la 808, filtrés), METAL et PERC FM (FM inharmonique), ZAP (chute de 3 kHz à
+  80 Hz)... La décroissance des kicks est appliquée aussi **après** la saturation, sinon une
+  queue très saturée resterait au maximum.
+- **Deux voix par piste** se relaient : un nouveau coup fait disparaître le précédent en
+  3 ms, sans clic. Le CLOSED HAT coupe l'OPEN HAT, comme sur une 909.
+- **DRAG MIDI** fait jouer 4 mesures à une copie d'Euclide hors temps réel et enregistre son
+  MIDI : chance, swing et humanisation compris.
+
+### Astuces
+
+- Piloter un Drum Rack : SOUNDS éteint, puis sur la piste du Drum Rack *MIDI From* = Euclide.
+  Les notes par défaut suivent le General MIDI (kick C1, snare D1, clap D#1, charleys F#1 / A#1).
+- Faire vivre un motif : CHANCE à 70-85 % sur les charleys et les percussions, HUMAN léger.
+- Roulements de fin de phrase : une piste SNARE en 1/32, 32 pas, 5 coups, ROT pour les placer
+  en fin de mesure, CHANCE à 40 %.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
 |---|---|---|
-| Acid303, Hammer, Anthem | Notes MIDI | Ce sont des instruments : la piste MIDI joue directement dessus. |
+| Acid303, Hammer, Anthem, Hoover, Euclide | Notes MIDI | Ce sont des instruments : la piste MIDI joue directement dessus. |
 | Anthem → un autre synthé | Le MIDI produit par Anthem | Sur la piste du synthé : *MIDI From* = la piste d'Anthem, puis « RAVIE Anthem ». |
+| Euclide → un Drum Rack | Le MIDI produit par Euclide | Sur la piste du Drum Rack : *MIDI From* = la piste d'Euclide, puis « RAVIE Euclide ». |
 | AcidFilter, Shred, Rift | Notes MIDI (déclenchement, effets au clavier, KEYS) | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
 | Strobe, AcidFilter | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
 | Rift | Pédale de sustain (CC64) | Sur la piste MIDI branchée vers Rift : la pédale fait FREEZE. |
 
-Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem est un
-instrument qui produit aussi du MIDI, et que ses notes se récupèrent avec *MIDI From*.
+Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem et Euclide
+sont des instruments qui produisent aussi du MIDI, et que leurs notes se récupèrent avec *MIDI From*.
 
 ## Récupérer les plugins compilés
 
@@ -579,7 +692,9 @@ ravie-plugins/
 │   ├── Shred/
 │   ├── Strobe/
 │   ├── Anthem/
-│   └── Verdict/
+│   ├── Verdict/
+│   ├── Hoover/
+│   └── Euclide/
 ├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
@@ -642,7 +757,12 @@ AcidFilterRender --tests        # modes LP / HP / BP, LFO, spread, sidechain
 RiftRender --tests              # KEYS, gamme, freeze calé, duck, pad X/Y
 ```
 
-Les outils de Shred, Strobe, Anthem et Verdict lancent leurs tests à chaque rendu.
+Les outils de Shred, Strobe, Anthem, Verdict, Hoover et Euclide lancent leurs tests à chaque rendu :
+
+```bash
+HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
+EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
+```
 
 ## Ajouter un nouveau plugin
 

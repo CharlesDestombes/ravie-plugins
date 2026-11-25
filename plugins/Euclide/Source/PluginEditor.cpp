@@ -1,0 +1,542 @@
+#include "PluginEditor.h"
+
+using namespace ravie::ui;
+using namespace euclide;
+
+namespace
+{
+struct Column
+{
+    const char* title;
+    int width;
+};
+// # | ON | SOUND | PATTERN | STEPS HITS ROT ACC | RATE | CHANCE TUNE DECAY DRIVE LEVEL PAN NOTE
+const Column columns[] = { { "#", 28 },     { "ON", 30 },     { "SOUND", 124 }, { "PATTERN", 196 }, { "STEPS", 46 }, { "HITS", 46 },
+                           { "ROT", 46 },   { "ACC", 46 },    { "RATE", 64 },   { "CHANCE", 52 },   { "TUNE", 50 },  { "DECAY", 54 },
+                           { "DRIVE", 46 }, { "LEVEL", 54 },  { "PAN", 46 },    { "NOTE", 54 } };
+constexpr int numColumns = (int) (sizeof (columns) / sizeof (columns[0]));
+constexpr int columnGap = 4;
+constexpr int rowH = 40;
+constexpr int kw = 72;
+
+const char* barParams[] = { "steps", "hits", "rot", "acc", "chance", "tune", "decay", "drive", "level", "pan", "note" };
+const char* barTips[] = {
+    "STEPS : longueur du motif en pas. 16 = une mesure en 1/16, 12 ou 13 = polyrythmie qui tourne contre la mesure",
+    "HITS : nombre de coups, repartis le plus regulierement possible sur les pas (l'algorithme euclidien)",
+    "ROT : fait tourner le motif d'un pas (decale tous les coups)",
+    "ACC : nombre de coups accentues (velocite 127), eux aussi repartis regulierement",
+    "CHANCE : probabilite que chaque coup soit joue. En dessous de 100 %, le motif vit tout seul",
+    "TUNE : hauteur du son, en demi-tons",
+    "DECAY : longueur du son (x1 = reglage d'origine)",
+    "DRIVE : saturation de la piste",
+    "LEVEL : volume de la piste, en dB",
+    "PAN : position stereo",
+    "NOTE : note MIDI envoyee (et ecoutee en entree). Par defaut : General MIDI, compatible Drum Rack" };
+} // namespace
+
+//==============================================================================
+void EuclideLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float minSliderPos,
+                                           float maxSliderPos, juce::Slider::SliderStyle style, juce::Slider& slider)
+{
+    if (style != juce::Slider::LinearBar)
+    {
+        RavieLookAndFeel::drawLinearSlider (g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
+        return;
+    }
+    using namespace colours;
+    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (0.5f);
+    g.setColour (panelLight);
+    g.fillRect (r);
+    const bool bipolar = (bool) slider.getProperties()["bipolar"];
+    const float from = bipolar ? r.getCentreX() : r.getX();
+    const float to = juce::jlimit (r.getX(), r.getRight(), sliderPos);
+    auto fill = juce::Rectangle<float> (juce::jmin (from, to), r.getY() + 1.0f, std::abs (to - from), r.getHeight() - 2.0f);
+    g.setColour (slider.isEnabled() ? accentDim.brighter (0.25f) : outline);
+    g.fillRect (fill);
+    g.setColour (slider.isEnabled() ? accent : outlineStrong);
+    g.fillRect (juce::Rectangle<float> (to - 1.0f, r.getY() + 1.0f, 2.0f, r.getHeight() - 2.0f));
+    if (bipolar)
+    {
+        g.setColour (outlineStrong);
+        g.drawVerticalLine ((int) r.getCentreX(), r.getY() + 2.0f, r.getBottom() - 2.0f);
+    }
+    g.setColour (slider.isMouseOverOrDragging() ? accent : outlineStrong);
+    g.drawRect (r, 1.0f);
+}
+
+juce::Label* EuclideLookAndFeel::createSliderTextBox (juce::Slider& s)
+{
+    auto* l = RavieLookAndFeel::createSliderTextBox (s);
+    if (s.getSliderStyle() == juce::Slider::LinearBar)
+    {
+        l->setFont (monoFont (11.0f, true));
+        l->setJustificationType (juce::Justification::centred);
+        l->setColour (juce::Label::textColourId, colours::text);
+        l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    }
+    return l;
+}
+
+void ValueBar::attach (juce::Component& parent, juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId, bool bipolar,
+                       const juce::String& tip)
+{
+    slider.setSliderSnapsToMousePosition (false);
+    slider.setMouseDragSensitivity (180);
+    slider.setTextBoxIsEditable (false);
+    slider.getProperties().set ("bipolar", bipolar);
+    slider.setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    slider.setTooltip (tip);
+    parent.addAndMakeVisible (slider);
+    attachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (apvts, paramId, slider);
+    if (auto* param = apvts.getParameter (paramId))
+        slider.setDoubleClickReturnValue (true, param->convertFrom0to1 (param->getDefaultValue()));
+}
+
+//==============================================================================
+void RingView::timerCallback()
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    for (int t = 0; t < numTracks; ++t)
+    {
+        const auto c = processor.hitCount[(size_t) t].load();
+        if (c != seenHits[(size_t) t])
+        {
+            seenHits[(size_t) t] = c;
+            flashUntil[(size_t) t] = now + 110.0;
+        }
+    }
+    repaint();
+}
+
+void RingView::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    auto r = getLocalBounds().toFloat();
+    const auto centre = r.getCentre();
+    const float outer = juce::jmin (r.getWidth(), r.getHeight()) * 0.5f - 12.0f;
+    const float inner = outer * 0.27f;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    const bool playing = processor.transportPlaying.load();
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        const auto ts = processor.readTrack (t);
+        const float radius = outer - (outer - inner) * (float) t / (float) (numTracks - 1);
+        const float alpha = ts.on ? 1.0f : 0.25f;
+        const bool flash = now < flashUntil[(size_t) t];
+        const int playingStep = playing ? processor.playStep[(size_t) t].load() : -1;
+
+        g.setColour (outline.withMultipliedAlpha (alpha));
+        g.drawEllipse (juce::Rectangle<float> (radius * 2.0f, radius * 2.0f).withCentre (centre), 1.0f);
+
+        // Polygone qui relie les coups : la « forme » du rythme
+        juce::Path poly;
+        bool started = false;
+        for (int i = 0; i < ts.steps; ++i)
+            if (euclidHit (ts.steps, ts.hits, ts.rot, i))
+            {
+                const float a = juce::MathConstants<float>::twoPi * (float) i / (float) ts.steps;
+                const auto p = centre.getPointOnCircumference (radius, a);
+                if (! started)
+                    poly.startNewSubPath (p);
+                else
+                    poly.lineTo (p);
+                started = true;
+            }
+        if (started && ts.hits > 1)
+        {
+            poly.closeSubPath();
+            g.setColour (accent.withAlpha ((flash ? 0.45f : 0.16f) * alpha));
+            g.strokePath (poly, juce::PathStrokeType (1.0f));
+        }
+
+        const float dotR = juce::jlimit (2.0f, 6.0f, radius * 3.14159f / (float) juce::jmax (ts.steps, 8) * 0.42f);
+        for (int i = 0; i < ts.steps; ++i)
+        {
+            const float a = juce::MathConstants<float>::twoPi * (float) i / (float) ts.steps;
+            const auto p = centre.getPointOnCircumference (radius, a);
+            const bool hit = euclidHit (ts.steps, ts.hits, ts.rot, i);
+            const bool acc = isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
+            auto dot = juce::Rectangle<float> (dotR * 2.0f, dotR * 2.0f).withCentre (p);
+            if (hit)
+            {
+                const bool lit = i == playingStep && flash;
+                g.setColour ((lit ? highlight : (acc ? accentBright : accent)).withMultipliedAlpha (alpha));
+                g.fillEllipse (acc ? dot.expanded (1.2f) : dot);
+            }
+            else
+            {
+                g.setColour (panelLight.withMultipliedAlpha (alpha));
+                g.fillEllipse (dot.reduced (dotR * 0.35f));
+                g.setColour (outlineStrong.withMultipliedAlpha (alpha));
+                g.drawEllipse (dot.reduced (dotR * 0.35f), 0.8f);
+            }
+            if (i == playingStep)
+            {
+                g.setColour (highlight.withMultipliedAlpha (alpha));
+                g.drawEllipse (dot.expanded (2.5f), 1.2f);
+            }
+        }
+    }
+
+    // Centre : numéro de mesure de lecture façon cadran
+    g.setColour (panelLight);
+    g.fillEllipse (juce::Rectangle<float> (inner * 1.3f, inner * 1.3f).withCentre (centre));
+    g.setColour (outlineStrong);
+    g.drawEllipse (juce::Rectangle<float> (inner * 1.3f, inner * 1.3f).withCentre (centre), 1.0f);
+    g.setColour (playing ? accentBright : textDim);
+    g.setFont (monoFont (13.0f, true));
+    g.drawText (playing ? "PLAY" : "STOP", juce::Rectangle<float> (inner * 1.3f, 18.0f).withCentre (centre), juce::Justification::centred);
+
+    // Repère du premier pas (en haut)
+    g.setColour (accent);
+    juce::Path tri;
+    tri.addTriangle (centre.x - 5.0f, centre.y - outer - 11.0f, centre.x + 5.0f, centre.y - outer - 11.0f, centre.x, centre.y - outer - 4.0f);
+    g.fillPath (tri);
+}
+
+//==============================================================================
+void StripView::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto ts = processor.readTrack (track);
+    const int playing = processor.transportPlaying.load() ? processor.playStep[(size_t) track].load() : -1;
+    auto r = getLocalBounds().toFloat();
+    g.setColour (background);
+    g.fillRect (r);
+    const float w = r.getWidth() / (float) maxSteps;
+    for (int i = 0; i < ts.steps; ++i)
+    {
+        auto cell = juce::Rectangle<float> (r.getX() + (float) i * w, r.getY(), w, r.getHeight()).reduced (0.75f, 3.0f);
+        const bool hit = euclidHit (ts.steps, ts.hits, ts.rot, i);
+        const bool acc = isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
+        const float alpha = ts.on ? 1.0f : 0.3f;
+        if (hit)
+        {
+            g.setColour ((acc ? accentBright : accent).withMultipliedAlpha (alpha));
+            g.fillRect (acc ? cell : cell.withTrimmedTop (cell.getHeight() * 0.3f));
+        }
+        else
+        {
+            g.setColour (panelLight.withMultipliedAlpha (alpha));
+            g.fillRect (cell);
+        }
+        if (i % 4 == 0)
+        {
+            g.setColour (outlineStrong);
+            g.fillRect (juce::Rectangle<float> (cell.getX() - 0.75f, r.getBottom() - 2.0f, 1.0f, 2.0f));
+        }
+        if (i == playing)
+        {
+            g.setColour (highlight);
+            g.drawRect (cell.expanded (0.5f, 1.5f), 1.0f);
+        }
+    }
+    g.setColour (outline);
+    g.drawRect (r, 1.0f);
+}
+
+//==============================================================================
+MidiDragTile::MidiDragTile (EuclideAudioProcessor& p) : processor (p)
+{
+    setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+    setTooltip ("Glisse cette tuile sur une piste MIDI d'Ableton (un Drum Rack par exemple) : tu obtiens 4 mesures du motif. Clic : ouvre le dossier des clips.");
+}
+
+void MidiDragTile::paint (juce::Graphics& g)
+{
+    auto r = getLocalBounds().toFloat();
+    g.setColour (isMouseOverOrDragging() ? colours::accent : colours::accentDim);
+    g.fillRect (r);
+    g.setColour (colours::accentBright);
+    g.drawRect (r, 1.0f);
+    const float dash[] = { 3.0f, 3.0f };
+    g.setColour (colours::highlight.withAlpha (0.5f));
+    auto inner = r.reduced (6.0f);
+    g.drawDashedLine ({ inner.getX(), inner.getY(), inner.getRight(), inner.getY() }, dash, 2);
+    g.drawDashedLine ({ inner.getX(), inner.getBottom(), inner.getRight(), inner.getBottom() }, dash, 2);
+    g.setColour (colours::highlight);
+    g.setFont (monoFont (13.0f, true));
+    g.drawText ("DRAG MIDI", r.withTrimmedBottom (r.getHeight() * 0.45f), juce::Justification::centredBottom);
+    g.setFont (monoFont (9.0f, true));
+    g.drawText (lastFile.isEmpty() ? "4 MESURES VERS ABLETON" : lastFile, r.withTrimmedTop (r.getHeight() * 0.58f).reduced (8, 0),
+                juce::Justification::centredTop, true);
+}
+
+void MidiDragTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6)
+        return;
+    dragging = true;
+    const auto file = processor.exportMidiClip();
+    if (file.existsAsFile())
+    {
+        lastFile = file.getFileNameWithoutExtension().toUpperCase();
+        repaint();
+        juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                                   [safe = juce::Component::SafePointer<MidiDragTile> (this)]
+                                                                   { if (safe != nullptr) safe->dragging = false; });
+    }
+    else
+        dragging = false;
+}
+
+void MidiDragTile::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.getDistanceFromDragStart() >= 6)
+    {
+        dragging = false;
+        return;
+    }
+    const auto file = processor.exportMidiClip();
+    if (file.existsAsFile())
+    {
+        lastFile = file.getFileNameWithoutExtension().toUpperCase();
+        repaint();
+        file.revealToUser();
+    }
+}
+
+//==============================================================================
+EuclideAudioProcessorEditor::EuclideAudioProcessorEditor (EuclideAudioProcessor& p)
+    : AudioProcessorEditor (&p), processor (p), ring (p), dragTile (p)
+{
+    setLookAndFeel (&lookAndFeel);
+    auto& s = processor.apvts;
+
+    for (int t = 0; t < numTracks; ++t)
+    {
+        auto& row = rows[(size_t) t];
+        row.number.setButtonText (juce::String (t + 1));
+        row.number.setTooltip ("Clique pour ecouter la piste " + juce::String (t + 1));
+        row.number.onClick = [this, t] { processor.audition (t); };
+        addAndMakeVisible (row.number);
+
+        row.on.setTooltip ("Allume / coupe la piste (le motif continue de tourner)");
+        addAndMakeVisible (row.on);
+        row.onAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (s, trackParam (t, "on"), row.on);
+
+        row.sound.addItemList (soundNames(), 1);
+        row.sound.setTooltip ("Son de la piste");
+        addAndMakeVisible (row.sound);
+        row.soundAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, trackParam (t, "sound"), row.sound);
+
+        row.rate.addItemList (rateNames(), 1);
+        row.rate.setTooltip ("Vitesse des pas : 1/16 = une mesure pour 16 pas. Les triolets (T) tournent contre la mesure");
+        addAndMakeVisible (row.rate);
+        row.rateAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, trackParam (t, "rate"), row.rate);
+
+        row.strip = std::make_unique<StripView> (processor, t);
+        addAndMakeVisible (*row.strip);
+
+        for (size_t b = 0; b < row.bars.size(); ++b)
+        {
+            const juce::String param (barParams[b]);
+            row.bars[b].attach (*this, s, trackParam (t, barParams[b]), param == "tune" || param == "pan", barTips[b]);
+        }
+    }
+
+    // Kits
+    addAndMakeVisible (kitBox);
+    kitBox.setTooltip ("Kits d'usine (sons + rythmes) ranges par style");
+    const auto& list = kits();
+    for (int st = -1; st < numStyles; ++st)
+    {
+        if (st >= 0)
+            kitBox.addSectionHeading (styleNames()[st]);
+        else
+            kitBox.addSectionHeading ("LAB");
+        for (int i = 0; i < (int) list.size(); ++i)
+            if (list[(size_t) i].style == st)
+                kitBox.addItem (list[(size_t) i].name, i + 1);
+    }
+    kitBox.onChange = [this]
+    {
+        if (const int id = kitBox.getSelectedId(); id > 0)
+            processor.loadKit (id - 1);
+    };
+    auto step = [this] (int dir)
+    {
+        const int count = (int) kits().size();
+        const int cur = juce::jmax (0, processor.getKitIndex());
+        processor.loadKit ((cur + dir + count) % count);
+    };
+    prevButton.onClick = [step] { step (-1); };
+    nextButton.onClick = [step] { step (1); };
+    prevButton.setTooltip ("Kit precedent");
+    nextButton.setTooltip ("Kit suivant");
+    addAndMakeVisible (prevButton);
+    addAndMakeVisible (nextButton);
+    styleLabel (kitLabel, "KIT", juce::Justification::centredLeft);
+    styleLabel (diceLabel, "DICE", juce::Justification::centredLeft);
+    addAndMakeVisible (kitLabel);
+    addAndMakeVisible (diceLabel);
+    for (int st = 0; st < 3; ++st)
+    {
+        auto& b = diceButtons[(size_t) st];
+        b.setButtonText (styleNames()[st]);
+        b.setTooltip ("Nouveau groove " + styleNames()[st].toLowerCase()
+                      + " au hasard : le kick et le contretemps restent, les autres pistes changent de son et de motif");
+        b.onClick = [this, st] { processor.diceStyle (st); };
+        addAndMakeVisible (b);
+    }
+
+    swingKnob.attach (*this, s, "swing", "SWING");
+    humanKnob.attach (*this, s, "human", "HUMAN");
+    driveKnob.attach (*this, s, "drive", "BUS DRIVE");
+    outputKnob.attach (*this, s, "output", "OUTPUT");
+    soundToggle.attach (*this, s, "sound", "SOUNDS");
+    soundToggle.button.setTooltip ("Sons integres. Eteins-les pour ne piloter qu'un Drum Rack en MIDI");
+
+    addAndMakeVisible (ring);
+    addAndMakeVisible (dragTile);
+    refreshKitBox();
+    startTimerHz (30);
+    setSize (1548, 608);
+}
+
+EuclideAudioProcessorEditor::~EuclideAudioProcessorEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void EuclideAudioProcessorEditor::refreshKitBox()
+{
+    const int index = processor.getKitIndex();
+    const auto name = processor.getKitName();
+    if (index == shownIndex && name == shownName)
+        return;
+    shownIndex = index;
+    shownName = name;
+    if (index >= 0)
+        kitBox.setSelectedId (index + 1, juce::dontSendNotification);
+    else
+        kitBox.setText (name, juce::dontSendNotification);
+}
+
+void EuclideAudioProcessorEditor::timerCallback()
+{
+    refreshKitBox();
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    for (int t = 0; t < numTracks; ++t)
+    {
+        auto& row = rows[(size_t) t];
+        const auto c = processor.hitCount[(size_t) t].load();
+        if (c != row.seenHits)
+        {
+            row.seenHits = c;
+            row.flashUntil = now + 90.0;
+        }
+        const bool lit = now < row.flashUntil;
+        const auto colour = lit ? colours::accent : colours::panelLight;
+        if (row.number.findColour (juce::TextButton::buttonColourId) != colour)
+            row.number.setColour (juce::TextButton::buttonColourId, colour);
+        row.strip->repaint();
+    }
+}
+
+void EuclideAudioProcessorEditor::paint (juce::Graphics& g)
+{
+    g.fillAll (colours::background);
+    drawPluginHeader (g, getWidth(), "EUCLIDE", "EUCLIDEAN DRUM MACHINE // HARDCORE GABBER TEKNO");
+    drawPanel (g, ringPanel.toFloat(), "RINGS");
+    drawPanel (g, tablePanel.toFloat(), "TRACKS");
+    drawPanel (g, kitPanel.toFloat(), "KIT");
+    drawPanel (g, groovePanel.toFloat(), "GROOVE");
+    drawPanel (g, masterPanel.toFloat(), "MASTER");
+    drawPanel (g, midiPanel.toFloat(), "MIDI");
+
+    g.setFont (monoFont (10.0f, true));
+    g.setColour (colours::textDim);
+    for (auto& [title, r] : headers)
+        g.drawText (title, r, juce::Justification::centred);
+
+    auto hint = kitPanel.reduced (22, 10).removeFromBottom (16);
+    g.setFont (monoFont (10.0f));
+    g.drawText ("CLIC SUR UN NUMERO = ECOUTER   //   MIDI EN ENTREE = JOUER LE KIT   //   GLISSER SUR UNE BARRE = REGLER", hint,
+                juce::Justification::centredLeft);
+    drawSerialPlate (g, getLocalBounds(), "RVE-EU01 / V" + juce::String (JucePlugin_VersionString));
+}
+
+void EuclideAudioProcessorEditor::resized()
+{
+    auto area = getLocalBounds().reduced (16);
+    area.removeFromTop (56);
+
+    auto top = area.removeFromTop (380);
+    ringPanel = top.removeFromLeft (420);
+    top.removeFromLeft (10);
+    tablePanel = top;
+    ring.setBounds (ringPanel.reduced (12, 8).withTrimmedTop (20));
+
+    {
+        auto r = tablePanel.reduced (22, 8).withTrimmedTop (22);
+        auto header = r.removeFromTop (18);
+        headers.clear();
+        for (int c = 0; c < numColumns; ++c)
+        {
+            headers.emplace_back (columns[c].title, header.removeFromLeft (columns[c].width));
+            header.removeFromLeft (columnGap);
+        }
+        r.removeFromTop (2);
+        for (int t = 0; t < numTracks; ++t)
+        {
+            auto& row = rows[(size_t) t];
+            auto line = r.removeFromTop (rowH).reduced (0, 7);
+            auto take = [&] (int c) { auto cell = line.removeFromLeft (columns[c].width); line.removeFromLeft (columnGap); return cell; };
+            row.number.setBounds (take (0));
+            row.on.setBounds (take (1));
+            row.sound.setBounds (take (2));
+            row.strip->setBounds (take (3));
+            for (int b = 0; b < 4; ++b)
+                row.bars[(size_t) b].slider.setBounds (take (4 + b));
+            row.rate.setBounds (take (8));
+            for (int b = 4; b < 11; ++b)
+                row.bars[(size_t) b].slider.setBounds (take (5 + b));
+        }
+    }
+    area.removeFromTop (10);
+
+    auto bottom = area.removeFromTop (130);
+    kitPanel = bottom.removeFromLeft (690);
+    {
+        auto r = kitPanel.reduced (22, 8).withTrimmedTop (18);
+        auto left = r.removeFromLeft (300);
+        kitLabel.setBounds (left.removeFromTop (16));
+        auto line = left.removeFromTop (28);
+        prevButton.setBounds (line.removeFromLeft (30));
+        nextButton.setBounds (line.removeFromRight (30));
+        line.reduce (4, 0);
+        kitBox.setBounds (line);
+        r.removeFromLeft (16);
+        diceLabel.setBounds (r.removeFromTop (16));
+        auto dice = r.removeFromTop (28);
+        const int bw = (dice.getWidth() - 16) / 3;
+        for (auto& b : diceButtons)
+        {
+            b.setBounds (dice.removeFromLeft (bw));
+            dice.removeFromLeft (8);
+        }
+    }
+    bottom.removeFromLeft (10);
+    groovePanel = bottom.removeFromLeft (44 + 2 * kw);
+    {
+        auto r = panelInner (groovePanel);
+        swingKnob.setBounds (r.removeFromLeft (kw));
+        humanKnob.setBounds (r.removeFromLeft (kw));
+    }
+    bottom.removeFromLeft (10);
+    masterPanel = bottom.removeFromLeft (44 + 2 * kw + 130);
+    {
+        auto r = panelInner (masterPanel);
+        driveKnob.setBounds (r.removeFromLeft (kw));
+        outputKnob.setBounds (r.removeFromLeft (kw));
+        r.removeFromLeft (10);
+        soundToggle.button.setBounds (r.withSizeKeepingCentre (r.getWidth(), 28));
+    }
+    bottom.removeFromLeft (10);
+    midiPanel = bottom;
+    dragTile.setBounds (midiPanel.reduced (22, 10).withTrimmedTop (18));
+}

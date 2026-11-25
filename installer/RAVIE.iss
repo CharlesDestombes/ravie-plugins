@@ -43,6 +43,8 @@ Name: "shred"; Description: "Shred - decoupe d'acapella"; Types: full custom
 Name: "strobe"; Description: "Strobe - trance gate + pump"; Types: full custom
 Name: "anthem"; Description: "Anthem - accords et arpeges eurodance"; Types: full custom
 Name: "verdict"; Description: "Verdict - analyse de mastering"; Types: full custom
+Name: "hoover"; Description: "Hoover - leads hardcore / gabber / tekno"; Types: full custom
+Name: "euclide"; Description: "Euclide - boite a rythmes euclidienne"; Types: full custom
 
 [Files]
 Source: "{#StageDir}\RAVIE Acid303.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Acid303.vst3"; Components: acid303; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -53,3 +55,5 @@ Source: "{#StageDir}\RAVIE Shred.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Shre
 Source: "{#StageDir}\RAVIE Strobe.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Strobe.vst3"; Components: strobe; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Anthem.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Anthem.vst3"; Components: anthem; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Verdict.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Verdict.vst3"; Components: verdict; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Hoover.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Hoover.vst3"; Components: hoover; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Euclide.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Euclide.vst3"; Components: euclide; Flags: recursesubdirs createallsubdirs ignoreversion

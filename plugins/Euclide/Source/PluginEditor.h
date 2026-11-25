@@ -1,0 +1,111 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/ui/Controls.h>
+
+#include "PluginProcessor.h"
+
+/** Look & feel RΛVIE + barres de valeur compactes pour le tableau des pistes. */
+class EuclideLookAndFeel : public ravie::ui::RavieLookAndFeel
+{
+public:
+    void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height, float sliderPos, float minSliderPos,
+                           float maxSliderPos, juce::Slider::SliderStyle, juce::Slider&) override;
+    juce::Label* createSliderTextBox (juce::Slider&) override;
+};
+
+/** Les 8 motifs en anneaux concentriques (piste 1 à l'extérieur), tête de lecture et coups qui s'allument. */
+class RingView : public juce::Component, private juce::Timer
+{
+public:
+    explicit RingView (EuclideAudioProcessor& p) : processor (p) { startTimerHz (30); }
+    ~RingView() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+
+private:
+    void timerCallback() override;
+    EuclideAudioProcessor& processor;
+    std::array<uint32_t, euclide::numTracks> seenHits {};
+    std::array<double, euclide::numTracks> flashUntil {};
+};
+
+/** Le motif d'une piste à plat, pas par pas. */
+class StripView : public juce::Component
+{
+public:
+    StripView (EuclideAudioProcessor& p, int t) : processor (p), track (t) {}
+    void paint (juce::Graphics&) override;
+
+private:
+    EuclideAudioProcessor& processor;
+    int track;
+};
+
+/** Tuile à glisser dans Ableton : clip MIDI de 4 mesures du motif. Clic = ouvre le dossier. */
+class MidiDragTile : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit MidiDragTile (EuclideAudioProcessor& p);
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    EuclideAudioProcessor& processor;
+    bool dragging = false;
+    juce::String lastFile;
+};
+
+struct ValueBar
+{
+    juce::Slider slider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> attachment;
+    void attach (juce::Component& parent, juce::AudioProcessorValueTreeState& apvts, const juce::String& paramId, bool bipolar,
+                 const juce::String& tip);
+};
+
+class EuclideAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
+{
+public:
+    explicit EuclideAudioProcessorEditor (EuclideAudioProcessor&);
+    ~EuclideAudioProcessorEditor() override;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+
+private:
+    struct Row
+    {
+        juce::TextButton number;
+        juce::ToggleButton on;
+        juce::ComboBox sound, rate;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> onAttachment;
+        std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> soundAttachment, rateAttachment;
+        std::unique_ptr<StripView> strip;
+        std::array<ValueBar, 11> bars; // steps hits rot acc | chance tune decay drive level pan note
+        uint32_t seenHits = 0;
+        double flashUntil = 0.0;
+    };
+
+    void timerCallback() override;
+    void refreshKitBox();
+
+    EuclideAudioProcessor& processor;
+    EuclideLookAndFeel lookAndFeel;
+    std::array<Row, euclide::numTracks> rows;
+    RingView ring;
+    MidiDragTile dragTile;
+
+    juce::ComboBox kitBox;
+    juce::TextButton prevButton { "<" }, nextButton { ">" };
+    std::array<juce::TextButton, 3> diceButtons;
+    juce::Label kitLabel, diceLabel;
+    ravie::ui::Knob swingKnob, humanKnob, driveKnob, outputKnob;
+    ravie::ui::Toggle soundToggle;
+
+    juce::Rectangle<int> ringPanel, tablePanel, kitPanel, groovePanel, masterPanel, midiPanel;
+    std::vector<std::pair<juce::String, juce::Rectangle<int>>> headers;
+    juce::String shownName;
+    int shownIndex = -2;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EuclideAudioProcessorEditor)
+};
