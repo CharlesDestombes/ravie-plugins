@@ -4,6 +4,7 @@
 
 #include "Analyzer.h"
 
+#include <array>
 #include <atomic>
 
 /**
@@ -48,6 +49,16 @@ public:
 
     /** Position estimée maintenant (en noires), extrapolée entre deux blocs audio. */
     double currentPpq() const noexcept;
+
+    /** Derniers échantillons (gauche / droite) pour l'oscilloscope et le spectre. */
+    static constexpr int ringSize = 8192;
+    std::array<float, ringSize> ringL {}, ringR {};
+    std::atomic<int> ringWrite { 0 };
+    std::atomic<double> currentSampleRate { 48000.0 };
+    /** Copie les n derniers échantillons (n <= ringSize), du plus ancien au plus récent. */
+    void copyRecent (float* left, float* right, int n) const noexcept;
+
+    static constexpr int autoScene = 7; // index du mode AUTO dans le paramètre "scene"
 
 private:
     prism::Analyzer analyzer;

@@ -14,7 +14,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "AUTO" }, 3));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO" }, 0));
@@ -42,6 +42,19 @@ bool PrismAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 void PrismAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
+    currentSampleRate.store (sampleRate);
+}
+
+void PrismAudioProcessor::copyRecent (float* left, float* right, int n) const noexcept
+{
+    n = juce::jlimit (1, ringSize, n);
+    const int w = ringWrite.load (std::memory_order_acquire);
+    for (int i = 0; i < n; ++i)
+    {
+        const int idx = (w - n + i + ringSize) % ringSize;
+        left[i] = ringL[(size_t) idx];
+        right[i] = ringR[(size_t) idx];
+    }
 }
 
 double PrismAudioProcessor::currentPpq() const noexcept
@@ -62,6 +75,15 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float* right = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
 
+    int w = ringWrite.load (std::memory_order_relaxed);
+    for (int i = 0; i < n; ++i)
+    {
+        ringL[(size_t) w] = left[i];
+        ringR[(size_t) w] = right != nullptr ? right[i] : left[i];
+        w = (w + 1) % ringSize;
+    }
+    ringWrite.store (w, std::memory_order_release);
+
     const auto host = ravie::ui::HostPosition::read (getPlayHead());
     hostPpq.store (host.ppq);
     hostBpm.store (host.bpm);
@@ -71,15 +93,24 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    state.setProperty ("version", 2, nullptr);
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
     auto xml = getXmlFromBinary (data, sizeInBytes);
-    if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+    auto state = juce::ValueTree::fromXml (*xml);
+    // Version 1 (3 scènes) : AUTO était l'index 3, c'est maintenant SCOPE -> on remet AUTO
+    if ((int) state.getProperty ("version", 1) < 2)
+        for (auto child : state)
+            if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == 3)
+                child.setProperty ("value", autoScene, nullptr);
+    apvts.replaceState (state);
 }
 
 juce::AudioProcessorEditor* PrismAudioProcessor::createEditor() { return new ravie::ui::EditorShell<PrismAudioProcessorEditor> (*this); }

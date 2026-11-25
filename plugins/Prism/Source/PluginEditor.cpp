@@ -5,7 +5,7 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH" };
 } // namespace
 
 //==============================================================================
@@ -194,10 +194,10 @@ void PrismAudioProcessorEditor::closeStage()
 
 void PrismAudioProcessorEditor::timerCallback()
 {
-    const bool autoMode = (int) processor.apvts.getRawParameterValue ("scene")->load() == 3;
+    const bool autoMode = (int) processor.apvts.getRawParameterValue ("scene")->load() == PrismAudioProcessor::autoScene;
     autoChoice.box.setEnabled (autoMode);
     autoChoice.box.setAlpha (autoMode ? 1.0f : 0.4f);
-    const int shown = juce::jlimit (0, 2, (stage != nullptr ? stage->view : view).shownScene.load());
+    const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
     nowLabel.setText ((autoMode ? "AUTO > " : "") + juce::String (sceneNames[shown]), juce::dontSendNotification);
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
@@ -206,7 +206,7 @@ void PrismAudioProcessorEditor::timerCallback()
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
-    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // TUNNEL PARTICLES KALEIDO");
+    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 7 SCENES");
     drawPanel (g, viewPanel.toFloat(), "VISUAL");
     drawPanel (g, scenePanel.toFloat(), "SCENE");
     drawPanel (g, reactPanel.toFloat(), "REACT");
@@ -219,7 +219,7 @@ void PrismAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (480);
+    viewPanel = area.removeFromTop (460);
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
@@ -230,7 +230,7 @@ void PrismAudioProcessorEditor::resized()
     scenePanel = area.removeFromLeft (410);
     {
         auto r = scenePanel.reduced (22, 8).withTrimmedTop (18);
-        sceneSelector.setBounds (r.removeFromTop (34));
+        sceneSelector.setBounds (r.removeFromTop (62));
         r.removeFromTop (12);
         autoChoice.setBounds (r.removeFromLeft (170));
         r.removeFromLeft (16);

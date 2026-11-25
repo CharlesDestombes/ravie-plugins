@@ -195,6 +195,21 @@ int main (int argc, char* argv[])
                "bandes : 40 Hz -> SUB " + juce::String (lo[prism::sub], 2) + ", 4 kHz -> HIGH " + juce::String (hi[prism::high], 2));
     }
 
+    // Ancienne session (3 scènes, AUTO = index 3) : doit rester en AUTO
+    {
+        juce::ValueTree old ("PARAMS");
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", 3, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        check (value == PrismAudioProcessor::autoScene, "ancienne session en AUTO -> reste en AUTO (" + juce::String (value) + ")");
+    }
+
     // 4. Visuels OpenGL dans une vraie fenêtre
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (ed.get());
@@ -233,8 +248,8 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido" };
-    for (int s = 0; s < 3; ++s)
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch" };
+    for (int s = 0; s < prism::numScenes; ++s)
     {
         setP (proc, "scene", (float) s);
         pump (2500);
@@ -256,7 +271,7 @@ int main (int argc, char* argv[])
 
     // Interface complète : capture des contrôles + image OpenGL collée à sa place
     {
-        setP (proc, "scene", 3.0f);
+        setP (proc, "scene", (float) PrismAudioProcessor::autoScene);
         pump (2000);
         auto glFile = outDir.getChildFile ("prism-view.png");
         view.requestCapture (glFile);

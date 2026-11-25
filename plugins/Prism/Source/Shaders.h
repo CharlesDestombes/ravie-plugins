@@ -210,4 +210,170 @@ void main()
     gl_FragColor = vec4 (vColour.rgb * a * uGain, 1.0);
 }
 )";
+// --- Lignes épaisses (SCOPE, TERRAIN) : sommets déjà décalés côté processeur ------------------
+inline const char* lineVertex = R"(
+attribute vec2 position;
+attribute float across;
+attribute vec4 colour;
+uniform float uAspect;
+varying float vAcross;
+varying vec4 vColour;
+void main()
+{
+    vAcross = across;
+    vColour = colour;
+    gl_Position = vec4 (position.x / uAspect, position.y, 0.0, 1.0);
+}
+)";
+
+inline const char* lineFragment = R"(
+varying float vAcross;
+varying vec4 vColour;
+uniform float uGain;
+void main()
+{
+    float a = exp (-vAcross * vAcross * 3.0) * vColour.a;
+    gl_FragColor = vec4 (vColour.rgb * a * uGain, 1.0);
+}
+)";
+
+// --- TERRAIN (fond) : ciel, soleil à bandes, lueur d'horizon ----------------------------------
+inline const char* skyFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uHorizon;
+uniform vec3 uCol1, uCol2, uCol3;
+void main()
+{
+    vec2 p = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0) * 2.0;
+    float above = p.y - uHorizon;
+    vec3 col = mix (uCol1 * 0.35, vec3 (0.0), smoothstep (0.0, 0.9, above));
+    // Soleil : disque coupé de bandes qui montent, gonfle avec le sub
+    vec2 c = vec2 (0.0, uHorizon + 0.32);
+    float rad = 0.42 + 0.05 * uSub + 0.03 * uMove;
+    float d = length (p - c);
+    float sunMask = smoothstep (rad, rad - 0.01, d) * step (uHorizon, p.y);
+    float stripes = step (0.32, fract ((p.y - c.y) * 9.0 - uTime * 0.35)) + step (0.15, p.y - c.y);
+    vec3 sun = mix (uCol2, uCol3, smoothstep (-0.4, 0.4, p.y - c.y));
+    col += sun * sunMask * min (1.0, stripes) * (0.8 + 0.6 * uFlash);
+    col += uCol2 * exp (-abs (d - rad) * 18.0) * 0.25 * step (uHorizon, p.y);
+    col += uCol1 * exp (-abs (above) * 9.0) * (0.25 + 0.5 * uBass);
+    gl_FragColor = vec4 (col * uGain, 1.0);
+}
+)";
+
+// --- LASERS : faisceaux en éventail qui balaient, brume ---------------------------------------
+inline const char* lasersFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uBeat, uMove, uFlash, uGain, uMode, uCount, uSweep;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+
+float hash (float n) { return fract (sin (n) * 43758.5453); }
+
+float beam (vec2 p, vec2 origin, float angle, float width)
+{
+    vec2 dir = vec2 (sin (angle), cos (angle));
+    vec2 rel = p - origin;
+    float along = dot (rel, dir);
+    float dist = abs (rel.x * dir.y - rel.y * dir.x);
+    float core = exp (-dist * dist / (width * width));
+    return core * step (0.0, along) * exp (-along * 0.25);
+}
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0) * 2.0;
+    vec3 col = vec3 (0.0);
+    float n = floor (uCount);
+    for (int i = 0; i < 16; i++)
+    {
+        float fi = float (i);
+        if (fi >= n) break;
+        float t = n > 1.0 ? fi / (n - 1.0) : 0.5;
+        vec2 origin;
+        float angle;
+        if (uMode < 0.5)          // éventail depuis le bas
+        {
+            origin = vec2 (0.0, -1.05);
+            angle = (t - 0.5) * 2.2 + 0.45 * sin (uSweep + fi * 0.35);
+        }
+        else if (uMode < 1.5)     // croisés depuis les coins bas
+        {
+            float side = mod (fi, 2.0) < 0.5 ? -1.0 : 1.0;
+            origin = vec2 (side * aspect * 0.95, -1.05);
+            angle = -side * (0.25 + t * 0.9 + 0.3 * sin (uSweep * 1.3 + fi));
+        }
+        else                      // étoile qui tourne depuis le centre
+        {
+            origin = vec2 (0.0, 0.0);
+            angle = t * 6.2831853 + uSweep * 0.5;
+        }
+        float w = 0.006 + 0.004 * uHigh + 0.004 * uFlash;
+        float b = beam (p, origin, angle, w);
+        float glow = beam (p, origin, angle, w * 7.0) * 0.18;
+        vec3 c = mod (fi, 2.0) < 0.5 ? uCol1 : uCol2;
+        float flicker = 0.75 + 0.25 * step (0.3, hash (fi + floor (uTime * 24.0)));
+        col += (c * (b * 1.4 + glow) + uCol3 * b * (0.3 + 0.9 * uFlash)) * flicker;
+    }
+    // Brume : bruit qui dérive, éclairée par les faisceaux
+    float haze = 0.5 + 0.5 * sin (p.x * 3.0 + uTime * 0.3) * sin (p.y * 4.0 - uTime * 0.2);
+    col *= 0.7 + 0.5 * haze * (0.5 + uMid);
+    col += uCol1 * 0.04 * (0.4 + uSub) * smoothstep (0.0, -1.0, p.y);
+    gl_FragColor = vec4 (col * (0.7 + 0.5 * uBass) * uGain, 1.0);
+}
+)";
+
+// --- GLITCH : le logo RΛVIE découpé, décalé, séparé en RVB -----------------------------------
+inline const char* glitchFragment = R"(
+varying vec2 vUv;
+uniform sampler2D uLogo;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain, uGlitch, uSeed, uLogoAspect;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+
+float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+
+float logoAt (vec2 uv) { return (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) ? 0.0 : texture2D (uLogo, uv).a; }
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0);
+    float scale = 1.0 + 0.06 * uMove + 0.03 * uBass;
+    float width = min (aspect * 0.8, 1.5);
+    vec2 uv = vec2 (p.x / (width * scale) + 0.5, p.y / (width * scale / uLogoAspect) + 0.5);
+
+    // Tranches horizontales décalées (plus fort sur les kicks)
+    float rows = 24.0;
+    float row = floor (vUv.y * rows);
+    float r = hash (vec2 (row, uSeed));
+    float shift = (r - 0.5) * uGlitch * step (0.55, r) * 0.35;
+    uv.x += shift;
+    // Blocs « corrompus »
+    vec2 block = floor (vUv * vec2 (16.0, 9.0));
+    float corrupt = step (1.0 - uGlitch * 0.25, hash (block + uSeed));
+    uv += corrupt * (vec2 (hash (block + 1.7), hash (block + 3.1)) - 0.5) * 0.2;
+
+    float split = 0.006 + 0.03 * uGlitch;
+    float lr = logoAt (uv + vec2 (split, 0.0));
+    float lg = logoAt (uv);
+    float lb = logoAt (uv - vec2 (split, 0.0));
+    vec3 col = uCol1 * lr + uCol2 * lb * 0.8 + uCol3 * lg * 0.9;
+    col += uCol3 * lg * uFlash * 0.6;
+
+    // Fond : lignes de balayage et bruit numérique
+    float scan = step (0.5, fract (vUv.y * uRes.y * 0.25));
+    float noise = hash (floor (vUv * uRes * 0.25) + floor (uTime * 30.0));
+    col += uCol1 * 0.05 * scan * (0.3 + uMid);
+    col += uCol2 * step (0.997 - 0.01 * uHigh, noise) * 0.6;
+    col += uCol1 * corrupt * 0.12 * uGlitch;
+    float bar = exp (-abs (vUv.y - fract (uTime * 0.3)) * 120.0);
+    col += uCol3 * bar * 0.15;
+    gl_FragColor = vec4 (col * uGain, 1.0);
+}
+)";
 } // namespace prism::shaders

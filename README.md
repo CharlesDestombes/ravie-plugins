@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
@@ -652,8 +652,8 @@ position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
 
 ## Prism — visuels qui réagissent au son
 
-**En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys et
-l'énergie de 5 bandes, et anime des scènes OpenGL avec.
+**En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys,
+l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 7 scènes OpenGL avec.
 
 ### Chemin du signal
 
@@ -662,10 +662,11 @@ son ─────────────────────────�
   │
   ├─ grave < 120 Hz ──► enveloppes rapide / lente ──► KICK (+ force)
   ├─ aigu > 6 kHz  ──► enveloppes rapide / lente ──► HATS
-  └─ 5 bandes (SUB, LOW, MID, HI, AIR) ──► RMS lissé, normalisé
+  ├─ 5 bandes (SUB, LOW, MID, HI, AIR) ──► RMS lissé, normalisé
+  └─ 8192 derniers échantillons ──► forme d'onde (SCOPE) + FFT 2048 points (TERRAIN)
                                    │  (atomiques, lus à chaque image)
                                    ▼
-  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO)
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH)
       + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
 ```
 
@@ -691,6 +692,22 @@ son ─────────────────────────�
   `z = |z| / |z|² − c`) dessine des filaments ; `c` bouge avec les médiums et les aigus.
   **PARTICLES** : jusqu'à 3000 particules simulées sur le processeur, dessinées en disques
   lumineux additifs.
+- **SCOPE** : la forme d'onde est enroulée sur des cercles (rayon = base + échantillon),
+  normalisée par le niveau récent ; les extrémités de la fenêtre sont ramenées à zéro pour
+  que l'anneau se referme sans cassure. Au centre : côté (L−R) en largeur, milieu (L+R) en
+  hauteur. Les traits sont des bandes de triangles au profil gaussien (lueur sans flou).
+- **TERRAIN** : une FFT de 2048 points (fenêtre de Hann) est regroupée en 96 bandes
+  logarithmiques de 35 Hz à 16 kHz, avec +3 dB par octave pour que les aigus se voient, et
+  ramenée sur 55 dB de dynamique sous le maximum récent. 40 lignes par seconde, 56 lignes
+  d'historique, projetées en perspective et dessinées du fond vers l'avant : chaque ligne
+  est d'abord remplie de noir (elle cache celles de derrière), puis tracée.
+- **LASERS** : chaque faisceau est une distance à une demi-droite (cœur gaussien + halo).
+  Trois figures qui alternent toutes les 2 mesures ; le nombre de faisceaux (6 à 15) suit les
+  médiums, la vitesse de balayage suit les graves et le kick.
+- **GLITCH** : le logo est dessiné une fois dans une texture (le Λ est tracé à la main,
+  certaines polices n'ont pas ce caractère). Le shader décale des tranches horizontales,
+  déplace des blocs et sépare le rouge, le vert et le bleu, d'autant plus fort que le kick
+  frappe.
 - **FLASH SAFE** sépare le *mouvement* (qui suit tous les kicks) de la *lumière* (flash de
   luminosité, limité à 3 par seconde, le seuil des recommandations sur l'épilepsie
   photosensible). Vérifié par l'outil de test : 8 flashs pour 25 kicks en 3 s.
@@ -698,6 +715,7 @@ son ─────────────────────────�
 ### Astuces
 
 - En soirée : PLEIN ECRAN sur le vidéoprojecteur, AUTO toutes les 16 mesures, TRAILS haut.
+- Pour un teaser Insta : GLITCH ou TERRAIN, capturé avec OBS.
 - Si les visuels réagissent mal, regarde LISTEN : le voyant KICK doit clignoter en rythme.
 
 ---
@@ -817,7 +835,7 @@ Les outils de Shred, Strobe, Anthem, Verdict, Hoover et Euclide lancent leurs te
 ```bash
 HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
 EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
-PrismRender captures/                        # son intact, détection, bandes, limite de flashs, plein écran + capture de chaque scène
+PrismRender captures/                        # son intact, détection, bandes, anciennes sessions, limite de flashs, plein écran + capture des 7 scènes
 ```
 
 `PrismRender` ouvre une vraie fenêtre OpenGL : sous Linux sans écran, lance-le avec

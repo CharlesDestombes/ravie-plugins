@@ -679,7 +679,19 @@ SCENE
                   les charleys lancent des étincelles ; les médiums font tourbillonner.
   KALEIDO         Une fractale repliée en miroirs. Le nombre de branches change toutes les
                   4 mesures ; les graves et les médiums la déforment, le kick la fait pulser.
-  AUTO            Change de scène toutes les AUTO EVERY mesures (4, 8, 16 ou 32 ; défaut 8).
+  SCOPE           Oscilloscope néon : la forme d'onde enroulée en anneaux (le plus récent au
+                  milieu, deux échos plus anciens autour) et, au centre, la stéréo en XY.
+                  Les graves gonflent les anneaux, les traînées suivent TRAILS.
+  TERRAIN         Le spectre du son devient un paysage de lignes qui part vers l'horizon,
+                  sous un soleil à bandes qui gonfle avec le sub. Graves à gauche, aigus à
+                  droite ; chaque ligne est un instant, les plus récentes devant.
+  LASERS          Faisceaux qui balaient, en trois figures qui changent toutes les 2 mesures
+                  (éventail depuis le bas, croisés depuis les coins, étoile au centre). Plus il
+                  y a de médiums, plus il y a de faisceaux ; les graves accélèrent le balayage.
+  GLITCH          Le logo RΛVIE découpé en tranches, décalé et séparé en rouge / vert / bleu
+                  sur les kicks, avec des blocs "corrompus" et du bruit numérique.
+  AUTO            Change de scène toutes les AUTO EVERY mesures (4, 8, 16 ou 32 ; défaut 8),
+                  en passant par les 7 scènes.
   PALETTE         RAVIE (violet / magenta), ACID, ICE, FIRE, TOXIC, MONO.
 
 REACT

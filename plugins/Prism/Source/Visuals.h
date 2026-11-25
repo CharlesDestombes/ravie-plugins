@@ -1,5 +1,6 @@
 #pragma once
 
+#include <juce_dsp/juce_dsp.h>
 #include <juce_opengl/juce_opengl.h>
 #include <ravie/dsp/Random.h>
 
@@ -15,6 +16,10 @@ enum Scene
     tunnel = 0,
     particles,
     kaleido,
+    scope,
+    terrain,
+    lasers,
+    glitch,
     numScenes
 };
 
@@ -64,6 +69,24 @@ private:
     float driftAccumulator = 0.0f;
 };
 
+/** Spectre (FFT 2048 points, 96 bandes logarithmiques) et son historique, pour TERRAIN. */
+class SpectrumHistory
+{
+public:
+    static constexpr int numBins = 96, numRows = 56, fftOrder = 11, fftSize = 1 << fftOrder;
+
+    /** Ajoute une ligne si c'est le moment (40 par seconde). Renvoie la fraction 0..1 écoulée vers la suivante. */
+    float update (const PrismAudioProcessor& p, float dt);
+    const std::vector<std::array<float, numBins>>& rows() const noexcept { return history; }
+
+private:
+    juce::dsp::FFT fft { fftOrder };
+    std::vector<float> data = std::vector<float> ((size_t) fftSize * 2), scratchL = std::vector<float> ((size_t) fftSize),
+                       scratchR = std::vector<float> ((size_t) fftSize);
+    std::vector<std::array<float, numBins>> history;
+    float clock = 0.0f, peakDb = -30.0f;
+};
+
 /**
     Vue OpenGL : rendu des scènes dans un tampon hors écran avec rémanence (l'image précédente
     est réinjectée, légèrement zoomée), puis post-traitement vers l'écran.
@@ -104,10 +127,31 @@ private:
     PrismAudioProcessor& processor;
     juce::OpenGLContext context;
     std::unique_ptr<juce::OpenGLShaderProgram> feedbackProg, postProg, tunnelProg, kaleidoProg, ringsProg, particleProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
-    GLuint quadBuffer = 0, particleBuffer = 0, vao = 0;
-    std::vector<float> particleVerts;
+    GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;
+    std::vector<float> particleVerts, lineVerts;
+
+    // SCOPE / TERRAIN : lignes épaisses (x, y, travers, r, v, b, a)
+    void addLine (const std::vector<juce::Point<float>>& pts, float width, juce::Colour c, float alpha, bool closed);
+    void addFill (const std::vector<juce::Point<float>>& pts, float bottom);
+    void drawLines (float aspect, float gain);
+    void buildScope (float aspect, const Palette& pal);
+    void drawTerrain (float aspect, float gain, const Palette& pal);
+    std::vector<float> scopeL = std::vector<float> (4096), scopeR = std::vector<float> (4096);
+    std::vector<juce::Point<float>> pts;
+    float scopePeak = 0.1f, scopeSpin = 0.0f;
+    SpectrumHistory spectrum;
+    float spectrumFrac = 0.0f;
+
+    // GLITCH : le logo, dessiné sur le fil des messages puis envoyé à la carte graphique
+    juce::Image logoImage;
+    juce::OpenGLTexture logoTexture;
+    float glitchAmount = 0.0f, glitchSeed = 0.0f;
+
+    // LASERS
+    float laserSweep = 0.0f, laserCount = 8.0f;
 
     Drive drive;
     ParticleField field;
