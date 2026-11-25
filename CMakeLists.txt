@@ -30,6 +30,7 @@ add_subdirectory(plugins/Anthem)
 add_subdirectory(plugins/Verdict)
 add_subdirectory(plugins/Hoover)
 add_subdirectory(plugins/Euclide)
+add_subdirectory(plugins/Prism)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -43,4 +44,5 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-verdict)
     add_subdirectory(tools/render-hoover)
     add_subdirectory(tools/render-euclide)
+    add_subdirectory(tools/render-prism)
 endif()

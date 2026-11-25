@@ -14,6 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
+| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
@@ -38,6 +39,7 @@ comment en tirer le meilleur.
 - [Verdict](#verdict--analyse-de-mastering)
 - [Hoover](#hoover--leads-hardcore-gabber-et-tekno)
 - [Euclide](#euclide--boîte-à-rythmes-euclidienne)
+- [Prism](#prism--visuels-qui-réagissent-au-son)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -648,6 +650,58 @@ position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
 
 ---
 
+## Prism — visuels qui réagissent au son
+
+**En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys et
+l'énergie de 5 bandes, et anime des scènes OpenGL avec.
+
+### Chemin du signal
+
+```
+son ──────────────────────────────────────────────────────────────► sortie (identique, bit à bit)
+  │
+  ├─ grave < 120 Hz ──► enveloppes rapide / lente ──► KICK (+ force)
+  ├─ aigu > 6 kHz  ──► enveloppes rapide / lente ──► HATS
+  └─ 5 bandes (SUB, LOW, MID, HI, AIR) ──► RMS lissé, normalisé
+                                   │  (atomiques, lus à chaque image)
+                                   ▼
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO)
+      + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
+```
+
+### Ce qui se passe
+
+- **Le kick** est cherché dans le grave (< 120 Hz) : une enveloppe rapide est comparée à une
+  enveloppe lente ; un coup = la rapide dépasse nettement la lente et un seuil relatif au
+  niveau récent. Ce **contrôle automatique de gain** rend la détection indépendante du volume
+  (même résultat à −30 dB). Après un coup, le détecteur se réarme dès que l'enveloppe
+  redescend sous la moyenne **ou** nettement sous le sommet du coup : les roulements où les
+  kicks se chevauchent (8 par seconde) sont détectés.
+- **Les bandes** sont comparées à leur maximum récent, mais jamais à moins d'un quart de la
+  bande la plus forte : une bande presque vide reste basse au lieu de s'afficher au maximum.
+- **Le son n'est jamais modifié** : le plugin ne fait que lire le tampon audio.
+- **Le rendu** se fait dans une image hors écran : on y recopie d'abord l'image précédente,
+  légèrement zoomée et assombrie (la rémanence, réglée par TRAILS), puis on dessine la scène
+  par-dessus (mélange « maximum » pour le tunnel et le kaléidoscope, additif pour les
+  particules). Un dernier passage ajoute l'aberration chromatique (plus forte sur les kicks),
+  la vignette, de fines lignes et du grain.
+- **TUNNEL** : chaque pixel est converti en angle et profondeur (profondeur = 1 / distance
+  au centre) ; la grille de panneaux défile en profondeur à une vitesse qui suit les graves.
+  **KALEIDO** : l'angle est replié en N miroirs, puis une fractale (repliement itératif
+  `z = |z| / |z|² − c`) dessine des filaments ; `c` bouge avec les médiums et les aigus.
+  **PARTICLES** : jusqu'à 3000 particules simulées sur le processeur, dessinées en disques
+  lumineux additifs.
+- **FLASH SAFE** sépare le *mouvement* (qui suit tous les kicks) de la *lumière* (flash de
+  luminosité, limité à 3 par seconde, le seuil des recommandations sur l'épilepsie
+  photosensible). Vérifié par l'outil de test : 8 flashs pour 25 kicks en 3 s.
+
+### Astuces
+
+- En soirée : PLEIN ECRAN sur le vidéoprojecteur, AUTO toutes les 16 mesures, TRAILS haut.
+- Si les visuels réagissent mal, regarde LISTEN : le voyant KICK doit clignoter en rythme.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -694,7 +748,8 @@ ravie-plugins/
 │   ├── Anthem/
 │   ├── Verdict/
 │   ├── Hoover/
-│   └── Euclide/
+│   ├── Euclide/
+│   └── Prism/
 ├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
@@ -762,7 +817,11 @@ Les outils de Shred, Strobe, Anthem, Verdict, Hoover et Euclide lancent leurs te
 ```bash
 HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
 EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
+PrismRender captures/                        # son intact, détection, bandes, limite de flashs, plein écran + capture de chaque scène
 ```
+
+`PrismRender` ouvre une vraie fenêtre OpenGL : sous Linux sans écran, lance-le avec
+`xvfb-run` et un gestionnaire de fenêtres (ex. `openbox`).
 
 ## Ajouter un nouveau plugin
 

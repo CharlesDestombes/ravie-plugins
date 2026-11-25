@@ -660,3 +660,46 @@ MASTER          BUS DRIVE (saturation de tout le kit), OUTPUT, SOUNDS (éteint =
                 pour ne piloter qu'un Drum Rack).
 MIDI            DRAG MIDI : glisse la tuile sur une piste MIDI = clip de 4 mesures du motif.
                 Clic = ouvre Documents/RAVIE/Euclide MIDI.
+
+
+=========================================================================================
+PRISM - visuels qui réagissent au son
+=========================================================================================
+PRISM ne touche pas au son : il l'écoute et dessine des visuels qui réagissent au kick, aux
+charleys et à l'énergie des graves, des médiums et des aigus. Mets-le sur ton master (ou sur
+une piste) et lance la lecture. Les visuels se calent aussi sur la mesure d'Ableton.
+
+VISUAL          La vue en direct. Double-clic = plein écran.
+
+SCENE
+  TUNNEL          Un couloir de panneaux industriels qui fonce vers toi. Le kick le fait
+                  "taper" et envoie un anneau de lumière vers le fond ; les graves accélèrent
+                  la course ; les aigus allument des panneaux.
+  PARTICLES       Chaque kick fait exploser une gerbe de particules et une onde de choc ;
+                  les charleys lancent des étincelles ; les médiums font tourbillonner.
+  KALEIDO         Une fractale repliée en miroirs. Le nombre de branches change toutes les
+                  4 mesures ; les graves et les médiums la déforment, le kick la fait pulser.
+  AUTO            Change de scène toutes les AUTO EVERY mesures (4, 8, 16 ou 32 ; défaut 8).
+  PALETTE         RAVIE (violet / magenta), ACID, ICE, FIRE, TOXIC, MONO.
+
+REACT
+  SENS            Sensibilité de la détection : plus haut = des coups plus faibles font
+                  réagir. La détection s'adapte toute seule au volume du morceau.
+  SPEED           Vitesse générale des animations.
+  TRAILS          Rémanence : chaque image laisse une traînée.
+  INTENSITY       Luminosité générale.
+
+STAGE
+  FLASH SAFE      Allumé par défaut, conseillé : au plus 3 flashs de lumière par seconde.
+                  Des flashs plus rapides peuvent déclencher des crises chez les personnes
+                  épileptiques photosensibles. Le mouvement suit quand même tous les kicks.
+                  Ne l'éteins qu'en connaissance de cause, et jamais devant un public.
+  SCREEN          L'écran du plein écran. Un vidéoprojecteur ou un 2e écran branché apparaît
+                  ici (par défaut : le dernier écran de la liste).
+  PLEIN ECRAN     Affiche les visuels sur tout l'écran choisi. Echap ou double-clic pour
+                  revenir. Pour filmer : capture la fenêtre avec OBS.
+
+LISTEN          Ce que PRISM entend : voyants KICK et HATS, énergie SUB, LOW, MID, HI, AIR.
+                Si KICK ne clignote pas en rythme, monte SENS.
+
+Il faut une carte graphique compatible OpenGL 3.2 (tous les PC de moins de 10 ans environ).

@@ -1,0 +1,56 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+
+#include "Analyzer.h"
+
+#include <atomic>
+
+/**
+    PRISM : visuels qui réagissent au son. Le son traverse le plugin sans aucune modification ;
+    le processeur ne fait qu'analyser (kick, hats, bandes) et noter la position d'Ableton.
+*/
+class PrismAudioProcessor : public juce::AudioProcessor
+{
+public:
+    PrismAudioProcessor();
+    ~PrismAudioProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "RAVIE Prism"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return 1; }
+    int getCurrentProgram() override { return 0; }
+    void setCurrentProgram (int) override {}
+    const juce::String getProgramName (int) override { return {}; }
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    juce::AudioProcessorValueTreeState apvts;
+
+    prism::Features features;
+
+    // Position d'Ableton : noire au début du dernier bloc, et instant (ms) où on l'a lue
+    std::atomic<double> hostPpq { 0.0 }, hostBpm { 120.0 }, hostStampMs { 0.0 };
+    std::atomic<bool> hostPlaying { false };
+
+    /** Position estimée maintenant (en noires), extrapolée entre deux blocs audio. */
+    double currentPpq() const noexcept;
+
+private:
+    prism::Analyzer analyzer;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessor)
+};

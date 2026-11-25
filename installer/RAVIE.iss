@@ -45,6 +45,7 @@ Name: "anthem"; Description: "Anthem - accords et arpeges eurodance"; Types: ful
 Name: "verdict"; Description: "Verdict - analyse de mastering"; Types: full custom
 Name: "hoover"; Description: "Hoover - leads hardcore / gabber / tekno"; Types: full custom
 Name: "euclide"; Description: "Euclide - boite a rythmes euclidienne"; Types: full custom
+Name: "prism"; Description: "Prism - visuels qui reagissent au son"; Types: full custom
 
 [Files]
 Source: "{#StageDir}\RAVIE Acid303.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Acid303.vst3"; Components: acid303; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -57,3 +58,4 @@ Source: "{#StageDir}\RAVIE Anthem.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Ant
 Source: "{#StageDir}\RAVIE Verdict.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Verdict.vst3"; Components: verdict; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Hoover.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Hoover.vst3"; Components: hoover; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Euclide.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Euclide.vst3"; Components: euclide; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Prism.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Prism.vst3"; Components: prism; Flags: recursesubdirs createallsubdirs ignoreversion
