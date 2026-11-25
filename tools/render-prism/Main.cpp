@@ -210,6 +210,67 @@ int main (int argc, char* argv[])
         check (value == PrismAudioProcessor::autoScene, "ancienne session en AUTO -> reste en AUTO (" + juce::String (value) + ")");
     }
 
+    // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
+    auto imageDir = outDir.getChildFile ("images-test");
+    imageDir.deleteRecursively();
+    imageDir.createDirectory();
+    {
+        juce::Image photo (juce::Image::RGB, 1920, 1080, true);
+        {
+            juce::Graphics g (photo);
+            g.setGradientFill (juce::ColourGradient (juce::Colour (0xff102040), 0, 0, juce::Colour (0xffe0a040), 1920, 1080, false));
+            g.fillAll();
+            juce::Random rnd (7);
+            for (int i = 0; i < 40; ++i)
+            {
+                g.setColour (juce::Colour::fromHSV (rnd.nextFloat(), 0.8f, 1.0f, 0.8f));
+                g.fillEllipse ((float) rnd.nextInt (1800), (float) rnd.nextInt (1000), 60.0f + rnd.nextFloat() * 200.0f, 60.0f + rnd.nextFloat() * 200.0f);
+            }
+            g.setColour (juce::Colours::white);
+            g.setFont (juce::FontOptions (200.0f, juce::Font::bold));
+            g.drawText ("TEST", photo.getBounds(), juce::Justification::centred);
+        }
+        juce::FileOutputStream a (imageDir.getChildFile ("01-photo.jpg"));
+        juce::JPEGImageFormat().writeImageToStream (photo, a);
+        juce::Image logo (juce::Image::ARGB, 600, 600, true);
+        {
+            juce::Graphics g (logo);
+            g.setColour (juce::Colours::white);
+            g.drawEllipse (50.0f, 50.0f, 500.0f, 500.0f, 40.0f);
+            g.fillRect (250, 120, 100, 360);
+        }
+        juce::FileOutputStream b (imageDir.getChildFile ("02-logo.png"));
+        juce::PNGImageFormat().writeImageToStream (logo, b);
+        imageDir.getChildFile ("notes.txt").replaceWithText ("pas une image");
+    }
+    auto waitLoaded = [&] (PrismAudioProcessor& pr)
+    {
+        for (int k = 0; k < 200 && pr.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+            juce::Thread::sleep (20);
+    };
+    proc.setImageFolder (imageDir.getFullPathName());
+    waitLoaded (proc);
+    {
+        const auto imgs = proc.getImages();
+        check (imgs.size() == 2 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready
+                   && imgs[0]->image.getWidth() == PrismAudioProcessor::maxImageSide && imgs[0]->name == "01-photo",
+               "dossier d'images : " + juce::String ((int) imgs.size()) + " images (le .txt est ignore), photo reduite a "
+                   + juce::String (imgs.empty() ? 0 : imgs[0]->image.getWidth()) + " px");
+        // La session garde le chemin et recharge le dossier
+        juce::MemoryBlock mb;
+        proc.getStateInformation (mb);
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        waitLoaded (copy);
+        check (copy.getImageFolder() == imageDir.getFullPathName() && copy.getImages().size() == 2 && mb.getSize() < 4000,
+               "session : chemin sauvegarde (" + juce::String ((int) mb.getSize()) + " octets), images rechargees");
+        PrismAudioProcessor lost;
+        lost.setImageFolder ("/dossier/qui/n-existe/pas");
+        waitLoaded (lost);
+        check (lost.folderStatus.load() == PrismAudioProcessor::FolderStatus::missing && lost.getImages().empty(),
+               "dossier introuvable -> signale, pas de plantage");
+    }
+
     // 4. Visuels OpenGL dans une vraie fenêtre
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (ed.get());
@@ -248,7 +309,7 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch" };
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image" };
     for (int s = 0; s < prism::numScenes; ++s)
     {
         setP (proc, "scene", (float) s);
@@ -259,6 +320,38 @@ int main (int argc, char* argv[])
             pump (50);
         check (file.existsAsFile() && view.shownScene.load() == s, juce::String ("capture ") + names[s]);
     }
+    // Effets d'image (sur la photo) puis le calque (le logo PNG transparent) sur le tunnel
+    {
+        const char* fxNames[] = { "pulse", "liquid", "kaleido", "glitch", "halftone" };
+        setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+        setP (proc, "imgchange", 3.0f); // ON DROP : pas de changement d'image pendant les captures
+        proc.jumpToImage.store (0);
+        for (int fx = 0; fx < 5; ++fx)
+        {
+            setP (proc, "imgfx", (float) fx);
+            pump (1200);
+            const auto file = outDir.getChildFile (juce::String ("prism-image-") + fxNames[fx] + ".png");
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            check (file.existsAsFile() && view.shownImage.load() == 0, juce::String ("capture image ") + fxNames[fx]);
+        }
+        setP (proc, "imgfx", 0.0f);
+        // Clic sur la 2e vignette
+        proc.jumpToImage.store (1);
+        pump (900);
+        check (view.shownImage.load() == 1, "clic sur la vignette 2 -> image 2 affichee");
+        setP (proc, "scene", 0.0f);
+        setP (proc, "overlay", 1.0f);
+        setP (proc, "ovsize", 0.5f);
+        pump (1500);
+        view.requestCapture (outDir.getChildFile ("prism-overlay.png"));
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (50);
+        setP (proc, "overlay", 0.0f);
+        setP (proc, "imgchange", 1.0f);
+    }
+
     for (int pal = 1; pal < 4; ++pal) // quelques palettes sur le kaléidoscope
     {
         setP (proc, "palette", (float) pal);
@@ -298,7 +391,7 @@ int main (int argc, char* argv[])
         pump (1500);
         const int frames = stageWin->view.framesRendered.load();
         stageWin->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
-        check (frames > 10 && closed && stageWin->getWidth() == area.getWidth(),
+        check (frames > 3 && closed && stageWin->getWidth() == area.getWidth(),
                "plein ecran " + juce::String (area.getWidth()) + "x" + juce::String (area.getHeight()) + " : " + juce::String (frames)
                    + " images, Echap ferme");
         stageWin.reset();

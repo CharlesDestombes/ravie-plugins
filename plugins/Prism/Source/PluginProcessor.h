@@ -6,16 +6,27 @@
 
 #include <array>
 #include <atomic>
+#include <map>
+#include <memory>
+#include <vector>
+
+/** Une image du dossier : décodée et réduite (pour l'affichage), et sa vignette. */
+struct PrismImage
+{
+    juce::String id; // chemin + date de modification
+    juce::Image image, thumbnail;
+    juce::String name;
+};
 
 /**
     PRISM : visuels qui réagissent au son. Le son traverse le plugin sans aucune modification ;
     le processeur ne fait qu'analyser (kick, hats, bandes) et noter la position d'Ableton.
 */
-class PrismAudioProcessor : public juce::AudioProcessor
+class PrismAudioProcessor : public juce::AudioProcessor, private juce::Thread
 {
 public:
     PrismAudioProcessor();
-    ~PrismAudioProcessor() override = default;
+    ~PrismAudioProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -58,10 +69,31 @@ public:
     /** Copie les n derniers échantillons (n <= ringSize), du plus ancien au plus récent. */
     void copyRecent (float* left, float* right, int n) const noexcept;
 
-    static constexpr int autoScene = 7; // index du mode AUTO dans le paramètre "scene"
+    static constexpr int imageScene = 7, autoScene = 8; // index dans le paramètre "scene"
+
+    // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
+    static constexpr int maxImages = 64, maxImageSide = 1280;
+    /** Change de dossier (chaîne vide = aucun) et lance le chargement. */
+    void setImageFolder (const juce::String& path);
+    juce::String getImageFolder() const;
+    /** Recharge le dossier (pour prendre en compte des images ajoutées). */
+    void reloadImages();
+    std::vector<std::shared_ptr<const PrismImage>> getImages() const;
+    std::atomic<int> imageVersion { 0 };
+    std::atomic<int> jumpToImage { -1 }; // clic sur une vignette : afficher cette image tout de suite
+    enum class FolderStatus { none, loading, ready, missing, empty };
+    std::atomic<FolderStatus> folderStatus { FolderStatus::none };
+    static bool isImageFile (const juce::File& f);
 
 private:
+    void run() override; // chargement des images
+    static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
+
     prism::Analyzer analyzer;
+    juce::CriticalSection imageLock;
+    std::vector<std::shared_ptr<const PrismImage>> images;
+    std::map<juce::String, std::shared_ptr<const PrismImage>> imageCache; // évite de redécoder au rechargement
+    juce::String loadingFolder;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessor)
 };

@@ -402,6 +402,8 @@ void VisualView::newOpenGLContextCreated()
     skyProg = makeProgram (shaders::quadVertex, shaders::skyFragment);
     lasersProg = makeProgram (shaders::quadVertex, shaders::lasersFragment);
     glitchProg = makeProgram (shaders::quadVertex, shaders::glitchFragment);
+    imageProg = makeProgram (shaders::quadVertex, shaders::imageFragment);
+    overlayProg = makeProgram (shaders::quadVertex, shaders::overlayFragment);
     logoTexture.loadImage (logoImage);
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
@@ -425,6 +427,10 @@ void VisualView::openGLContextClosing()
     skyProg.reset();
     lasersProg.reset();
     glitchProg.reset();
+    imageProg.reset();
+    overlayProg.reset();
+    gpuImages.clear();
+    seenImageVersion = -1;
     logoTexture.release();
     for (auto& f : fbo)
         f.release();
@@ -462,6 +468,10 @@ void VisualView::updateDrive (double now, float dt)
     drive.seenKicks = kicks;
     if (drive.newKicks > 0)
     {
+        // Un « drop » : le kick revient après au moins 1,5 s de silence du kick
+        if (now - lastKickTime > 1.5 && lastKickTime > 0.0)
+            ++dropCount;
+        lastKickTime = now;
         const float s = f.kickStrength.load();
         drive.kickStrength = s;
         drive.move = juce::jmax (drive.move, 0.55f + 0.45f * s);
@@ -500,6 +510,66 @@ void VisualView::updateDrive (double now, float dt)
     drive.time = now;
 }
 
+VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismImage>& img)
+{
+    if (img == nullptr)
+        return nullptr;
+    auto& g = gpuImages[img->id];
+    if (g.texture == nullptr)
+    {
+        g.texture = std::make_unique<juce::OpenGLTexture>();
+        g.texture->loadImage (img->image);
+        g.aspect = (float) img->image.getWidth() / (float) juce::jmax (1, img->image.getHeight());
+    }
+    g.lastUsedFrame = frameCounter;
+    return &g;
+}
+
+void VisualView::updateImageChoice (double now)
+{
+    juce::ignoreUnused (now);
+    const int version = processor.imageVersion.load();
+    if (version != seenImageVersion)
+    {
+        seenImageVersion = version;
+        glImages = processor.getImages();
+        previousImage = -1;
+        imageTransition = 1.0f;
+    }
+    const int n = (int) glImages.size();
+    if (n == 0)
+    {
+        shownImage.store (-1);
+        return;
+    }
+    // Quelle image ? Toutes les N mesures, ou au drop
+    static constexpr int bars[] = { 4, 8, 16 };
+    const int mode = (int) processor.apvts.getRawParameterValue ("imgchange")->load();
+    long long block = mode < 3 ? (long long) std::floor (drive.beats / (4.0 * bars[juce::jlimit (0, 2, mode)])) : (long long) dropCount;
+    if (const int jump = processor.jumpToImage.exchange (-1); jump >= 0 && jump < n)
+        imageOffset = jump - (int) (((block % n) + n) % n); // clic sur une vignette
+    const int target = (int) ((((block + imageOffset) % n) + n) % n);
+    if (block != lastImageBlock || target != imageIndex)
+    {
+        if (lastImageBlock >= 0 && target != imageIndex)
+        {
+            previousImage = imageIndex;
+            imageTransition = 0.0f;
+            ++changeCount;
+        }
+        lastImageBlock = block;
+        imageIndex = target;
+    }
+    shownImage.store (imageIndex);
+
+    // On libère les textures qui ne servent plus depuis un moment (mémoire de la carte graphique)
+    for (auto it = gpuImages.begin(); it != gpuImages.end();)
+        if (frameCounter - it->second.lastUsedFrame > 240)
+            it = gpuImages.erase (it);
+        else
+            ++it;
+}
+
 int VisualView::chooseScene()
 {
     const int scene = (int) processor.apvts.getRawParameterValue ("scene")->load();
@@ -508,7 +578,8 @@ int VisualView::chooseScene()
     static constexpr int bars[] = { 4, 8, 16, 32 };
     const int every = bars[juce::jlimit (0, 3, (int) processor.apvts.getRawParameterValue ("autobars")->load())];
     const auto block = (long long) std::floor (drive.beats / (4.0 * every));
-    return (int) (((block % numScenes) + numScenes) % numScenes);
+    const int count = glImages.empty() ? numScenes - 1 : numScenes; // pas de scène IMAGE sans images
+    return (int) (((block % count) + count) % count);
 }
 
 void VisualView::renderOpenGL()
@@ -524,7 +595,10 @@ void VisualView::renderOpenGL()
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     const float dt = lastFrame > 0.0 ? (float) juce::jlimit (0.0, 0.1, now - lastFrame) : 1.0f / 60.0f;
     lastFrame = now;
+    ++frameCounter;
     updateDrive (now, dt);
+    updateImageChoice (now);
+    imageTransition = juce::jmin (1.0f, imageTransition + dt / 0.45f);
 
     const float scale = (float) context.getRenderingScale();
     const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
@@ -604,6 +678,7 @@ void VisualView::renderOpenGL()
             case scope: fade = 0.45f + 0.45f * trails; zoom = 1.006f + 0.02f * drive.move; rot = 0.002f; break;
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
             case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
+            case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
         }
         feedbackProg->use();
@@ -714,6 +789,59 @@ void VisualView::renderOpenGL()
         f1 (*glitchProg, "uSeed", glitchSeed);
         f1 (*glitchProg, "uLogoAspect", (float) logoImage.getWidth() / (float) logoImage.getHeight());
         drawQuad (*glitchProg);
+    }
+    else if (scene == image && imageProg != nullptr)
+    {
+        const int n = (int) glImages.size();
+        auto* a = n > 0 ? textureFor (glImages[(size_t) imageIndex]) : nullptr;
+        auto* prevTex = (n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
+        const int fxParam = (int) get ("imgfx");
+        const int fx = fxParam == 5 ? changeCount % 5 : fxParam;              // MIX : un effet par image
+        const int fxB = fxParam == 5 ? (changeCount + 4) % 5 : fxParam;
+        glBlendEquation (GL_MAX);
+        imageProg->use();
+        common (*imageProg);
+        glActiveTexture (GL_TEXTURE0);
+        if (a != nullptr) a->texture->bind(); else logoTexture.bind();      // sans image : le logo RΛVIE
+        glActiveTexture (GL_TEXTURE1);
+        if (prevTex != nullptr) prevTex->texture->bind(); else if (a != nullptr) a->texture->bind(); else logoTexture.bind();
+        glActiveTexture (GL_TEXTURE0);
+        const float logoAspect = (float) logoImage.getWidth() / (float) logoImage.getHeight();
+        juce::OpenGLShaderProgram::Uniform (*imageProg, "uImgA").set (0);
+        juce::OpenGLShaderProgram::Uniform (*imageProg, "uImgB").set (1);
+        f1 (*imageProg, "uAspA", a != nullptr ? a->aspect : logoAspect);
+        f1 (*imageProg, "uAspB", prevTex != nullptr ? prevTex->aspect : (a != nullptr ? a->aspect : logoAspect));
+        f1 (*imageProg, "uMix", prevTex != nullptr ? imageTransition : 1.0f);
+        f1 (*imageProg, "uFx", (float) fx);
+        f1 (*imageProg, "uFxB", (float) fxB);
+        f1 (*imageProg, "uFit", a != nullptr ? get ("imgfit") : 1.0f);
+        f1 (*imageProg, "uTrans", prevTex != nullptr ? 1.0f - imageTransition : 0.0f);
+        f1 (*imageProg, "uSeed", glitchSeed);
+        f1 (*imageProg, "uSegments", segments);
+        f1 (*imageProg, "uRot", kRot);
+        drawQuad (*imageProg);
+    }
+
+    // Calque : l'image en cours (ou le logo) par-dessus les autres scènes
+    if (get ("overlay") > 0.5f && scene != image && overlayProg != nullptr)
+    {
+        auto* a = glImages.empty() ? nullptr : textureFor (glImages[(size_t) juce::jlimit (0, (int) glImages.size() - 1, imageIndex)]);
+        glEnable (GL_BLEND);
+        glBlendEquation (GL_FUNC_ADD);
+        glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        overlayProg->use();
+        glActiveTexture (GL_TEXTURE0);
+        if (a != nullptr) a->texture->bind(); else logoTexture.bind();
+        juce::OpenGLShaderProgram::Uniform (*overlayProg, "uImg").set (0);
+        juce::OpenGLShaderProgram::Uniform (*overlayProg, "uRes").set ((float) w, (float) h);
+        f1 (*overlayProg, "uAsp", a != nullptr ? a->aspect : (float) logoImage.getWidth() / (float) logoImage.getHeight());
+        f1 (*overlayProg, "uSize", 0.12f + 0.85f * get ("ovsize"));
+        f1 (*overlayProg, "uOpacity", get ("ovopacity"));
+        f1 (*overlayProg, "uMove", drive.move);
+        f1 (*overlayProg, "uFlash", drive.flash);
+        f1 (*overlayProg, "uTint", a != nullptr ? 0.0f : 0.85f);
+        c3 (*overlayProg, "uCol3", pal.c3.interpolatedWith (pal.c1, 0.35f));
+        drawQuad (*overlayProg);
     }
     glBlendEquation (GL_FUNC_ADD);
     glDisable (GL_BLEND);

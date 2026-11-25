@@ -14,7 +14,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "AUTO" }, autoScene));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO" }, 0));
@@ -23,15 +23,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     number ("trails", "Trails", 0.5f);
     number ("intensity", "Intensity", 0.7f);
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "safe", 1 }, "Flash Safe", true));
+
+    // Images
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfx", 1 }, "Image FX",
+                                                        StringArray { "PULSE", "LIQUID", "KALEIDO", "GLITCH", "HALFTONE", "MIX" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgchange", 1 }, "Image Change",
+                                                        StringArray { "4 BARS", "8 BARS", "16 BARS", "ON DROP" }, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfit", 1 }, "Image Fit", StringArray { "COVER", "FIT" }, 0));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "overlay", 1 }, "Overlay", false));
+    number ("ovsize", "Overlay Size", 0.35f);
+    number ("ovopacity", "Overlay Opacity", 0.85f);
     return layout;
 }
 
 PrismAudioProcessor::PrismAudioProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
                                        .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      juce::Thread ("Prism images"),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
 }
+
+PrismAudioProcessor::~PrismAudioProcessor() { stopThread (4000); }
 
 bool PrismAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -91,10 +104,127 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
 }
 
+//==============================================================================
+bool PrismAudioProcessor::isImageFile (const juce::File& f)
+{
+    return f.hasFileExtension ("png;jpg;jpeg;gif;bmp");
+}
+
+std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f)
+{
+    auto img = juce::ImageFileFormat::loadFrom (f);
+    if (! img.isValid())
+        return nullptr;
+    img = img.convertedToFormat (juce::Image::ARGB);
+    // On réduit les grandes photos : la mémoire et la carte graphique restent tranquilles
+    const int longest = juce::jmax (img.getWidth(), img.getHeight());
+    if (longest > maxImageSide)
+    {
+        const double k = (double) maxImageSide / longest;
+        img = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * k)), juce::jmax (1, juce::roundToInt (img.getHeight() * k)),
+                            juce::Graphics::highResamplingQuality);
+    }
+    auto entry = std::make_shared<PrismImage>();
+    entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+    entry->name = f.getFileNameWithoutExtension();
+    entry->image = img;
+    const double tk = 160.0 / juce::jmax (img.getWidth(), img.getHeight());
+    entry->thumbnail = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * tk)), juce::jmax (1, juce::roundToInt (img.getHeight() * tk)),
+                                     juce::Graphics::mediumResamplingQuality);
+    return entry;
+}
+
+void PrismAudioProcessor::setImageFolder (const juce::String& path)
+{
+    apvts.state.setProperty ("imageFolder", path, nullptr);
+    reloadImages();
+}
+
+juce::String PrismAudioProcessor::getImageFolder() const
+{
+    return apvts.state.getProperty ("imageFolder").toString();
+}
+
+void PrismAudioProcessor::reloadImages()
+{
+    stopThread (4000);
+    {
+        const juce::ScopedLock sl (imageLock);
+        loadingFolder = getImageFolder();
+    }
+    if (loadingFolder.isEmpty())
+    {
+        const juce::ScopedLock sl (imageLock);
+        images.clear();
+        folderStatus.store (FolderStatus::none);
+        imageVersion.fetch_add (1);
+        return;
+    }
+    folderStatus.store (FolderStatus::loading);
+    startThread (juce::Thread::Priority::low);
+}
+
+void PrismAudioProcessor::run()
+{
+    juce::String path;
+    {
+        const juce::ScopedLock sl (imageLock);
+        path = loadingFolder;
+    }
+    const juce::File folder (path);
+    if (! folder.isDirectory())
+    {
+        const juce::ScopedLock sl (imageLock);
+        images.clear();
+        folderStatus.store (FolderStatus::missing);
+        imageVersion.fetch_add (1);
+        return;
+    }
+    auto files = folder.findChildFiles (juce::File::findFiles, false);
+    files.removeIf ([] (const juce::File& f) { return ! isImageFile (f) || f.isHidden(); });
+    files.sort(); // ordre alphabétique : 01-..., 02-... pour choisir l'ordre du diaporama
+
+    std::vector<std::shared_ptr<const PrismImage>> loaded;
+    std::map<juce::String, std::shared_ptr<const PrismImage>> cache;
+    {
+        const juce::ScopedLock sl (imageLock);
+        cache = imageCache;
+    }
+    for (const auto& f : files)
+    {
+        if (threadShouldExit())
+            return;
+        if ((int) loaded.size() >= maxImages)
+            break;
+        const auto id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+        if (auto it = cache.find (id); it != cache.end())
+        {
+            loaded.push_back (it->second);
+            continue;
+        }
+        if (auto entry = loadImageFile (f))
+            loaded.push_back (entry);
+    }
+    const juce::ScopedLock sl (imageLock);
+    imageCache.clear();
+    for (auto& e : loaded)
+        imageCache[e->id] = e;
+    images = std::move (loaded);
+    folderStatus.store (images.empty() ? FolderStatus::empty : FolderStatus::ready);
+    imageVersion.fetch_add (1);
+}
+
+std::vector<std::shared_ptr<const PrismImage>> PrismAudioProcessor::getImages() const
+{
+    const juce::ScopedLock sl (imageLock);
+    return images;
+}
+
+//==============================================================================
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    auto state = apvts.copyState();
-    state.setProperty ("version", 2, nullptr);
+    auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
+    state.setProperty ("version", 3, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -105,12 +235,20 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    // Version 1 (3 scènes) : AUTO était l'index 3, c'est maintenant SCOPE -> on remet AUTO
-    if ((int) state.getProperty ("version", 1) < 2)
+    // Anciennes versions : AUTO était l'index 3 (v1) puis 7 (v2), il est maintenant à 8
+    const int version = (int) state.getProperty ("version", 1);
+    if (version < 3)
         for (auto child : state)
-            if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == 3)
-                child.setProperty ("value", autoScene, nullptr);
+            if (child.getProperty ("id").toString() == "scene")
+            {
+                const int v = (int) child.getProperty ("value");
+                if ((version < 2 && v == 3) || (version == 2 && v == 7))
+                    child.setProperty ("value", autoScene, nullptr);
+            }
+    const auto previousFolder = getImageFolder();
     apvts.replaceState (state);
+    if (getImageFolder() != previousFolder || folderStatus.load() == FolderStatus::none)
+        reloadImages();
 }
 
 juce::AudioProcessorEditor* PrismAudioProcessor::createEditor() { return new ravie::ui::EditorShell<PrismAudioProcessorEditor> (*this); }

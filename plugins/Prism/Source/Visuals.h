@@ -20,6 +20,7 @@ enum Scene
     terrain,
     lasers,
     glitch,
+    image,
     numScenes
 };
 
@@ -127,7 +128,7 @@ private:
     PrismAudioProcessor& processor;
     juce::OpenGLContext context;
     std::unique_ptr<juce::OpenGLShaderProgram> feedbackProg, postProg, tunnelProg, kaleidoProg, ringsProg, particleProg;
-    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
     GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;
@@ -152,6 +153,27 @@ private:
 
     // LASERS
     float laserSweep = 0.0f, laserCount = 8.0f;
+
+    // IMAGE et calque : seules les images affichées sont envoyées à la carte graphique
+    struct GpuImage
+    {
+        std::unique_ptr<juce::OpenGLTexture> texture;
+        float aspect = 1.0f;
+        int lastUsedFrame = 0;
+    };
+    GpuImage* textureFor (const std::shared_ptr<const PrismImage>& img);
+    void updateImageChoice (double now);
+    std::map<juce::String, GpuImage> gpuImages;
+    std::vector<std::shared_ptr<const PrismImage>> glImages;
+    int seenImageVersion = -1, imageIndex = 0, previousImage = -1, imageOffset = 0, changeCount = 0, dropCount = 0, frameCounter = 0;
+    long long lastImageBlock = -1;
+    float imageTransition = 1.0f;
+    double lastKickTime = 0.0;
+
+public:
+    std::atomic<int> shownImage { -1 }; // image affichée (vignette surlignée dans l'interface)
+
+private:
 
     Drive drive;
     ParticleField field;

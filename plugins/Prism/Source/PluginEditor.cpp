@@ -5,8 +5,125 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE" };
 } // namespace
+
+//==============================================================================
+void PrismLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float minSliderPos,
+                                         float maxSliderPos, juce::Slider::SliderStyle style, juce::Slider& slider)
+{
+    if (style != juce::Slider::LinearBar)
+    {
+        RavieLookAndFeel::drawLinearSlider (g, x, y, width, height, sliderPos, minSliderPos, maxSliderPos, style, slider);
+        return;
+    }
+    using namespace colours;
+    auto r = juce::Rectangle<float> ((float) x, (float) y, (float) width, (float) height).reduced (0.5f);
+    g.setColour (panelLight);
+    g.fillRect (r);
+    const float to = juce::jlimit (r.getX(), r.getRight(), sliderPos);
+    g.setColour (slider.isEnabled() ? accentDim.brighter (0.25f) : outline);
+    g.fillRect (juce::Rectangle<float> (r.getX(), r.getY() + 1.0f, to - r.getX(), r.getHeight() - 2.0f));
+    g.setColour (slider.isEnabled() ? accent : outlineStrong);
+    g.fillRect (juce::Rectangle<float> (to - 1.0f, r.getY() + 1.0f, 2.0f, r.getHeight() - 2.0f));
+    g.setColour (slider.isMouseOverOrDragging() ? accent : outlineStrong);
+    g.drawRect (r, 1.0f);
+}
+
+juce::Label* PrismLookAndFeel::createSliderTextBox (juce::Slider& s)
+{
+    auto* l = RavieLookAndFeel::createSliderTextBox (s);
+    if (s.getSliderStyle() == juce::Slider::LinearBar)
+    {
+        l->setFont (monoFont (11.0f, true));
+        l->setJustificationType (juce::Justification::centred);
+        l->setColour (juce::Label::textColourId, colours::text);
+        l->setColour (juce::Label::backgroundColourId, juce::Colours::transparentBlack);
+        l->setColour (juce::Label::outlineColourId, juce::Colours::transparentBlack);
+    }
+    return l;
+}
+
+//==============================================================================
+void ImageStrip::timerCallback()
+{
+    const int v = processor.imageVersion.load();
+    const int shown = shownIndex();
+    if (v != seenVersion || shown != lastShown)
+    {
+        seenVersion = v;
+        lastShown = shown;
+        images = processor.getImages();
+        repaint();
+    }
+    else if (processor.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading)
+        repaint();
+}
+
+juce::Rectangle<float> ImageStrip::cellBounds (int index) const
+{
+    const float h = (float) getHeight(), w = h * 1.5f;
+    return { (float) index * (w + 6.0f), 0.0f, w, h };
+}
+
+void ImageStrip::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto status = processor.folderStatus.load();
+    if (images.empty())
+    {
+        g.setColour (outline);
+        const float dash[] = { 4.0f, 4.0f };
+        auto r = getLocalBounds().toFloat().reduced (1.0f);
+        g.drawDashedLine ({ r.getX(), r.getY(), r.getRight(), r.getY() }, dash, 2);
+        g.drawDashedLine ({ r.getX(), r.getBottom(), r.getRight(), r.getBottom() }, dash, 2);
+        g.setColour (textDim);
+        g.setFont (monoFont (11.0f, true));
+        juce::String text = "GLISSE UN DOSSIER D'IMAGES ICI (OU DOSSIER...)  //  PNG, JPG";
+        if (status == PrismAudioProcessor::FolderStatus::loading)
+            text = "CHARGEMENT DES IMAGES...";
+        else if (status == PrismAudioProcessor::FolderStatus::missing)
+            text = "DOSSIER INTROUVABLE SUR CET ORDI : PRISM AFFICHE LE LOGO";
+        else if (status == PrismAudioProcessor::FolderStatus::empty)
+            text = "AUCUNE IMAGE PNG / JPG DANS CE DOSSIER";
+        g.drawText (text, getLocalBounds(), juce::Justification::centred);
+        return;
+    }
+    const int shown = shownIndex();
+    int drawn = 0;
+    for (int i = 0; i < (int) images.size(); ++i)
+    {
+        auto cell = cellBounds (i);
+        if (cell.getRight() > (float) getWidth() - 50.0f && i < (int) images.size() - 1)
+            break;
+        g.setColour (background);
+        g.fillRect (cell);
+        const auto& th = images[(size_t) i]->thumbnail;
+        g.drawImage (th, cell.reduced (2.0f), juce::RectanglePlacement::centred);
+        g.setColour (i == shown ? accentBright : outlineStrong);
+        g.drawRect (cell, i == shown ? 2.0f : 1.0f);
+        g.setColour (highlight.withAlpha (0.8f));
+        g.setFont (monoFont (9.0f, true));
+        g.drawText (juce::String (i + 1), cell.reduced (4.0f, 2.0f), juce::Justification::bottomLeft);
+        ++drawn;
+    }
+    if (drawn < (int) images.size())
+    {
+        g.setColour (textDim);
+        g.setFont (monoFont (12.0f, true));
+        g.drawText ("+" + juce::String ((int) images.size() - drawn), getLocalBounds().removeFromRight (46), juce::Justification::centred);
+    }
+}
+
+void ImageStrip::mouseUp (const juce::MouseEvent& e)
+{
+    for (int i = 0; i < (int) images.size(); ++i)
+        if (cellBounds (i).contains (e.position))
+        {
+            processor.jumpToImage.store (i);
+            return;
+        }
+}
 
 //==============================================================================
 void MeterView::timerCallback()
@@ -102,7 +219,8 @@ bool StageWindow::keyPressed (const juce::KeyPress& key)
 //==============================================================================
 PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p), view (p), meters (p),
-      sceneSelector (*p.apvts.getParameter ("scene"), 4)
+      sceneSelector (*p.apvts.getParameter ("scene"), 5),
+      strip (p, [this] { return (stage != nullptr ? stage->view : view).shownImage.load(); })
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;
@@ -139,8 +257,49 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (nowLabel);
     refreshScreens();
 
+    // Images
+    addAndMakeVisible (strip);
+    for (auto* b : { &folderButton, &reloadButton, &clearButton })
+        addAndMakeVisible (b);
+    folderButton.setTooltip ("Choisir le dossier d'images. Le projet garde seulement son chemin : les images restent dans ton dossier.");
+    reloadButton.setTooltip ("Relire le dossier (apres y avoir ajoute ou retire des images)");
+    clearButton.setTooltip ("Ne plus utiliser de dossier d'images");
+    folderButton.onClick = [this] { chooseFolder(); };
+    reloadButton.onClick = [this] { processor.reloadImages(); };
+    clearButton.onClick = [this] { processor.setImageFolder ({}); };
+    folderLabel.setFont (monoFont (10.0f, true));
+    folderLabel.setColour (juce::Label::textColourId, colours::textDim);
+    folderLabel.setMinimumHorizontalScale (0.6f);
+    addAndMakeVisible (folderLabel);
+    strip.setTooltip ("Clic sur une image = l'afficher tout de suite. L'ordre suit le nom des fichiers (01-..., 02-...).");
+
+    fxChoice.attach (*this, s, "imgfx", "IMAGE FX");
+    changeChoice.attach (*this, s, "imgchange", "CHANGE");
+    fitChoice.attach (*this, s, "imgfit", "FIT");
+    fxChoice.box.setTooltip ("Effet sur l'image. MIX : un effet different a chaque changement d'image");
+    changeChoice.box.setTooltip ("Quand passer a l'image suivante : toutes les 4, 8 ou 16 mesures, ou quand le kick revient apres un break (ON DROP)");
+    fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
+    overlayToggle.attach (*this, s, "overlay", "OVERLAY");
+    overlayToggle.button.setTooltip ("Calque : l'image en cours (ou le logo RAVIE s'il n'y a pas d'images) par-dessus les autres scenes");
+    for (auto* sl : { &overlaySize, &overlayOpacity })
+    {
+        sl->setSliderSnapsToMousePosition (false);
+        sl->setMouseDragSensitivity (180);
+        sl->setTextBoxIsEditable (false);
+        sl->setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+        addAndMakeVisible (sl);
+    }
+    sizeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "ovsize", overlaySize);
+    opacityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "ovopacity", overlayOpacity);
+    overlaySize.textFromValueFunction = [] (double v) { return "SIZE " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    overlayOpacity.textFromValueFunction = [] (double v) { return "OPACITY " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    overlaySize.updateText();
+    overlayOpacity.updateText();
+    overlaySize.setTooltip ("Taille du calque");
+    overlayOpacity.setTooltip ("Opacite du calque");
+
     startTimerHz (8);
-    setSize (1280, 728);
+    setSize (1280, 848);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -165,6 +324,56 @@ void PrismAudioProcessorEditor::refreshScreens()
     // Par défaut : le dernier écran (souvent le vidéoprojecteur / l'écran externe)
     screenBox.setSelectedId (previous > 0 && previous <= displays.size() ? previous : juce::jmax (1, displays.size()),
                              juce::dontSendNotification);
+}
+
+void PrismAudioProcessorEditor::chooseFolder()
+{
+    const auto current = processor.getImageFolder();
+    const auto start = current.isNotEmpty() && juce::File (current).isDirectory() ? juce::File (current)
+                                                                                     : juce::File::getSpecialLocation (juce::File::userPicturesDirectory);
+    chooser = std::make_unique<juce::FileChooser> ("Dossier d'images pour PRISM", start);
+    chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                          [safe = juce::Component::SafePointer<PrismAudioProcessorEditor> (this)] (const juce::FileChooser& fc)
+                          {
+                              if (safe == nullptr)
+                                  return;
+                              const auto f = fc.getResult();
+                              if (f.isDirectory())
+                                  safe->processor.setImageFolder (f.getFullPathName());
+                          });
+}
+
+bool PrismAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (const auto& path : files)
+    {
+        const juce::File f (path);
+        if (f.isDirectory() || PrismAudioProcessor::isImageFile (f))
+            return true;
+    }
+    return false;
+}
+
+void PrismAudioProcessorEditor::filesDropped (const juce::StringArray& files, int, int)
+{
+    dragHover = false;
+    repaint();
+    // Un dossier -> ce dossier ; des images -> le dossier qui les contient
+    for (const auto& path : files)
+    {
+        const juce::File f (path);
+        if (f.isDirectory())
+        {
+            processor.setImageFolder (f.getFullPathName());
+            return;
+        }
+    }
+    for (const auto& path : files)
+        if (PrismAudioProcessor::isImageFile (juce::File (path)))
+        {
+            processor.setImageFolder (juce::File (path).getParentDirectory().getFullPathName());
+            return;
+        }
 }
 
 void PrismAudioProcessorEditor::openStage()
@@ -201,29 +410,96 @@ void PrismAudioProcessorEditor::timerCallback()
     nowLabel.setText ((autoMode ? "AUTO > " : "") + juce::String (sceneNames[shown]), juce::dontSendNotification);
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
+
+    const auto folder = processor.getImageFolder();
+    const int count = (int) processor.getImages().size();
+    const auto text = folder.isEmpty() ? juce::String ("AUCUN DOSSIER")
+                                       : juce::File (folder).getFileName().toUpperCase() + "  (" + juce::String (count) + " IMAGE" + (count > 1 ? "S" : "") + ")";
+    if (folderLabel.getText() != text)
+    {
+        folderLabel.setText (text, juce::dontSendNotification);
+        folderLabel.setTooltip (folder);
+    }
+    reloadButton.setEnabled (folder.isNotEmpty());
+    clearButton.setEnabled (folder.isNotEmpty());
+    const bool overlayOn = processor.apvts.getRawParameterValue ("overlay")->load() > 0.5f;
+    overlaySize.setEnabled (overlayOn);
+    overlayOpacity.setEnabled (overlayOn);
 }
 
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
-    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 7 SCENES");
+    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 8 SCENES + IMAGES");
     drawPanel (g, viewPanel.toFloat(), "VISUAL");
     drawPanel (g, scenePanel.toFloat(), "SCENE");
     drawPanel (g, reactPanel.toFloat(), "REACT");
     drawPanel (g, stagePanel.toFloat(), "STAGE");
     drawPanel (g, meterPanel.toFloat(), "LISTEN");
+    drawPanel (g, imagesPanel.toFloat(), "IMAGES");
+    drawPanel (g, imageFxPanel.toFloat(), "IMAGE FX / OVERLAY");
     drawSerialPlate (g, getLocalBounds(), "RVE-PR01 / V" + juce::String (JucePlugin_VersionString));
+}
+
+void PrismAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
+{
+    if (! dragHover)
+        return;
+    g.setColour (colours::accent.withAlpha (0.25f));
+    g.fillRect (getLocalBounds());
+    g.setColour (colours::accentBright);
+    g.drawRect (getLocalBounds().reduced (6), 3);
+    g.setColour (colours::highlight);
+    g.setFont (monoFont (22.0f, true));
+    g.drawText ("LACHE ICI : CE DOSSIER DEVIENT LA SOURCE D'IMAGES", getLocalBounds(), juce::Justification::centred);
 }
 
 void PrismAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (460);
+    viewPanel = area.removeFromTop (450);
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
         view.setBounds (r);
+    }
+    area.removeFromTop (10);
+
+    auto imagesRow = area.removeFromTop (120);
+    imagesPanel = imagesRow.removeFromLeft (700);
+    {
+        auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
+        auto line = r.removeFromTop (26);
+        folderButton.setBounds (line.removeFromLeft (110));
+        line.removeFromLeft (6);
+        reloadButton.setBounds (line.removeFromLeft (100));
+        line.removeFromLeft (6);
+        clearButton.setBounds (line.removeFromLeft (90));
+        line.removeFromLeft (12);
+        folderLabel.setBounds (line);
+        r.removeFromTop (6);
+        strip.setBounds (r);
+    }
+    imagesRow.removeFromLeft (10);
+    imageFxPanel = imagesRow;
+    {
+        auto r = imageFxPanel.reduced (22, 8).withTrimmedTop (16);
+        auto top = r.removeFromTop (44);
+        const int cw = (top.getWidth() - 24) / 3;
+        fxChoice.setBounds (top.removeFromLeft (cw));
+        top.removeFromLeft (12);
+        changeChoice.setBounds (top.removeFromLeft (cw));
+        top.removeFromLeft (12);
+        fitChoice.setBounds (top.removeFromLeft (cw));
+        r.removeFromTop (6);
+        auto line = r.removeFromTop (26);
+        overlayToggle.button.setBounds (line.removeFromLeft (130));
+        line.removeFromLeft (10);
+        const int bw = (line.getWidth() - 10) / 2;
+        overlaySize.setBounds (line.removeFromLeft (bw));
+        line.removeFromLeft (10);
+        overlayOpacity.setBounds (line);
     }
     area.removeFromTop (10);
 

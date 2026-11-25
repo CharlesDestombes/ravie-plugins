@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
@@ -653,7 +653,8 @@ position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
 ## Prism — visuels qui réagissent au son
 
 **En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys,
-l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 7 scènes OpenGL avec.
+l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 8 scènes OpenGL avec, dont
+une qui fait vivre tes propres images.
 
 ### Chemin du signal
 
@@ -666,7 +667,10 @@ son ─────────────────────────�
   └─ 8192 derniers échantillons ──► forme d'onde (SCOPE) + FFT 2048 points (TERRAIN)
                                    │  (atomiques, lus à chaque image)
                                    ▼
-  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH)
+  dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
+                                                                   ▼
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE)
+      + calque (image ou logo) par-dessus
       + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
 ```
 
@@ -708,6 +712,19 @@ son ─────────────────────────�
   certaines polices n'ont pas ce caractère). Le shader décale des tranches horizontales,
   déplace des blocs et sépare le rouge, le vert et le bleu, d'autant plus fort que le kick
   frappe.
+- **IMAGE** : le dossier est lu par un fil séparé (Ableton ne se fige pas sur de grosses
+  photos) ; les images sont réduites à 1280 px et gardées en mémoire, mais seules celles
+  affichées sont envoyées à la carte graphique (libérées après 4 s sans usage). La session ne
+  garde que le **chemin du dossier** : elle reste légère, et un dossier ajouté ou modifié est
+  pris en compte avec RECHARGER. L'image en cours est choisie par la mesure (bloc de 4, 8 ou
+  16 mesures) ou par les drops (le kick revient après 1,5 s d'absence) ; un clic sur une
+  vignette décale le diaporama pour l'afficher tout de suite. Un seul shader applique l'effet
+  à l'image courante et à la précédente pendant le fondu de 0,45 s (avec une rafale de
+  glitch). Coordonnées COVER / FIT : la hauteur de l'image à l'écran vaut
+  `max (1, ratio écran / ratio image)` ou `min (...)`. HALFTONE lit la luminosité au centre
+  de chaque cellule et dessine un disque de rayon √luminosité.
+- **Le calque** est dessiné après la scène en mélange prémultiplié (les PNG transparents
+  gardent leur détourage) ; sans dossier, c'est le logo, teinté par la palette.
 - **FLASH SAFE** sépare le *mouvement* (qui suit tous les kicks) de la *lumière* (flash de
   luminosité, limité à 3 par seconde, le seuil des recommandations sur l'épilepsie
   photosensible). Vérifié par l'outil de test : 8 flashs pour 25 kicks en 3 s.
@@ -716,6 +733,8 @@ son ─────────────────────────�
 
 - En soirée : PLEIN ECRAN sur le vidéoprojecteur, AUTO toutes les 16 mesures, TRAILS haut.
 - Pour un teaser Insta : GLITCH ou TERRAIN, capturé avec OBS.
+- Ta pochette en HALFTONE ou en KALEIDO, et ton logo détouré (PNG transparent) en OVERLAY
+  sur le tunnel ou les lasers : ça fait tout de suite « show signé ».
 - Si les visuels réagissent mal, regarde LISTEN : le voyant KICK doit clignoter en rythme.
 
 ---
@@ -835,7 +854,7 @@ Les outils de Shred, Strobe, Anthem, Verdict, Hoover et Euclide lancent leurs te
 ```bash
 HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
 EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
-PrismRender captures/                        # son intact, détection, bandes, anciennes sessions, limite de flashs, plein écran + capture des 7 scènes
+PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, limite de flashs, plein écran + captures des scènes, des effets d'image et du calque
 ```
 
 `PrismRender` ouvre une vraie fenêtre OpenGL : sous Linux sans écran, lance-le avec

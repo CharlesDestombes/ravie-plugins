@@ -376,4 +376,148 @@ void main()
     gl_FragColor = vec4 (col * uGain, 1.0);
 }
 )";
+// --- IMAGE : les images importées, avec 5 effets et une transition glitch --------------------
+inline const char* imageFragment = R"(
+varying vec2 vUv;
+uniform sampler2D uImgA;
+uniform sampler2D uImgB;
+uniform vec2 uRes;
+uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
+uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+
+float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+
+// Coordonnées écran centrées (hauteur 1) -> coordonnées image, en COVER (remplit) ou FIT (entière)
+vec2 toImage (vec2 p, float asp, float fit, float screenAsp)
+{
+    float h = fit < 0.5 ? max (1.0, screenAsp / asp) : min (1.0, screenAsp / asp);
+    return vec2 (p.x / (h * asp) + 0.5, p.y / h + 0.5);
+}
+
+vec3 tap (sampler2D tex, vec2 uv)
+{
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3 (0.0);
+    vec4 c = texture2D (tex, uv);
+    return c.rgb; // prémultiplié : le transparent devient noir
+}
+
+vec3 pal (float t)
+{
+    t = clamp (t, 0.0, 1.0);
+    return t < 0.5 ? mix (uCol1 * 0.15, uCol1, t * 2.0) : mix (uCol1, mix (uCol2, uCol3, t * 2.0 - 1.0), t * 2.0 - 1.0);
+}
+
+vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
+{
+    vec3 col;
+    if (fx < 0.5)          // PULSE : zoom, tremblement et séparation des couleurs sur le kick
+    {
+        p /= 1.0 + 0.07 * uMove + 0.02 * uBass;
+        p += (vec2 (hash (vec2 (uTime, 1.0)), hash (vec2 (uTime, 2.0))) - 0.5) * 0.012 * uMove;
+        float split = 0.003 + 0.02 * uMove;
+        col = vec3 (tap (tex, toImage (p + vec2 (split, 0.0), asp, uFit, screenAsp)).r,
+                    tap (tex, toImage (p, asp, uFit, screenAsp)).g,
+                    tap (tex, toImage (p - vec2 (split, 0.0), asp, uFit, screenAsp)).b);
+        col *= 1.0 + 0.5 * uFlash;
+    }
+    else if (fx < 1.5)     // LIQUID : surface d'eau, de plus en plus forte avec les graves
+    {
+        float amp = 0.01 + 0.05 * uBass + 0.03 * uMove;
+        vec2 q = p + amp * vec2 (sin (p.y * 9.0 + uTime * 2.1) + 0.5 * sin (p.y * 23.0 - uTime * 3.3),
+                                 cos (p.x * 8.0 - uTime * 1.7) + 0.5 * cos (p.x * 19.0 + uTime * 2.9));
+        float split = 0.002 + 0.01 * uBass;
+        col = vec3 (tap (tex, toImage (q * (1.0 + split), asp, uFit, screenAsp)).r,
+                    tap (tex, toImage (q, asp, uFit, screenAsp)).g,
+                    tap (tex, toImage (q * (1.0 - split), asp, uFit, screenAsp)).b);
+    }
+    else if (fx < 2.5)     // KALEIDO : l'image repliée en miroirs
+    {
+        p /= 1.0 + 0.15 * uMove;
+        float r = length (p);
+        float a = atan (p.y, p.x) + uRot;
+        float seg = 6.2831853 / uSegments;
+        a = mod (a, seg);
+        a = abs (a - seg * 0.5);
+        vec2 q = vec2 (cos (a), sin (a)) * r * 1.3 + vec2 (0.2 * sin (uTime * 0.1), 0.15 * cos (uTime * 0.13));
+        vec2 uv = toImage (q, asp, 0.0, screenAsp);
+        uv = abs (fract (uv * 0.5 + 0.5) * 2.0 - 1.0); // répétition en miroir
+        col = tap (tex, uv) * (1.0 + 0.4 * uFlash);
+    }
+    else if (fx < 3.5)     // GLITCH : tranches, blocs, RVB séparés
+    {
+        float g = 0.15 + 0.85 * uMove + 0.3 * uHigh;
+        float row = floor (vUv.y * 28.0);
+        float h = hash (vec2 (row, uSeed));
+        p.x += (h - 0.5) * g * step (0.6, h) * 0.3;
+        vec2 block = floor (vUv * vec2 (18.0, 10.0));
+        float corrupt = step (1.0 - g * 0.2, hash (block + uSeed));
+        p += corrupt * (vec2 (hash (block + 1.7), hash (block + 3.1)) - 0.5) * 0.15;
+        float split = 0.004 + 0.03 * g;
+        col = vec3 (tap (tex, toImage (p + vec2 (split, 0.0), asp, uFit, screenAsp)).r,
+                    tap (tex, toImage (p, asp, uFit, screenAsp)).g,
+                    tap (tex, toImage (p - vec2 (split, 0.0), asp, uFit, screenAsp)).b);
+        col = mix (col, uCol1 * 0.6, corrupt * 0.4);
+        col *= 0.92 + 0.08 * step (0.5, fract (vUv.y * uRes.y * 0.25));
+    }
+    else                   // HALFTONE : trame de points aux couleurs de la palette
+    {
+        float cell = 0.016;
+        vec2 id = floor (p / cell);
+        vec2 centre = (id + 0.5) * cell;
+        vec3 c = tap (tex, toImage (centre, asp, uFit, screenAsp));
+        float lum = dot (c, vec3 (0.299, 0.587, 0.114));
+        float rad = sqrt (lum) * cell * 0.62 * (0.8 + 0.35 * uBass + 0.3 * uMove);
+        float d = length (p - centre);
+        float dotMask = smoothstep (rad, rad - cell * 0.12, d);
+        col = pal (lum) * dotMask * 1.3 + uCol1 * 0.04;
+    }
+    return col;
+}
+
+void main()
+{
+    float screenAsp = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (screenAsp, 1.0);
+    // Transition : courte rafale de glitch pendant le fondu
+    if (uTrans > 0.001)
+    {
+        float row = floor (vUv.y * 20.0);
+        float h = hash (vec2 (row, floor (uTime * 30.0)));
+        p.x += (h - 0.5) * uTrans * 0.25 * step (0.4, h);
+    }
+    vec3 a = effect (uImgA, uAspA, uFx, p, screenAsp);
+    vec3 col = a;
+    if (uMix < 0.999)
+        col = mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    gl_FragColor = vec4 (col * uGain * 1.15, 1.0);
+}
+)";
+
+// --- Calque : une image (ou le logo) par-dessus les autres scènes ----------------------------
+inline const char* overlayFragment = R"(
+varying vec2 vUv;
+uniform sampler2D uImg;
+uniform vec2 uRes;
+uniform float uAsp, uSize, uOpacity, uMove, uFlash, uTint;
+uniform vec3 uCol3;
+void main()
+{
+    float screenAsp = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (screenAsp, 1.0);
+    p /= 1.0 + 0.07 * uMove;
+    // L'image tient dans un carré de côté uSize (en hauteur d'écran)
+    float h = uAsp >= 1.0 ? uSize / uAsp : uSize;
+    vec2 uv = vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5);
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    float split = 0.004 * uMove;
+    vec4 c = texture2D (uImg, uv);
+    float r = texture2D (uImg, uv + vec2 (split, 0.0)).r;
+    float b = texture2D (uImg, uv - vec2 (split, 0.0)).b;
+    vec3 rgb = vec3 (r, c.g, b);
+    rgb = mix (rgb, uCol3 * c.a, uTint);           // le logo (blanc) prend la couleur de la palette
+    rgb *= 1.0 + 0.4 * uFlash;
+    gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié
+}
+)";
 } // namespace prism::shaders

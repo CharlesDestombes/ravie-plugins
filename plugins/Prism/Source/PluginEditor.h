@@ -7,6 +7,33 @@
 #include "PluginProcessor.h"
 #include "Visuals.h"
 
+/** Look & feel RΛVIE + barres de valeur compactes (réglages du calque). */
+class PrismLookAndFeel : public ravie::ui::RavieLookAndFeel
+{
+public:
+    void drawLinearSlider (juce::Graphics&, int x, int y, int width, int height, float sliderPos, float minSliderPos,
+                           float maxSliderPos, juce::Slider::SliderStyle, juce::Slider&) override;
+    juce::Label* createSliderTextBox (juce::Slider&) override;
+};
+
+/** Vignettes des images du dossier ; clic = afficher cette image tout de suite. */
+class ImageStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    ImageStrip (PrismAudioProcessor& p, std::function<int()> shown) : processor (p), shownIndex (std::move (shown)) { startTimerHz (10); }
+    ~ImageStrip() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    juce::Rectangle<float> cellBounds (int index) const;
+    PrismAudioProcessor& processor;
+    std::function<int()> shownIndex;
+    std::vector<std::shared_ptr<const PrismImage>> images;
+    int seenVersion = -1, lastShown = -2;
+};
+
 /** Voyants KICK / HATS et énergie des 5 bandes (ce que PRISM entend). */
 class MeterView : public juce::Component, private juce::Timer
 {
@@ -37,15 +64,21 @@ private:
     std::function<void()> closeCallback;
 };
 
-class PrismAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
+class PrismAudioProcessorEditor : public juce::AudioProcessorEditor, public juce::FileDragAndDropTarget, private juce::Timer
 {
 public:
     explicit PrismAudioProcessorEditor (PrismAudioProcessor&);
     ~PrismAudioProcessorEditor() override;
     void paint (juce::Graphics&) override;
+    void paintOverChildren (juce::Graphics&) override;
     void resized() override;
 
     prism::VisualView& getView() { return view; }
+
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int x, int y) override;
+    void fileDragEnter (const juce::StringArray&, int, int) override { dragHover = true; repaint(); }
+    void fileDragExit (const juce::StringArray&) override { dragHover = false; repaint(); }
 
 private:
     void timerCallback() override;
@@ -53,8 +86,10 @@ private:
     void closeStage();
     void refreshScreens();
 
+    void chooseFolder();
+
     PrismAudioProcessor& processor;
-    ravie::ui::RavieLookAndFeel lookAndFeel;
+    PrismLookAndFeel lookAndFeel;
     prism::VisualView view;
     MeterView meters;
     ravie::ui::SegmentedChoice sceneSelector;
@@ -66,7 +101,18 @@ private:
     juce::TextButton stageButton { "PLEIN ECRAN" };
     std::unique_ptr<StageWindow> stage;
 
-    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel;
+    // Images
+    ImageStrip strip;
+    juce::TextButton folderButton { "DOSSIER..." }, reloadButton { "RECHARGER" }, clearButton { "RETIRER" };
+    juce::Label folderLabel;
+    ravie::ui::Choice fxChoice, changeChoice, fitChoice;
+    ravie::ui::Toggle overlayToggle;
+    juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment;
+    std::unique_ptr<juce::FileChooser> chooser;
+    bool dragHover = false;
+
+    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessorEditor)
 };

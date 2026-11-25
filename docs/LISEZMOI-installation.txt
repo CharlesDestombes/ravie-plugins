@@ -690,8 +690,10 @@ SCENE
                   y a de médiums, plus il y a de faisceaux ; les graves accélèrent le balayage.
   GLITCH          Le logo RΛVIE découpé en tranches, décalé et séparé en rouge / vert / bleu
                   sur les kicks, avec des blocs "corrompus" et du bruit numérique.
+  IMAGE           Les images de ton dossier (voir IMAGES), avec l'effet choisi dans IMAGE FX.
+                  Sans dossier, c'est le logo RΛVIE.
   AUTO            Change de scène toutes les AUTO EVERY mesures (4, 8, 16 ou 32 ; défaut 8),
-                  en passant par les 7 scènes.
+                  en passant par toutes les scènes (IMAGE seulement s'il y a des images).
   PALETTE         RAVIE (violet / magenta), ACID, ICE, FIRE, TOXIC, MONO.
 
 REACT
@@ -710,6 +712,37 @@ STAGE
                   ici (par défaut : le dernier écran de la liste).
   PLEIN ECRAN     Affiche les visuels sur tout l'écran choisi. Echap ou double-clic pour
                   revenir. Pour filmer : capture la fenêtre avec OBS.
+
+IMAGES
+  DOSSIER...      Choisis un dossier d'images (PNG, JPG). Tu peux aussi glisser le dossier, ou
+                  une image du dossier, sur la fenêtre de PRISM. Le projet Ableton garde
+                  seulement le chemin du dossier : il reste léger, mais si tu envoies le
+                  projet à un pote, envoie-lui aussi le dossier (sinon PRISM affiche le logo).
+                  Jusqu'à 64 images, réduites à 1280 pixels pour la carte graphique (tes
+                  fichiers ne sont jamais modifiés).
+  RECHARGER       Relit le dossier après y avoir ajouté ou retiré des images.
+  RETIRER         N'utilise plus de dossier.
+  Vignettes       L'image en cours est entourée. Clic sur une vignette = l'afficher tout de
+                  suite. L'ordre suit le nom des fichiers : nomme-les 01-..., 02-... pour
+                  choisir l'ordre du diaporama.
+
+IMAGE FX / OVERLAY
+  IMAGE FX        PULSE    : l'image cogne sur le kick (zoom, tremblement, couleurs séparées).
+                  LIQUID   : l'image ondule comme de l'eau, plus fort avec les graves.
+                  KALEIDO  : l'image repliée en miroirs.
+                  GLITCH   : tranches décalées, blocs corrompus, rouge / vert / bleu séparés.
+                  HALFTONE : trame de points aux couleurs de la palette, façon affiche de
+                             rave ; les points gonflent avec les graves.
+                  MIX      : un effet différent à chaque changement d'image.
+  CHANGE          Image suivante toutes les 4, 8 ou 16 mesures, ou ON DROP : quand le kick
+                  revient après au moins 1,5 seconde sans kick (la fin d'un break).
+                  Le changement se fait par un fondu avec une courte rafale de glitch.
+  FIT             COVER : l'image remplit l'écran (les bords peuvent être coupés).
+                  FIT : l'image entière, avec des bandes noires.
+  OVERLAY         Calque : l'image en cours (ou le logo RΛVIE s'il n'y a pas de dossier) par-
+                  dessus toutes les autres scènes, au centre. Elle pulse sur le kick.
+                  Un PNG transparent (ton logo détouré) rend le mieux.
+  SIZE / OPACITY  Taille et opacité du calque (glisse sur la barre).
 
 LISTEN          Ce que PRISM entend : voyants KICK et HATS, énergie SUB, LOW, MID, HI, AIR.
                 Si KICK ne clignote pas en rythme, monte SENS.
