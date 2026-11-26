@@ -43,6 +43,11 @@ private:
     std::array<ravie::ui::Knob, 3> driveKnobs;
     std::array<ravie::ui::Knob, 2> outKnobs;
     ravie::ui::Choice modeChoice, subOctChoice, ratioChoice, lfoWaveChoice, lfoRateChoice, filterChoice, driveChoice;
+    // Rangée MOD+ : LFO 2, matrice, contrôleurs, trill, KEY LINK
+    ravie::ui::Choice lfo2WaveChoice, lfo2RateChoice, lfo2DestChoice, wheelChoice, pressChoice, trillChoice;
+    std::array<ravie::ui::Knob, 5> moreKnobs; // lfo2hz lfo2amt lfofm pwenv trillst
+    ravie::ui::Toggle linkToggle;
+    juce::Rectangle<int> lfo2Panel, matrixPanel, perfPanel;
 
     juce::ComboBox presetBox;
     juce::Label presetLabel, diceLabel;

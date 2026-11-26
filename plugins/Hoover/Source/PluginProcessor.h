@@ -8,6 +8,7 @@
 #include <ravie/dsp/SafetyLimiter.h>
 
 #include "HooverEngine.h"
+#include <ravie/KeyLink.h>
 
 #include <array>
 #include <atomic>
@@ -73,6 +74,9 @@ private:
     int maxBlock = 512;
     float lastTone = -1.0f;
     int scopeDecimate = 0;
+    ravie::keylink::Key linkKey;
+    std::array<int, 128> playedToSounding = [] { std::array<int, 128> a {}; a.fill (-1); return a; }();
+    double trillFreePos = 0.0;
 
     juce::CriticalSection nameLock;
     juce::String presetName { "INIT" };
