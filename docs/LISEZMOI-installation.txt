@@ -51,6 +51,52 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
 
 
 =========================================================================================
+NOUVEAUTES DE CETTE VERSION
+=========================================================================================
+KEY LINK : une tonalité pour tous les plugins
+
+Anthem annonce sa tonalité (fondamentale et gamme) aux autres plugins RAVIE ouverts dans le
+même Ableton. Allume KEY LINK sur Acid303, Hoover ou Hammer et ils suivent : Acid303
+transpose sa ligne et tire ses notes RANDOM / MUTATE / EVOLVE dans la gamme, Hoover ramène les
+notes jouées dans la gamme, Hammer accorde son kick et sa basse sur la fondamentale. Quand
+Anthem change d'accord (LIFT compris), tout le monde suit. Par défaut, KEY LINK est éteint :
+rien ne change dans tes anciens projets.
+
+- Acid303 : sortie MIDI en direct (MIDI OUT, pour doubler la ligne avec un autre synthé
+  dans Ableton) ; longueur propre à chaque banque (BANK LEN) ; EVOLVE fait muter la ligne
+  un peu à chaque tour ; molette et aftertouch ouvrent le filtre, pitch bend ±2 demi-tons.
+- AcidFilter : 8 banques de motifs (notes C-1 à G-1 pour les changer depuis un clip) ;
+  KEY TRACK : le cutoff suit les notes MIDI jouées.
+- Rift : SNAP A / SNAP B mémorisent deux états, MORPH glisse de l'un à l'autre (à
+  automatiser sur une montée). La boucle de capture est maintenant bornée : avec tous les
+  feedbacks et le stutter à fond, le niveau ne s'emballe plus.
+- Hammer : une basse calée sur le kick (BASS : OFFBEAT, ROLLING, GALLOP, TRIPLET), avec
+  son niveau, son accord, son decay et son punch ; le rumble se creuse quand la basse joue
+  (RMB DUCK) ; pitch bend ±12, molette = plus de distorsion ; KEY LINK.
+- Shred : 4 patterns (A à D) et CHAIN pour en enchaîner 2 ou 4 ; KEYS PITCH : au
+  clavier, chaque note rejoue la dernière syllabe à sa hauteur (C3 = hauteur d'origine, legato
+  = même syllabe), pour chanter une mélodie avec un mot.
+- Strobe : 8 banques de motifs (notes C-1 à G-1) ; le gate peut piloter un filtre (MODE
+  FILTER LP / HP, avec sa résonance) au lieu du volume.
+- Anthem : enveloppe de filtre (FLT ENV, FLT DECAY), pump à la noire, couches d'octave
+  (LAYER), pitch bend, molette et aftertouch = brillance ; CAPTURE : joue un accord au
+  clavier et il est rangé dans la grille CUSTOM.
+- Verdict : 4 emplacements de référence (boutons 1 à 4 à côté de CHARGER REF, chacun avec
+  sa région) ; mesure PUNCH (PSR) : écart entre les crêtes des 3 dernières secondes et le
+  volume court terme (en dessous de 5 dB, le mix est écrasé) ; PLR de la cible affiché pour
+  comparer.
+- Hoover : un 2e LFO assignable (PITCH, CUTOFF, WIDTH, SYNC, FM), LFO vers FM, enveloppe de
+  largeur d'impulsion, molette et aftertouch assignables ; TRILL (mode alarme) : alterne
+  avec une note plus haute en rythme ; KEY LINK.
+- Euclide : sorties séparées par piste (à activer dans Ableton, menu I/O) ; pas
+  modifiables à la main (clic sur la bande d'une piste) ; FILLS automatiques toutes les 4,
+  8 ou 16 mesures ; un sample par piste (glisse un WAV / AIFF / FLAC sur sa bande).
+- Prism : notes MIDI (toutes octaves) C à G = une scène, G# = retour au réglage ; AUTO
+  peut changer de scène ON DROP (quand le kick revient après un break). La sortie Spout
+  (envoyer l'image à Resolume / OBS) n'est pas encore là : elle demande une bibliothèque
+  Windows en plus et des tests sur une vraie carte graphique.
+
+=========================================================================================
 COMMUN A TOUS LES PLUGINS : LE BANDEAU DU HAUT
 =========================================================================================
 PRESET
