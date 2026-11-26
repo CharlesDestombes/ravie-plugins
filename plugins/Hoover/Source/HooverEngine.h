@@ -522,8 +522,8 @@ private:
         // LFO 2 : libre ou calé, une destination au choix
         const float prev2 = lfo2Phase;
         lfo2Phase = wrap01 (lfo2Phase + params.lfo2Hz * dt);
-        if (lfo2Phase < prev2 - 0.5f)
-            lfo2Held = rng.nextBipolar();
+        if (lfo2Phase < prev2 - 0.5f && params.lfo2Wave == 3)
+            lfo2Held = lfo2Rng.nextBipolar(); // générateur à part : le hasard du reste du son ne change pas
         switch (params.lfo2Wave)
         {
             case 1: lfo2Out = 1.0f - 4.0f * std::abs (lfo2Phase - 0.5f); break;
@@ -653,6 +653,7 @@ private:
     float fs = 96000.0f, lastNote = 60.0f;
     float lfoPhase = 0.0f, lfoOut = 0.0f, lfoHeld = 0.0f, bend = 0.0f, modWheel = 0.0f;
     float lfo2Phase = 0.0f, lfo2Out = 0.0f, lfo2Held = 0.0f, pressure = 0.0f, trill = 0.0f;
+    ravie::dsp::FastRandom lfo2Rng { 0x2F02u };
     int counter = 0;
 };
 
