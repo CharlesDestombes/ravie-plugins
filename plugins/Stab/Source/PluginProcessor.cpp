@@ -1,0 +1,404 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+
+#include <ravie/ui/EditorShell.h>
+
+namespace
+{
+const juce::StringArray chordChoices { "OFF", "MINOR", "MAJOR", "MIN7", "MAJ7", "SUS4", "POWER", "OCTAVES", "MIN9" };
+const std::vector<std::vector<int>> chordIntervals {
+    { 0 }, { 0, 3, 7 }, { 0, 4, 7 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 }, { 0, 5, 7 }, { 0, 7, 12 }, { -12, 0, 12 }, { 0, 3, 7, 10, 14 },
+};
+const juce::StringArray vintageChoices { "CLEAN", "12-BIT 32K", "SP 26K", "8-BIT 22K", "LO-FI 11K" };
+const double vintageRates[] = { 0.0, 32000.0, 26040.0, 22050.0, 11025.0 };
+const float vintageBits[] = { 0.0f, 12.0f, 12.0f, 8.0f, 8.0f };
+constexpr double bendRange = 2.0;
+} // namespace
+
+juce::AudioProcessorValueTreeState::ParameterLayout StabAudioProcessor::createParameterLayout()
+{
+    using namespace juce;
+    AudioProcessorValueTreeState::ParameterLayout layout;
+    auto floatParam = [&] (const char* id, const char* name, NormalisableRange<float> r, float def, std::function<String (float)> txt)
+    {
+        layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, r, def,
+            AudioParameterFloatAttributes().withStringFromValueFunction ([txt] (float v, int) { return txt (v); })));
+    };
+    auto percent = [] (float v) { return String (roundToInt (v * 100.0f)) + " %"; };
+    auto ms = [] (float v) { return v >= 1000.0f ? String (v / 1000.0f, 2) + " s" : String (v, v < 10.0f ? 1 : 0) + " ms"; };
+    auto skewed = [] (float lo, float hi, float centre)
+    {
+        NormalisableRange<float> r { lo, hi };
+        r.setSkewForCentre (centre);
+        return r;
+    };
+    auto noteName = [] (int n) { return MidiMessage::getMidiNoteName (n, true, true, 3); };
+
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "source", 1 }, "Source", stab::sourceNames(), 0));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "root", 1 }, "Root Key", 24, 96, 60,
+        AudioParameterIntAttributes().withStringFromValueFunction ([noteName] (int v, int) { return noteName (v); })));
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "tune", 1 }, "Tune", -24, 24, 0,
+        AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return (v > 0 ? "+" : "") + String (v) + " st"; })));
+    floatParam ("fine", "Fine", { -100.0f, 100.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (roundToInt (v)) + " ct"; });
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mode", 1 }, "Mode", StringArray { "REPITCH", "STRETCH" }, 0));
+    floatParam ("speed", "Stretch Speed", skewed (0.25f, 2.0f, 1.0f), 1.0f, [] (float v) { return String (v, 2) + "x"; });
+    floatParam ("grain", "Grain", skewed (10.0f, 150.0f, 45.0f), 45.0f, ms);
+    floatParam ("start", "Start", { 0.0f, 0.95f }, 0.0f, percent);
+    floatParam ("length", "Length", { 0.05f, 1.0f }, 1.0f, percent);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "reverse", 1 }, "Reverse", false));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "oneshot", 1 }, "One Shot", true));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chord", 1 }, "Chord", chordChoices, 0));
+    floatParam ("spread", "Chord Spread", { 0.0f, 1.0f }, 0.5f, percent);
+    floatParam ("attack", "Attack", skewed (0.5f, 500.0f, 20.0f), 1.0f, ms);
+    floatParam ("decay", "Decay", skewed (10.0f, 4000.0f, 500.0f), 600.0f, ms);
+    floatParam ("sustain", "Sustain", { 0.0f, 1.0f }, 1.0f, percent);
+    floatParam ("release", "Release", skewed (5.0f, 2000.0f, 200.0f), 80.0f, ms);
+    floatParam ("cutoff", "Cutoff", skewed (60.0f, 20000.0f, 1500.0f), 20000.0f,
+                [] (float v) { return v >= 19500.0f ? String ("OPEN") : (v >= 1000.0f ? String (v / 1000.0f, 1) + " kHz" : String (roundToInt (v)) + " Hz"); });
+    floatParam ("reso", "Resonance", { 0.0f, 1.0f }, 0.0f, percent);
+    floatParam ("fenv", "Filter Env", { -1.0f, 1.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (roundToInt (v * 100.0f)) + " %"; });
+    floatParam ("fdecay", "Filter Decay", skewed (10.0f, 2000.0f, 250.0f), 250.0f, ms);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "vintage", 1 }, "Vintage", vintageChoices, 0));
+    floatParam ("vel", "Velocity", { 0.0f, 1.0f }, 0.6f, percent);
+    floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; });
+    return layout;
+}
+
+const std::vector<ravie::ui::FactoryPreset>& StabAudioProcessor::factoryPresets()
+{
+    // source : 0 ORGAN, 1 RAVE CHORD, 2 PIANO, 3 BRASS, 4 ORCH HIT, 5 DUB CHORD, 6 VOX HEY, 7 VOX OH, 8 VOX YEAH, 9 USER
+    // chord : 0 OFF, 1 MINOR, 2 MAJOR, 3 MIN7, 4 MAJ7, 5 SUS4, 6 POWER, 7 OCTAVES, 8 MIN9
+    // vintage : 0 CLEAN, 1 12-BIT 32K, 2 SP 26K, 3 8-BIT 22K, 4 LO-FI 11K
+    static const std::vector<ravie::ui::FactoryPreset> presets {
+        { "INIT", {} },
+        { "HOUSE ORGAN", { { "source", 0 }, { "vintage", 1 }, { "decay", 450 }, { "sustain", 0 }, { "chord", 3 }, { "spread", 0.4f } } },
+        { "RAVE STAB 91", { { "source", 1 }, { "vintage", 2 }, { "cutoff", 9000 }, { "fenv", 0.3f }, { "fdecay", 180 } } },
+        { "PIANO 92", { { "source", 2 }, { "vintage", 1 }, { "oneshot", 0 }, { "release", 300 } } },
+        { "ORCH HIT", { { "source", 4 }, { "vintage", 2 } } },
+        { "HOOVER BRASS", { { "source", 3 }, { "chord", 6 }, { "spread", 0.8f }, { "reso", 0.35f }, { "cutoff", 3000 }, { "fenv", 0.5f }, { "fdecay", 300 } } },
+        { "DUB TECHNO", { { "source", 5 }, { "cutoff", 1400 }, { "reso", 0.5f }, { "fenv", 0.35f }, { "fdecay", 120 }, { "decay", 300 }, { "sustain", 0 } } },
+        { "HEY! TIMESTRETCH", { { "source", 6 }, { "mode", 1 }, { "grain", 28 }, { "speed", 1.0f }, { "vintage", 2 } } },
+        { "OH JUNGLE", { { "source", 7 }, { "mode", 1 }, { "grain", 18 }, { "speed", 0.5f }, { "vintage", 3 } } },
+        { "YEAH REVERSE", { { "source", 8 }, { "reverse", 1 }, { "vintage", 1 } } },
+        { "8-BIT GABBER STAB", { { "source", 1 }, { "chord", 7 }, { "vintage", 4 }, { "decay", 200 }, { "sustain", 0 } } },
+        { "TRANCE PLUCK", { { "source", 3 }, { "chord", 1 }, { "cutoff", 900 }, { "reso", 0.4f }, { "fenv", 0.6f }, { "fdecay", 160 }, { "decay", 250 },
+                            { "sustain", 0 }, { "spread", 0.9f } } },
+    };
+    return presets;
+}
+
+const juce::String StabAudioProcessor::getProgramName (int index)
+{
+    const auto& p = factoryPresets();
+    return index >= 0 && index < (int) p.size() ? juce::String (p[(size_t) index].name) : juce::String();
+}
+
+void StabAudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& p = factoryPresets();
+    if (index < 0 || index >= (int) p.size())
+        return;
+    ravie::ui::applyFactoryPreset (apvts, p[(size_t) index]);
+    presetIndex.store (index);
+}
+
+StabAudioProcessor::StabAudioProcessor()
+    : AudioProcessor (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "PARAMS", createParameterLayout())
+{
+    for (int i = 0; i < stab::user; ++i)
+        builtIns[(size_t) i] = stab::makeBuiltIn (i);
+    for (auto& v : voicePositions)
+        v.store (-1.0f);
+}
+
+bool StabAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto out = layouts.getMainOutputChannelSet();
+    return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
+}
+
+void StabAudioProcessor::prepareToPlay (double sr, int)
+{
+    sampleRate = sr;
+    for (auto& v : voices)
+        v = stab::Voice();
+    holdPhase = 0.0;
+    heldL = heldR = 0.0f;
+    bend = 0.0;
+    limiter.prepare (sr, 0.98f, 120.0f);
+    outSmooth.reset (sr, 0.02);
+    outSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
+}
+
+stab::SamplePtr StabAudioProcessor::getSourceSample (int source) const
+{
+    if (source == stab::user)
+    {
+        const juce::SpinLock::ScopedLockType sl (userLock);
+        return userSample;
+    }
+    return source >= 0 && source < stab::user ? builtIns[(size_t) source] : nullptr;
+}
+
+stab::VoiceSettings StabAudioProcessor::readSettings() const
+{
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    stab::VoiceSettings s;
+    s.stretch = get ("mode") > 0.5f;
+    s.reverse = get ("reverse") > 0.5f;
+    s.oneShot = get ("oneshot") > 0.5f;
+    s.speed = get ("speed");
+    s.grainSamples = get ("grain") * 0.001 * sampleRate;
+    s.start = get ("start");
+    s.end = s.start + (1.0 - s.start) * get ("length");
+    s.attack = get ("attack") * 0.001f;
+    s.decay = get ("decay") * 0.001f;
+    s.sustain = get ("sustain");
+    s.release = get ("release") * 0.001f;
+    s.cutoff = get ("cutoff");
+    s.reso = get ("reso");
+    s.fenv = get ("fenv");
+    s.fdecay = get ("fdecay") * 0.001f;
+    return s;
+}
+
+double StabAudioProcessor::voiceSemitones (const stab::Voice& v) const
+{
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    return v.getNote() - get ("root") + get ("tune") + get ("fine") * 0.01 + bend * bendRange;
+}
+
+void StabAudioProcessor::noteOn (int key, float velocity, const stab::SamplePtr& sample)
+{
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    const auto& intervals = chordIntervals[(size_t) juce::jlimit (0, (int) chordIntervals.size() - 1, (int) get ("chord"))];
+    const float spread = get ("spread");
+    const float velSens = get ("vel");
+    const float vel = (1.0f - velSens) + velSens * velocity;
+    const float chordGain = 1.0f / std::sqrt ((float) intervals.size());
+    const int n = (int) intervals.size();
+    lastNote.store (key);
+
+    for (int i = 0; i < n; ++i)
+    {
+        // Voix libre, sinon la plus ancienne (relâchée en priorité)
+        stab::Voice* target = nullptr;
+        for (auto& v : voices)
+            if (! v.isActive())
+            {
+                target = &v;
+                break;
+            }
+        if (target == nullptr)
+            for (auto& v : voices)
+                if (target == nullptr || (v.isReleased() && ! target->isReleased())
+                    || (v.isReleased() == target->isReleased() && v.getAge() < target->getAge()))
+                    target = &v;
+        const float pan = n > 1 ? spread * (2.0f * (float) i / (float) (n - 1) - 1.0f) : 0.0f;
+        target->start (sample, key, key + intervals[(size_t) i], vel * chordGain, pan, current, sampleRate, ++voiceCounter);
+        target->setPitch (voiceSemitones (*target));
+    }
+}
+
+void StabAudioProcessor::noteOff (int key)
+{
+    for (auto& v : voices)
+        if (v.isActive() && v.getKey() == key)
+            v.release();
+}
+
+void StabAudioProcessor::handleMidi (const juce::MidiMessage& m, const stab::SamplePtr& sample)
+{
+    if (m.isNoteOn())
+        noteOn (m.getNoteNumber(), m.getFloatVelocity(), sample);
+    else if (m.isNoteOff())
+        noteOff (m.getNoteNumber());
+    else if (m.isPitchWheel())
+        bend = (m.getPitchWheelValue() - 8192) / 8192.0;
+    else if (m.isAllNotesOff() || m.isAllSoundOff())
+        for (auto& v : voices)
+            if (v.isActive())
+                v.kill();
+}
+
+void StabAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
+{
+    juce::ScopedNoDenormals noDenormals;
+    buffer.clear();
+    const int n = buffer.getNumSamples();
+    const int numCh = juce::jmin (2, getTotalNumOutputChannels());
+    if (n == 0 || numCh == 0)
+        return;
+
+    {
+        const juce::SpinLock::ScopedTryLockType sl (userLock);
+        if (sl.isLocked())
+            audioUser = userSample;
+    }
+    const int source = (int) apvts.getRawParameterValue ("source")->load();
+    const auto sample = source == stab::user ? audioUser : builtIns[(size_t) juce::jlimit (0, stab::user - 1, source)];
+    current = readSettings();
+
+    const int vintage = juce::jlimit (0, 4, (int) apvts.getRawParameterValue ("vintage")->load());
+    const double holdInc = vintage > 0 ? vintageRates[vintage] / sampleRate : 1.0;
+    const float q = vintage > 0 ? std::exp2 (vintageBits[vintage] - 1.0f) : 0.0f;
+    outSmooth.setTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
+
+    float* left = buffer.getWritePointer (0);
+    float* right = buffer.getWritePointer (numCh > 1 ? 1 : 0);
+    auto midiIt = midi.cbegin();
+    for (int i = 0; i < n; ++i)
+    {
+        for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
+            handleMidi ((*midiIt).getMessage(), sample);
+        if ((i & 31) == 0) // hauteur (pitch bend, TUNE) mise à jour toutes les 32 valeurs
+            for (auto& v : voices)
+                if (v.isActive())
+                    v.setPitch (voiceSemitones (v));
+
+        float l = 0.0f, r = 0.0f;
+        for (auto& v : voices)
+            v.render (l, r);
+
+        if (vintage > 0)
+        {
+            holdPhase += holdInc;
+            if (holdPhase >= 1.0)
+            {
+                holdPhase -= 1.0;
+                heldL = std::round (juce::jlimit (-1.0f, 1.0f, l) * q) / q;
+                heldR = std::round (juce::jlimit (-1.0f, 1.0f, r) * q) / q;
+            }
+            l = heldL;
+            r = heldR;
+        }
+        const float g = outSmooth.getNextValue();
+        l *= g;
+        r *= g;
+        limiter.process (l, r);
+        if (numCh > 1)
+        {
+            left[i] = l;
+            right[i] = r;
+        }
+        else
+            left[i] = 0.5f * (l + r);
+    }
+    midi.clear();
+
+    int count = 0, shown = 0;
+    for (auto& v : voices)
+        if (v.isActive())
+        {
+            ++count;
+            if (shown < numShownVoices)
+                voicePositions[(size_t) shown++].store ((float) v.getPosition(), std::memory_order_relaxed);
+        }
+    for (; shown < numShownVoices; ++shown)
+        voicePositions[(size_t) shown].store (-1.0f, std::memory_order_relaxed);
+    activeVoices.store (count, std::memory_order_relaxed);
+}
+
+//==============================================================================
+bool StabAudioProcessor::loadUserFile (const juce::File& file)
+{
+    juce::MemoryBlock mb;
+    if (file.getSize() > 8 * 1024 * 1024 || ! file.loadFileAsData (mb))
+        return false;
+    if (! loadUserData (mb, file.getFileNameWithoutExtension()))
+        return false;
+    if (auto* p = apvts.getParameter ("source"))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) stab::user));
+    return true;
+}
+
+bool StabAudioProcessor::loadUserData (const juce::MemoryBlock& fileData, const juce::String& name)
+{
+    juce::AudioFormatManager fm;
+    fm.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (fm.createReaderFor (std::make_unique<juce::MemoryInputStream> (fileData, false)));
+    if (reader == nullptr || reader->lengthInSamples < 16 || reader->sampleRate <= 0.0)
+        return false;
+    const int len = (int) std::min<juce::int64> (reader->lengthInSamples, (juce::int64) (reader->sampleRate * 10.0));
+    juce::AudioBuffer<float> raw ((int) juce::jmax (1u, reader->numChannels), len);
+    reader->read (&raw, 0, len, 0, true, true);
+
+    auto s = std::make_shared<stab::Sample>();
+    s->name = name.toUpperCase();
+    s->sampleRate = reader->sampleRate;
+    s->data.setSize (2, len);
+    for (int c = 0; c < 2; ++c)
+        s->data.copyFrom (c, 0, raw, juce::jmin (c, raw.getNumChannels() - 1), 0, len);
+    const float peak = s->data.getMagnitude (0, len);
+    if (peak > 1.0e-5f)
+        s->data.applyGain (0.89f / peak);
+
+    const juce::SpinLock::ScopedLockType sl (userLock);
+    retiredUser = userSample; // l'ancien reste en vie ici, pas libéré dans le thread audio
+    userSample = s;
+    userFileData = fileData;
+    userName = s->name;
+    userVersion.fetch_add (1);
+    return true;
+}
+
+void StabAudioProcessor::clearUser()
+{
+    const juce::SpinLock::ScopedLockType sl (userLock);
+    retiredUser = userSample;
+    userSample = nullptr;
+    userFileData.reset();
+    userName = {};
+    userVersion.fetch_add (1);
+}
+
+juce::String StabAudioProcessor::getUserName() const
+{
+    const juce::SpinLock::ScopedLockType sl (userLock);
+    return userName;
+}
+
+void StabAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    state.setProperty ("preset", presetIndex.load(), nullptr);
+    {
+        // Ton sample voyage avec la session et les presets .ravie
+        const juce::SpinLock::ScopedLockType sl (userLock);
+        state.setProperty ("userName", userName, nullptr);
+        state.setProperty ("userData", userFileData.getSize() > 0 ? userFileData.toBase64Encoding() : juce::String(), nullptr);
+    }
+    if (auto xml = state.createXml())
+        copyXmlToBinary (*xml, destData);
+}
+
+void StabAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+    auto state = juce::ValueTree::fromXml (*xml);
+    presetIndex.store ((int) state.getProperty ("preset", -1));
+    const auto b64 = state.getProperty ("userData").toString();
+    juce::MemoryBlock mb;
+    if (b64.isNotEmpty() && mb.fromBase64Encoding (b64))
+    {
+        bool same = false;
+        {
+            const juce::SpinLock::ScopedLockType sl (userLock);
+            same = mb == userFileData;
+        }
+        if (! same) // undo / A-B : on ne redécode pas le même fichier
+            loadUserData (mb, state.getProperty ("userName").toString());
+    }
+    else if (b64.isEmpty())
+        clearUser();
+    state.removeProperty ("userData", nullptr);
+    state.removeProperty ("userName", nullptr);
+    apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
+}
+
+juce::AudioProcessorEditor* StabAudioProcessor::createEditor() { return new ravie::ui::EditorShell<StabAudioProcessorEditor> (*this); }
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new StabAudioProcessor(); }

@@ -46,6 +46,10 @@ Name: "verdict"; Description: "Verdict - analyse de mastering"; Types: full cust
 Name: "hoover"; Description: "Hoover - leads hardcore / gabber / tekno"; Types: full custom
 Name: "euclide"; Description: "Euclide - boite a rythmes euclidienne"; Types: full custom
 Name: "prism"; Description: "Prism - visuels qui reagissent au son"; Types: full custom
+Name: "grind"; Description: "Grind - distorsion hardcore multibande"; Types: full custom
+Name: "stab"; Description: "Stab - stabs et voix rave annees 90"; Types: full custom
+Name: "orbit"; Description: "Orbit - delai et reverbe psychedeliques"; Types: full custom
+Name: "surge"; Description: "Surge - riser cale sur le tempo"; Types: full custom
 
 [Files]
 Source: "{#StageDir}\RAVIE Acid303.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Acid303.vst3"; Components: acid303; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -59,3 +63,7 @@ Source: "{#StageDir}\RAVIE Verdict.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Ve
 Source: "{#StageDir}\RAVIE Hoover.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Hoover.vst3"; Components: hoover; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Euclide.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Euclide.vst3"; Components: euclide; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Prism.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Prism.vst3"; Components: prism; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Grind.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Grind.vst3"; Components: grind; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Stab.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Stab.vst3"; Components: stab; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Orbit.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Orbit.vst3"; Components: orbit; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Surge.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge.vst3"; Components: surge; Flags: recursesubdirs createallsubdirs ignoreversion

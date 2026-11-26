@@ -23,6 +23,11 @@
     { "name": "hoover",            "tool": "HooverRender",     "args": ["hoover.wav"], "wavs": ["hoover.wav"] },
     { "name": "euclide",           "tool": "EuclideRender",    "args": ["euclide.wav"], "wavs": ["euclide.wav"] },
 
+    { "name": "grind",             "tool": "GrindRender",      "args": ["grind.wav"], "wavs": ["grind.wav"] },
+    { "name": "stab",              "tool": "StabRender",       "args": ["stab.wav"], "wavs": ["stab.wav"] },
+    { "name": "orbit",             "tool": "OrbitRender",      "args": ["orbit.wav"], "wavs": ["orbit.wav"] },
+    { "name": "surge",             "tool": "SurgeRender",      "args": ["surge.wav"], "wavs": ["surge.wav"] },
+
     { "name": "verdict-tests",     "tool": "VerdictRender",    "args": ["."] },
     { "name": "prism-tests",       "tool": "PrismRender",      "args": ["."] }
   ]

@@ -31,6 +31,10 @@ add_subdirectory(plugins/Verdict)
 add_subdirectory(plugins/Hoover)
 add_subdirectory(plugins/Euclide)
 add_subdirectory(plugins/Prism)
+add_subdirectory(plugins/Grind)
+add_subdirectory(plugins/Stab)
+add_subdirectory(plugins/Orbit)
+add_subdirectory(plugins/Surge)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -45,11 +49,16 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-hoover)
     add_subdirectory(tools/render-euclide)
     add_subdirectory(tools/render-prism)
+    add_subdirectory(tools/render-grind)
+    add_subdirectory(tools/render-stab)
+    add_subdirectory(tools/render-orbit)
+    add_subdirectory(tools/render-surge)
 
     # Tous les outils d'un coup (utilisé par la CI de non-régression audio) :
     # cmake --build build --target ravie_tools
     add_custom_target(ravie_tools)
     add_dependencies(ravie_tools
         Acid303Render AcidFilterRender RiftRender HammerRender ShredRender StrobeRender
-        AnthemRender VerdictRender HooverRender EuclideRender PrismRender)
+        AnthemRender VerdictRender HooverRender EuclideRender PrismRender
+        GrindRender StabRender OrbitRender SurgeRender)
 endif()
