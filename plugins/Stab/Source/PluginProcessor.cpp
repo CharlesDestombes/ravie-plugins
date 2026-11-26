@@ -397,6 +397,7 @@ void StabAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     state.removeProperty ("userData", nullptr);
     state.removeProperty ("userName", nullptr);
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* StabAudioProcessor::createEditor() { return new ravie::ui::EditorShell<StabAudioProcessorEditor> (*this); }

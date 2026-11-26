@@ -38,6 +38,25 @@ inline void applyFactoryPreset (juce::AudioProcessorValueTreeState& apvts, const
     }
 }
 
+/**
+    À appeler juste après apvts.replaceState() : JUCE saute un paramètre dont la valeur enregistrée
+    est égale à sa valeur arrondie actuelle. Un interrupteur posé à 0,7 par l'hôte « vaut » déjà 1
+    et n'était donc pas remis à 1 au rechargement. Ici, chaque paramètre reprend exactement sa valeur.
+*/
+inline void syncParametersToState (juce::AudioProcessorValueTreeState& apvts)
+{
+    for (auto* p : apvts.processor.getParameters())
+        if (auto* param = dynamic_cast<juce::RangedAudioParameter*> (p))
+        {
+            const auto child = apvts.state.getChildWithProperty ("id", param->getParameterID());
+            if (! child.isValid() || ! child.hasProperty ("value"))
+                continue;
+            const float normalised = param->convertTo0to1 ((float) child.getProperty ("value"));
+            if (std::abs (param->getValue() - normalised) > 1.0e-6f)
+                param->setValueNotifyingHost (normalised);
+        }
+}
+
 /** Menu des réglages d'usine + boutons précédent / suivant. */
 class FactoryPresetPicker : public juce::Component, private juce::Timer
 {

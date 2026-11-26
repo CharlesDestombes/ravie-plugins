@@ -291,6 +291,7 @@ void SurgeAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     presetIndex.store ((int) state.getProperty ("preset", -1));
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* SurgeAudioProcessor::createEditor() { return new ravie::ui::EditorShell<SurgeAudioProcessorEditor> (*this); }
