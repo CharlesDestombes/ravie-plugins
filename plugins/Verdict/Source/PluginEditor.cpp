@@ -158,12 +158,38 @@ public:
         snapshotButton.setTooltip ("Enregistre l'equilibre actuel du mix. Charge-le plus tard comme PROFIL pour voir ce qui a change entre deux versions.");
         for (auto* c : std::initializer_list<juce::Component*> { &loadButton, &buildButton, &loadProfileButton, &snapshotButton, &waveform, &targetSelector })
             addAndMakeVisible (c);
+        for (int i = 0; i < VerdictAudioProcessor::numRefSlots; ++i)
+        {
+            auto& b = slotButtons[(size_t) i];
+            b.setButtonText (juce::String (i + 1));
+            b.onClick = [this, i] { processor.selectReference (i); refresh(); };
+            addAndMakeVisible (b);
+        }
+        loadButton.setTooltip ("Charge un fichier dans l'emplacement de reference choisi (1 a 4)");
+        refresh();
+    }
+
+    void refresh() override
+    {
+        // Emplacements de référence : l'actif est allumé, l'infobulle donne le nom du fichier
+        for (int i = 0; i < VerdictAudioProcessor::numRefSlots; ++i)
+        {
+            auto& b = slotButtons[(size_t) i];
+            b.setToggleState (i == processor.getActiveSlot(), juce::dontSendNotification);
+            const auto name = processor.getSlotName (i);
+            b.setTooltip ("Reference " + juce::String (i + 1) + (name.isEmpty() ? juce::String (" : vide") : " : " + name));
+            b.setAlpha (name.isEmpty() && i != processor.getActiveSlot() ? 0.55f : 1.0f);
+        }
+        repaint();
     }
 
     void resized() override
     {
         auto r = getLocalBounds().reduced (16);
         auto top = r.removeFromTop (30);
+        for (auto& b : slotButtons)
+            b.setBounds (top.removeFromLeft (34).reduced (1, 0));
+        top.removeFromLeft (8);
         loadButton.setBounds (top.removeFromLeft (160));
         statusArea = top.withTrimmedLeft (12);
         r.removeFromTop (8);
@@ -376,6 +402,7 @@ private:
     SegmentedChoice targetSelector;
     juce::TextButton loadButton { "CHARGER REF" }, buildButton { "CREER UN PROFIL..." }, loadProfileButton { "CHARGER PROFIL" },
         snapshotButton { "PHOTO DU MIX" };
+    std::array<juce::TextButton, VerdictAudioProcessor::numRefSlots> slotButtons;
     std::unique_ptr<juce::FileChooser> chooser, saver;
     juce::Rectangle<int> statusArea, gainArea, targetLabel, profileArea, chartArea, remarksArea, eqArea;
     juce::String snapshotInfo;
@@ -555,12 +582,16 @@ public:
     void paint (juce::Graphics& g) override
     {
         const float values[] = { processor.momentary.load(), processor.shortTerm.load(), processor.integrated.load(), processor.truePeak.load(),
-                                 processor.lra.load(), processor.truePeak.load() - processor.integrated.load(), processor.maxShortTerm.load() };
-        const char* names[] = { "MOMENTARY", "SHORT TERM", "INTEGRATED", "TRUE PEAK", "LRA", "PLR (CRETE/MOY.)", "MAX SHORT TERM" };
-        const char* units[] = { "LUFS", "LUFS", "LUFS", "DBTP", "LU", "DB", "LUFS" };
+                                 processor.lra.load(), processor.truePeak.load() - processor.integrated.load(), processor.psr.load(),
+                                 processor.maxShortTerm.load() };
+        const char* names[] = { "MOMENTARY", "SHORT TERM", "INTEGRATED", "TRUE PEAK", "LRA", "PLR (CRETE/MOY.)", "PUNCH (PSR)", "MAX SHORT TERM" };
+        const char* units[] = { "LUFS", "LUFS", "LUFS", "DBTP", "LU", "DB", "DB", "LUFS" };
+        // Valeurs de la cible (référence ou profil) pour PLR, à titre de comparaison
+        const auto target = processor.getTarget();
+        const float targetPlr = target.valid && target.lufs > -70.0f ? target.truePeak - target.lufs : -1000.0f;
         auto r = metersArea.toFloat();
-        const float w = r.getWidth() / 7.0f;
-        for (int i = 0; i < 7; ++i)
+        const float w = r.getWidth() / 8.0f;
+        for (int i = 0; i < 8; ++i)
         {
             auto cell = juce::Rectangle<float> (r.getX() + (float) i * w, r.getY(), w, r.getHeight()).reduced (4.0f);
             const bool main = i == 2;
@@ -574,13 +605,16 @@ public:
             juce::Colour c = text;
             if (i == 3 && values[3] > -1.0f) c = severityColour (Severity::problem);
             if (i == 5 && values[5] < 6.0f && processor.integrated.load() > -70.0f) c = severityColour (Severity::warning);
+            if (i == 6 && values[6] > -100.0f && values[6] < 5.0f) c = severityColour (Severity::warning); // mix écrasé : peu de punch
             g.setColour (main ? highlight : c);
             g.setFont (monoFont (i == 2 ? 34.0f : 28.0f, true));
-            const bool invalid = (i == 4 || i == 5) && processor.integrated.load() <= -70.0f;
+            const bool invalid = ((i == 4 || i == 5) && processor.integrated.load() <= -70.0f) || (i == 6 && values[6] < -100.0f);
             g.drawText (invalid ? juce::String ("--") : fmt (values[i]), cell.withTrimmedTop (20.0f).withTrimmedBottom (20.0f), juce::Justification::centred);
             g.setFont (monoFont (10.0f));
             g.setColour (main ? highlight : textDim);
             g.drawText (units[i], cell.reduced (8.0f).removeFromBottom (14.0f), juce::Justification::bottomRight);
+            if (i == 5 && targetPlr > -100.0f)
+                g.drawText ("CIBLE " + fmt (targetPlr), cell.reduced (8.0f).removeFromBottom (14.0f), juce::Justification::bottomLeft);
         }
 
         // Historique court terme (60 s)

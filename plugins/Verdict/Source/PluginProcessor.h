@@ -58,6 +58,7 @@ public:
     // --- Mesures (écrites par l'audio, lues par l'interface) ---
     std::atomic<float> momentary { -120.0f }, shortTerm { -120.0f }, integrated { -120.0f }, lra { 0.0f };
     std::atomic<float> maxMomentary { -120.0f }, maxShortTerm { -120.0f }, truePeak { -120.0f }, samplePeak { -120.0f };
+    std::atomic<float> psr { -120.0f }; // PUNCH : crête des 3 dernières secondes - short term (dB)
     std::atomic<bool> exporting { false };
     std::array<std::atomic<float>, 600> shortTermHistory {}; // 60 s à 10 Hz
     std::atomic<int> historyWrite { 0 };
@@ -71,8 +72,13 @@ public:
     verdict::Analyzer analyzer;
     void resetAnalysis() { resetRequested.store (true); analyzer.requestReset(); }
 
-    // --- Référence ---
-    void loadReference (const juce::File& file);
+    // --- Références (4 emplacements, une seule écoutée / analysée à la fois) ---
+    static constexpr int numRefSlots = 4;
+    /** Charge un fichier dans un emplacement (-1 = l'emplacement actif). */
+    void loadReference (const juce::File& file, int slot = -1);
+    void selectReference (int slot);
+    int getActiveSlot() const noexcept { return activeSlot.load(); }
+    juce::String getSlotName (int slot) const { const juce::ScopedLock sl (dataLock); return slotNames[(size_t) slot]; }
     ReferenceTrack* getReference() const noexcept { return currentRef.load(); }
     std::atomic<float> regionStart { 0.0f }, regionEnd { 1.0f };
     std::atomic<double> refPosition { 0.0 };
@@ -119,6 +125,14 @@ private:
 
     std::atomic<ReferenceTrack*> currentRef { nullptr };
     std::vector<std::unique_ptr<ReferenceTrack>> refStore; // garde les anciennes références en vie
+    std::array<ReferenceTrack*, numRefSlots> slotTracks {}; // thread de l'interface
+    std::array<juce::File, numRefSlots> slotFiles;
+    std::array<juce::String, numRefSlots> slotNames;
+    std::array<float, numRefSlots> slotStart {}, slotEnd { 1.0f, 1.0f, 1.0f, 1.0f };
+    std::atomic<int> activeSlot { 0 };
+    std::array<float, 30> punchPeaks {}; // crêtes par 100 ms
+    int punchWrite = 0;
+    float punchAcc = 0.0f;
     juce::ThreadPool jobs { 1 };
     std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true); // pour les callAsync
 
