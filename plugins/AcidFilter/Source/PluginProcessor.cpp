@@ -61,6 +61,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout AcidFilterAudioProcessor::cr
     floatParam ("lfoamt", "LFO Amount", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : "+-" + String (v * 2.0f, 1) + " oct"; });
     floatParam ("spread", "Stereo Spread", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("MONO") : "+-" + String (v * 0.5f, 2) + " oct"; });
 
+    // Banques de motifs A..H et suivi des notes MIDI
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "bank", 1 }, "Pattern", 1, numBanks, 1,
+                                                     AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
+                                                         return String::charToString ((juce_wchar) ('A' + v - 1)); })));
+    floatParam ("keytrk", "Key Track", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
+
     return layout;
 }
 
@@ -88,6 +94,8 @@ AcidFilterAudioProcessor::AcidFilterAudioProcessor()
     pLfoRate = apvts.getRawParameterValue ("lforate");
     pLfoAmt = apvts.getRawParameterValue ("lfoamt");
     pSpread = apvts.getRawParameterValue ("spread");
+    pBank = apvts.getRawParameterValue ("bank");
+    pKeyTrack = apvts.getRawParameterValue ("keytrk");
 }
 
 bool AcidFilterAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -186,6 +194,21 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     blockLength = juce::jlimit (1, acidfilter::maxSteps, (int) pLength->load());
     const float sensGain = juce::Decibels::decibelsToGain (pSens->load() * 36.0f - 6.0f);
 
+    // Banque choisie (paramètre, ou note MIDI C-1..G-1), prise en compte au début du motif suivant
+    const int bankParam = juce::jlimit (1, numBanks, (int) pBank->load()) - 1;
+    if (bankParam != lastBankParam)
+    {
+        lastBankParam = bankParam;
+        midiBank = -1;
+    }
+    if (! seqActive)
+    {
+        currentBank = -1;
+        playingBank.store (midiBank >= 0 ? midiBank : bankParam, std::memory_order_relaxed);
+    }
+    const float keyTrack = pKeyTrack->load();
+    const float noteCoef = 1.0f - std::exp (-1.0f / (0.02f * (float) sampleRate)); // glissé de 20 ms entre les notes
+
     // Sidechain : l'enveloppe suit le kick (ou autre) d'une autre piste
     const float* sc[2] = { nullptr, nullptr };
     if (source == sourceSidechain && getBusCount (true) > 1 && getBus (true, 1)->isEnabled())
@@ -260,7 +283,8 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             lfoPhase += lfoInc;
             if (lfoPhase >= 1.0)
                 lfoPhase -= 1.0;
-            const float octaves = std::log2 (cutoffSmooth.getNextValue())
+            noteOctavesSmoothed += (noteOctaves - noteOctavesSmoothed) * noteCoef;
+            const float octaves = std::log2 (cutoffSmooth.getNextValue()) + keyTrack * noteOctavesSmoothed
                                 + envModSmooth.getNextValue() * envModOctaves * env
                                 + accentCv * accentOctaves + lfo;
             fcInternal = juce::jlimit (20.0f, (float) sampleRate * 0.9f,
@@ -335,8 +359,13 @@ void AcidFilterAudioProcessor::runSequencer (double stepPos)
 
     const int index = (int) (((absStep % blockLength) + blockLength) % blockLength);
     playingStep.store (index, std::memory_order_relaxed);
+    if (index == 0 || currentBank < 0)
+    {
+        currentBank = midiBank >= 0 ? midiBank : juce::jlimit (1, numBanks, (int) pBank->load()) - 1;
+        playingBank.store (currentBank, std::memory_order_relaxed);
+    }
 
-    const auto state = pattern.get (index);
+    const auto state = banks[(size_t) currentBank].get (index);
     if (state != acidfilter::StepState::off)
         envelope.trigger (state == acidfilter::StepState::accent);
 }
@@ -345,12 +374,22 @@ void AcidFilterAudioProcessor::stopSequencer()
 {
     currentAbsStep = LLONG_MIN;
     stepTriggered = false;
+    currentBank = -1;
     playingStep.store (-1, std::memory_order_relaxed);
 }
 
 void AcidFilterAudioProcessor::handleMidi (const juce::MidiMessage& m)
 {
-    if (currentSource == sourceMidi && m.isNoteOn())
+    if (! m.isNoteOn())
+        return;
+    const int note = m.getNoteNumber();
+    if (note >= bankNoteBase && note < bankNoteBase + numBanks)
+    {
+        midiBank = note - bankNoteBase; // C-1..G-1 : banque A..H
+        return;
+    }
+    noteOctaves = (float) (note - 60) / 12.0f; // KEY TRACK : C3 = cutoff tel quel
+    if (currentSource == sourceMidi)
         envelope.trigger (m.getVelocity() >= accentVelocity);
 }
 
@@ -358,10 +397,14 @@ void AcidFilterAudioProcessor::handleMidi (const juce::MidiMessage& m)
 void AcidFilterAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    juce::ValueTree patternTree ("PATTERN");
-    for (int i = 0; i < acidfilter::maxSteps; ++i)
-        patternTree.setProperty ("s" + juce::String (i), (int) pattern.get (i), nullptr);
-    state.appendChild (patternTree, nullptr);
+    for (int b = 0; b < numBanks; ++b)
+    {
+        juce::ValueTree patternTree ("PATTERN");
+        patternTree.setProperty ("bank", b, nullptr);
+        for (int i = 0; i < acidfilter::maxSteps; ++i)
+            patternTree.setProperty ("s" + juce::String (i), (int) banks[(size_t) b].get (i), nullptr);
+        state.appendChild (patternTree, nullptr);
+    }
 
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -377,12 +420,17 @@ void AcidFilterAudioProcessor::setStateInformation (const void* data, int sizeIn
     if (! state.hasType (apvts.state.getType()))
         return;
 
-    if (auto patternTree = state.getChildWithName ("PATTERN"); patternTree.isValid())
+    // Les anciennes sessions n'ont qu'un PATTERN (sans numéro) : il va dans la banque A.
+    for (int c = state.getNumChildren(); --c >= 0;)
     {
+        auto patternTree = state.getChild (c);
+        if (! patternTree.hasType ("PATTERN"))
+            continue;
+        const int b = juce::jlimit (0, numBanks - 1, (int) patternTree.getProperty ("bank", 0));
         for (int i = 0; i < acidfilter::maxSteps; ++i)
             if (patternTree.hasProperty ("s" + juce::String (i)))
-                pattern.set (i, (acidfilter::StepState) juce::jlimit (0, 2, (int) patternTree["s" + juce::String (i)]));
-        state.removeChild (patternTree, nullptr);
+                banks[(size_t) b].set (i, (acidfilter::StepState) juce::jlimit (0, 2, (int) patternTree["s" + juce::String (i)]));
+        state.removeChild (c, nullptr);
     }
 
     apvts.replaceState (state);

@@ -17,7 +17,7 @@ AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioP
                                           p.apvts.getRawParameterValue ("cutoff")->load(),
                                           p.displayEnv.load (std::memory_order_relaxed) };
       }),
-      triggerRow (p.pattern, p.playingStep, [&p] { return p.getPatternLength(); })
+      triggerRow ([&p]() -> acidfilter::TriggerPattern& { return p.currentPattern(); }, p.playingStep, [&p] { return p.getPatternLength(); })
 {
     setLookAndFeel (&lookAndFeel);
 
@@ -46,9 +46,34 @@ AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioP
     setupKnob (spreadKnob, "spread", "SPREAD");
     spreadKnob.slider.setTooltip ("Decale le filtre de gauche vers le bas et celui de droite vers le haut : son plus large");
 
-    randomButton.onClick = [this] { processor.pattern.randomise(); };
-    defaultButton.onClick = [this] { processor.pattern.loadDefault(); };
-    clearButton.onClick = [this] { processor.pattern.clear(); };
+    randomButton.onClick = [this] { processor.currentPattern().randomise(); };
+    defaultButton.onClick = [this] { processor.currentPattern().loadDefault(); };
+    clearButton.onClick = [this] { processor.currentPattern().clear(); };
+
+    setupKnob (keyTrackKnob, "keytrk", "KEY TRACK");
+    keyTrackKnob.slider.setTooltip ("Le cutoff suit les notes MIDI envoyees au plugin (C3 = cutoff tel quel, +1 octave = +1 octave a 100 %) : le filtre joue la melodie");
+    bankLabel.setText ("PATTERN BANK", juce::dontSendNotification);
+    bankLabel.setFont (ravie::ui::monoFont (11.0f, true));
+    bankLabel.setColour (juce::Label::textColourId, ravie::ui::colours::textDim);
+    addAndMakeVisible (bankLabel);
+    for (int b = 0; b < AcidFilterAudioProcessor::numBanks; ++b)
+    {
+        auto& btn = bankButtons[(size_t) b];
+        btn.setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + b)));
+        btn.setTooltip ("Motif " + btn.getButtonText() + " (change au debut du prochain cycle). En MIDI : notes C-1 a G-1. Maj+clic : copie le motif affiche ici.");
+        btn.onClick = [this, b]
+        {
+            if (juce::ModifierKeys::currentModifiers.isShiftDown())
+            {
+                auto& src = processor.currentPattern();
+                for (int i = 0; i < acidfilter::maxSteps; ++i)
+                    processor.banks[(size_t) b].set (i, src.get (i));
+            }
+            auto* prm = processor.apvts.getParameter ("bank");
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) (b + 1)));
+        };
+        addAndMakeVisible (btn);
+    }
     for (auto* b : { &randomButton, &defaultButton, &clearButton })
         addAndMakeVisible (b);
 
@@ -104,6 +129,17 @@ void AcidFilterAudioProcessorEditor::setupCombo (juce::ComboBox& box, juce::Labe
 
 void AcidFilterAudioProcessorEditor::timerCallback()
 {
+    const int playingB = processor.playingBank.load();
+    const int selectedB = juce::jlimit (1, AcidFilterAudioProcessor::numBanks, (int) processor.apvts.getRawParameterValue ("bank")->load()) - 1;
+    if (playingB != shownBank || selectedB != shownSelected)
+    {
+        shownBank = playingB;
+        shownSelected = selectedB;
+        using namespace ravie::ui::colours;
+        for (int b = 0; b < AcidFilterAudioProcessor::numBanks; ++b)
+            bankButtons[(size_t) b].setColour (juce::TextButton::buttonColourId, b == playingB ? accent : (b == selectedB ? accentDim : panelLight));
+    }
+
     // Active / grise les contrôles selon la source de déclenchement
     const int source = processor.getSource();
     const bool seq = source == AcidFilterAudioProcessor::sourceSeq;
@@ -147,7 +183,7 @@ void AcidFilterAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, displayPanel.toFloat(), "RESPONSE");
     drawPanel (g, controlPanel.toFloat(), "FILTER  /  ENVELOPE  /  OUTPUT");
     drawPanel (g, triggerPanel.toFloat(), "TRIGGER");
-    drawPanel (g, modPanel.toFloat(), "MODE  /  LFO  /  STEREO");
+    drawPanel (g, modPanel.toFloat(), "MODE  /  LFO  /  STEREO  /  KEY  /  BANK");
 
     for (float x : dividerX)
         drawGroupDivider (g, x, (float) controlPanel.getY() + 26.0f, (float) controlPanel.getBottom() - 12.0f);
@@ -199,12 +235,18 @@ void AcidFilterAudioProcessorEditor::resized()
         };
         placeCombo (modeLabel, modeBox);
         placeCombo (lfoRateLabel, lfoRateBox);
-        for (auto* k : { &lfoAmtKnob, &spreadKnob })
+        for (auto* k : { &lfoAmtKnob, &spreadKnob, &keyTrackKnob })
         {
-            auto cell = r.removeFromLeft (100).withTrimmedTop (-14);
+            auto cell = r.removeFromLeft (96).withTrimmedTop (-14);
             k->label.setBounds (cell.removeFromTop (16));
             k->slider.setBounds (cell.reduced (10, 0));
         }
+        r.removeFromLeft (8);
+        bankLabel.setBounds (r.removeFromTop (16));
+        auto bankCells = r.removeFromTop (32);
+        const int bw = juce::jmin (34, bankCells.getWidth() / AcidFilterAudioProcessor::numBanks);
+        for (auto& b : bankButtons)
+            b.setBounds (bankCells.removeFromLeft (bw).reduced (2, 0));
     }
     area.removeFromTop (10);
 

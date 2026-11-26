@@ -13,7 +13,7 @@
 class TriggerRow : public juce::Component, private juce::Timer
 {
 public:
-    TriggerRow (acidfilter::TriggerPattern&, std::atomic<int>& playingStep, std::function<int()> getLength);
+    TriggerRow (std::function<acidfilter::TriggerPattern&()> getPattern, std::atomic<int>& playingStep, std::function<int()> getLength);
     ~TriggerRow() override { stopTimer(); }
 
     void paint (juce::Graphics&) override;
@@ -25,7 +25,8 @@ private:
     int stepAt (float x) const;
     juce::Rectangle<float> cellArea (int step) const;
 
-    acidfilter::TriggerPattern& pattern;
+    std::function<acidfilter::TriggerPattern&()> getPattern;
+    const acidfilter::TriggerPattern* lastPattern = nullptr;
     std::atomic<int>& playingStep;
     std::function<int()> getLength;
 

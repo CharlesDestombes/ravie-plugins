@@ -153,7 +153,7 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
     pumpKnob.slider.setTooltip ("Pump cale sur les noires : le supersaw se creuse sur chaque temps, comme sous un sidechain de kick");
     layerChoice.box.setTooltip ("Ajoute une couche une octave au-dessus et/ou en dessous dans le supersaw (le MIDI de sortie ne change pas)");
     captureToggle.button.setTooltip ("Joue un accord (3 notes ou plus) au clavier : il est reconnu dans la tonalite et ecrit a la case suivante de la grille CUSTOM");
-    keySendToggle.button.setTooltip ("Envoie la tonalite et la gamme aux autres plugins RAVIE qui ont LINK active (Acid303, Hoover, Rift, Hammer, AcidFilter)");
+    keySendToggle.button.setTooltip ("Envoie la tonalite et la gamme aux autres plugins RAVIE qui ont LINK active (Acid303, Hoover, Rift, Hammer)");
 
     addAndMakeVisible (progression);
     addAndMakeVisible (keyboard);

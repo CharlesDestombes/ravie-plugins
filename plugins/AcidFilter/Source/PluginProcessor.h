@@ -52,7 +52,11 @@ public:
     static float makeupGain (float k) noexcept { return std::pow (1.0f + k, 0.75f); }
 
     juce::AudioProcessorValueTreeState apvts;
-    acidfilter::TriggerPattern pattern;
+    static constexpr int numBanks = 8;
+    std::array<acidfilter::TriggerPattern, numBanks> banks;
+    std::atomic<int> playingBank { 0 }; // banque jouée (ou choisie, à l'arrêt)
+    /** Le motif affiché et édité : celui de la banque en cours. */
+    acidfilter::TriggerPattern& currentPattern() noexcept { return banks[(size_t) juce::jlimit (0, numBanks - 1, playingBank.load())]; }
 
     // Valeurs exposées à l'interface (lecture seule côté UI)
     std::atomic<int> playingStep { -1 };
@@ -65,6 +69,11 @@ public:
 
 private:
     void handleMidi (const juce::MidiMessage&);
+    int midiBank = -1, lastBankParam = -1, currentBank = -1;
+    float noteOctaves = 0.0f, noteOctavesSmoothed = 0.0f;
+    std::atomic<float>* pBank = nullptr;
+    std::atomic<float>* pKeyTrack = nullptr;
+    static constexpr int bankNoteBase = 12; // C-1 dans Ableton : C-1..G-1 = banques A..H
     void runSequencer (double stepPos);
     void stopSequencer();
 
