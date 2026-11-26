@@ -16,6 +16,10 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
 | **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
+| **Grind** | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
+| **Stab** | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
+| **Orbit** | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
+| **Surge** | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
 comparaison A/B, annuler / rétablir, fenêtre redimensionnable (75 à 200 %), infobulles en français.
@@ -41,11 +45,26 @@ comment en tirer le meilleur.
 - [Hoover](#hoover--leads-hardcore-gabber-et-tekno)
 - [Euclide](#euclide--boîte-à-rythmes-euclidienne)
 - [Prism](#prism--visuels-qui-réagissent-au-son)
+- [Grind](#grind--distorsion-hardcore-multibande)
+- [Stab](#stab--stabs-et-voix-rave-années-90)
+- [Orbit](#orbit--délai-et-réverbe-psychédéliques)
+- [Surge](#surge--riser-calé-sur-le-tempo)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
 
 ## Nouveautés de cette version
+
+### Quatre nouveaux plugins
+
+- **[Grind](#grind--distorsion-hardcore-multibande)** : distorsion hardcore en 3 bandes, pour
+  salir kicks et leads sans détruire le grave.
+- **[Stab](#stab--stabs-et-voix-rave-années-90)** : stabs et voix rave des années 90 (orgue,
+  accord rave, orch hit, « HEY! », ou ton WAV), repitch ou time-stretch, accord en une touche.
+- **[Orbit](#orbit--délai-et-réverbe-psychédéliques)** : échos calés, réverbe avec shimmer
+  et freeze, phaser et ducking pour les breaks trance.
+- **[Surge](#surge--riser-calé-sur-le-tempo)** : la montée avant le drop, toute seule à la fin
+  de chaque phrase, avec l'impact pile sur le premier temps.
 
 ### KEY LINK : une tonalité pour tous les plugins
 
@@ -113,7 +132,7 @@ rien ne change dans tes anciens projets.
 
 ## Le bandeau commun (presets, A/B, historique, taille)
 
-Ce bandeau est le même pour les 8 plugins. Il ne connaît aucun réglage en particulier :
+Ce bandeau est le même pour tous les plugins. Il ne connaît aucun réglage en particulier :
 il prend une **photo complète de l'état du plugin**, la même que celle qu'Ableton enregistre
 dans ta session. C'est pour ça qu'il capture aussi ce qui n'est pas un potard : les patterns
 dessinés, la courbe de pump de Strobe, le sample importé dans Hammer, les 8 banques
@@ -787,6 +806,211 @@ son ─────────────────────────�
 
 ---
 
+## Grind — distorsion hardcore multibande
+
+**En une phrase :** Grind coupe le son en trois bandes (grave, medium, aigu) et sature
+chacune à sa façon : un kick qui reste rond en bas mais qui crache en haut, un lead qui
+hurle sans baver dans le sub.
+
+### Chemin du signal
+
+```
+entrée ──► séparation Linkwitz-Riley à LOW X et HIGH X
+             │              │              │
+            LOW            MID            HIGH      (MONO BASS : LOW en mono)
+             │              │              │
+     ×4 ► DRIVE ► courbe (TUBE / CLIP / FOLD / RECT / CRUSH) ► ÷4   (une par bande)
+             │              │              │
+     coupe-continu, AUTO GAIN, LEVEL, LISTEN
+             └──────────────┼──────────────┘
+                            ▼
+                 TONE (passe-bas) ──► MIX avec le sec recalé ──► OUTPUT
+```
+
+### Ce qui se passe
+
+- **La séparation** utilise des filtres de Linkwitz-Riley : recollées sans distorsion, les
+  trois bandes redonnent exactement le son d'origine (réponse plate, vérifiée par les tests).
+  La bande grave passe aussi dans un passe-tout à HIGH X pour rester en phase avec les deux autres.
+- **Les courbes** : **TUBE** (tanh légèrement asymétrique, harmoniques paires, chaud),
+  **CLIP** (écrêtage dur, le carré du gabber), **FOLD** (le signal se replie sur lui-même :
+  métallique, aigu qui chante), **RECT** (redressement mélangé : une octave au-dessus, le grain
+  rawstyle), **CRUSH** (saturation douce puis réduction de bits : de 16 bits à 0 dB de DRIVE
+  jusqu'à 3 bits à fond).
+- **Suréchantillonnage 4×** sur chaque bande (filtres FIR à phase linéaire) : pas de
+  sifflements de repliement, même en CLIP à +48 dB. Ableton compense le petit retard.
+- **AUTO GAIN** : toutes les 32 valeurs, Grind calcule de combien la courbe change le volume
+  d'un sinus au niveau actuel de la bande, et compense d'autant. Tu montes le DRIVE, le grain
+  change, le volume reste à peu près le même : tu juges le son, pas le niveau. Le gain baisse
+  en 2 ms et remonte en 50 ms, pour ne jamais laisser passer un pic au démarrage.
+- **LISTEN** fait écouter une seule bande, **MONO BASS** met le grave en mono (kick et sub
+  solides en club), **MIX** recale le son sec du même retard que la distorsion : pas de
+  phasing quand tu mélanges.
+
+### Astuces
+
+- Kick gabber déjà fait (Hammer) : LOW en CLIP modéré, MID en CLIP fort, HIGH en TUBE léger,
+  MONO BASS allumé. Le réglage d'usine **GABBER KICK** part de là.
+- Lead ou hoover trop sage : coupe la bande LOW (DRIVE ON éteint), RECT ou FOLD sur MID.
+- **CRUSH** sur la bande HIGH d'un break : du grain 8 bits sans abîmer le grave.
+
+---
+
+## Stab — stabs et voix rave années 90
+
+**En une phrase :** Stab est un échantillonneur à l'ancienne : un son court (orgue house,
+accord rave, orch hit, « HEY! »…) joué au clavier, à toutes les hauteurs, avec la couleur
+des samplers 12 bits et le time-stretch métallique de l'époque.
+
+### Chemin du signal
+
+```
+SOURCE (9 sons intégrés ou ton WAV) ──► zone START / LENGTH (REVERSE)
+        │
+note MIDI ──► CHORD (mémoire d'accord : 1 touche = 3 à 5 voix, écartées par SPREAD)
+        │
+  lecture par voix : REPITCH (vitesse = hauteur)  ou  STRETCH (grains : hauteur et durée séparées)
+        │
+  enveloppe ADSR (ONE SHOT) ──► passe-bas résonant + enveloppe
+        │
+  somme des 24 voix ──► VINTAGE (échantillonneur-bloqueur + bits) ──► OUTPUT ──► limiteur
+```
+
+### Ce qui se passe
+
+- **Les sons intégrés** sont fabriqués par synthèse à l'ouverture du plugin (aucun sample
+  recopié) : orgue façon M1 (partiels 1-2-3-4-6-8 et clic), accord mineur de dents de scie,
+  piano FM « house 92 », cuivres, orch hit (accord large + timbale + grave), accord dub et trois
+  voix synthétiques (« HEY », « OH », « YEAH ») faites d'impulsions glottales passées dans trois
+  formants qui glissent d'une voyelle à l'autre. Tous sonnent à leur hauteur d'origine sur ROOT (C3).
+- **Ton WAV** : bouton LOAD WAV ou glisser-déposer sur l'interface (WAV, AIFF, FLAC, 10 s max,
+  ramené à -1 dBFS). Il est rangé dans la session et dans les presets `.ravie` : ton pote
+  reçoit le son avec le réglage.
+- **REPITCH** relit le sample plus vite ou plus lentement (interpolation de Hermite) :
+  une octave au-dessus, il dure deux fois moins longtemps. C'est le son des Akai.
+- **STRETCH** découpe le sample en grains (GRAIN, 10 à 150 ms) qui se chevauchent à 50 %
+  avec un fondu sin² : la hauteur suit le clavier, la durée suit SPEED. Petits grains = le
+  bourdonnement métallique des voix time-stretchées de la jungle et du hardcore.
+- **CHORD** : chaque touche joue un accord entier (MINOR, MAJOR, MIN7, MAJ7, SUS4, POWER,
+  OCTAVES, MIN9), transposé avec la touche : le stab rave d'un seul doigt.
+- **ONE SHOT** : le sample va jusqu'au bout même si tu lâches la touche. Éteint, le
+  relâchement suit RELEASE.
+- **VINTAGE** reproduit les convertisseurs d'époque : la sortie est tenue à 32, 26, 22 ou
+  11 kHz et quantifiée sur 12 ou 8 bits. Les repliements qui en sortent font partie du son.
+- Pitch bend ±2 demi-tons. 24 voix : au-delà, la plus ancienne (relâchée en priorité) est volée.
+
+### Astuces
+
+- **HOUSE ORGAN** + CHORD MIN7 : le riff d'orgue piano-house en une touche.
+- **HEY! TIMESTRETCH** : joue la même note en double-croches, monte d'une octave pour le
+  build : la voix reste à la même durée.
+- **YEAH REVERSE** juste avant un drop.
+
+---
+
+## Orbit — délai et réverbe psychédéliques
+
+**En une phrase :** Orbit envoie le son dans des échos calés sur le tempo puis dans une
+grande réverbe, qui s'efface quand le son joue et s'ouvre dans les trous : l'espace d'un
+break trance.
+
+### Chemin du signal
+
+```
+entrée ─┬─────────────────────────────────────────────────────────► sec
+        │
+        ├─► DÉLAI (TIME calé, PING-PONG) ◄── boucle : LOW CUT, HIGH CUT, SHIFT, saturation douce
+        │       │ (WOW : pleurage)                            × FEEDBACK
+        │       ├──────────────────────────► échos (LEVEL)
+        │       ▼ (ROUTING DELAY > VERB)
+        └─► PRE-DELAY ─► diffusion ─► FDN 8 lignes (SIZE, DECAY, DAMP, MOD, FREEZE)
+                                         ▲            │
+                         SHIMMER (+12) ──┘            ▼ réverbe (LEVEL)
+                                                      │
+          échos + réverbe ─► PHASER (calé sur les mesures) ─► DUCK ─► limiteur ─► MIX ─► OUTPUT
+```
+
+### Ce qui se passe
+
+- **Le délai** lit le tempo d'Ableton : 1/16 à 1/1, pointés (D) et triolets (T). En
+  ping-pong, le son entre à gauche et chaque répétition change de côté. Dans la boucle, un
+  coupe-bas et un coupe-haut affinent les échos à chaque tour (dub), et une saturation douce
+  empêche l'emballement même avec FEEDBACK à fond.
+- **SHIFT** transpose chaque répétition (-12, -7, -5, +5, +7, +12) : les échos montent ou
+  descendent en spirale. Le transpositeur est granulaire (deux têtes de lecture en fondu croisé).
+- **La réverbe** est un réseau de 8 lignes de retard bouclées et mélangées par une matrice de
+  Hadamard : la queue est dense et sans couleur métallique. DECAY règle le temps qu'elle met à
+  perdre 60 dB (mesuré par les tests), DAMP éteint les aigus plus vite, MOD fait onduler les
+  longueurs (chorus dans la queue).
+- **SHIMMER** réinjecte la queue une octave au-dessus : la nappe monte vers le ciel.
+- **FREEZE** fige la queue et les échos (le son entrant n'y entre plus) : un tapis infini
+  pour poser le break.
+- **PHASER** : 6 étages balayés de 150 Hz à 5 kHz, un aller-retour en 1/4 à 8 mesures,
+  calé sur la position d'Ableton. Les canaux gauche et droit sont décalés d'un quart de tour.
+- **DUCK** suit le volume du son sec (attaque 2 ms, relâchement 300 ms) et baisse l'effet
+  d'autant : la voix ou le lead restent clairs, l'espace s'ouvre dès qu'ils se taisent.
+- **MIX** : jusqu'à 50 %, le sec reste à fond et seul l'effet monte ; au-delà, le sec
+  descend. À 100 %, que l'effet : idéal sur une piste de retour.
+
+### Astuces
+
+- Break trance : **TRANCE BREAK** sur le lead, puis automatise FREEZE sur le dernier temps
+  avant le silence.
+- Goa : **GOA SPIRAL** (échos pointés qui montent d'une quinte + phaser sur 4 mesures).
+- Voix d'anthem : **ANTHEM VOCAL**, DUCK haut pour que les mots restent devant.
+
+---
+
+## Surge — riser calé sur le tempo
+
+**En une phrase :** Surge fabrique la montée avant le drop (souffle qui s'ouvre, supersaw
+qui grimpe, roulement de caisse claire qui accélère) et la fait tomber pile sur le premier
+temps, avec un impact.
+
+### Chemin du signal
+
+```
+AUTO : position d'Ableton ─► dernières LENGTH mesures de chaque PHRASE ─► progression 0 → 1
+MIDI : note ─► LENGTH mesures à partir de la note ───────────────────────► progression 0 → 1
+                                                                                │ CURVE
+   ┌───────────────────────────┬─────────────────────────────┬─────────────────┤
+ SOUFFLE                     SUPERSAW                      ROULEMENT          VOLUME, WIDTH
+ bruit blanc, passe-bas      5 dents de scie, monte        1/4 → 1/8 → 1/16    qui grandissent
+ FROM → TO, RESO             de RISE demi-tons             → 1/32
+   └──────────── ACCEL (tremolo qui accélère) ────────────┘
+                                   │
+                      fin de la montée ─► IMPACT (grave qui tombe + crash) ─► OUTPUT ─► limiteur
+```
+
+### Ce qui se passe
+
+- **AUTO** (par défaut) : pendant la lecture, Surge regarde la mesure en cours. Une phrase
+  fait 8, 16 ou 32 mesures (PHRASE) ; la montée occupe ses LENGTH dernières mesures et
+  l'**IMPACT** tombe sur la mesure 1 de la phrase suivante, le drop. Rien à dessiner : pose
+  Surge sur une piste et les montées arrivent toutes seules toutes les 16 mesures. Un saut de
+  boucle au milieu d'une montée la coupe sans impact.
+- **MIDI** : une note lance une montée de LENGTH mesures (au tempo du moment) qui part de
+  cette note ; la relâcher avant la fin la coupe, sans impact.
+- **CURVE** façonne la progression : 0 = régulière, à fond = lente au début puis tout
+  s'emballe sur la fin. Le volume part de -24 dB, la largeur stéréo s'ouvre avec la montée.
+- **Le roulement** frappe à la noire sur la première moitié, puis à la croche, à la
+  double-croche et à la triple-croche sur le dernier huitième (40 coups sur 4 mesures, comptés
+  par les tests), de plus en plus fort et de plus en plus aigu.
+- **ACCEL** hache souffle et supersaw avec un tremolo qui accélère de la noire à la
+  triple-croche.
+- **KEY** donne la note de départ de la supersaw en AUTO ; **KEY LINK** prend la tonalité
+  envoyée par Anthem.
+
+### Astuces
+
+- Trance : **TRANCE UPLIFTER** (8 mesures, supersaw large), PHRASE 16.
+- Hardcore : **HARDCORE 16** (16 mesures, phrase de 32, montée de 4 octaves).
+- Juste l'impact sur chaque drop : **IMPACT ONLY**.
+- Ta phrase ne commence pas sur la mesure 1 ? Passe en MIDI et pose une note longue de
+  LENGTH mesures dans le clip, finie pile sur le drop.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -834,7 +1058,11 @@ ravie-plugins/
 │   ├── Verdict/
 │   ├── Hoover/
 │   ├── Euclide/
-│   └── Prism/
+│   ├── Prism/
+│   ├── Grind/
+│   ├── Stab/
+│   ├── Orbit/
+│   └── Surge/
 ├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
@@ -897,11 +1125,16 @@ AcidFilterRender --tests        # modes LP / HP / BP, LFO, spread, sidechain
 RiftRender --tests              # KEYS, gamme, freeze calé, duck, pad X/Y
 ```
 
-Les outils de Shred, Strobe, Anthem, Verdict, Hoover et Euclide lancent leurs tests à chaque rendu :
+Les outils de Shred, Strobe, Anthem, Verdict, Hoover, Euclide, Grind, Stab, Orbit et Surge
+lancent leurs tests à chaque rendu :
 
 ```bash
 HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
 EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
+GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse plate, AUTO GAIN, LISTEN, harmoniques, extrêmes + chaque réglage d'usine
+StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
+OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité
+SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, hauteur, relâchement, saut de boucle
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, limite de flashs, plein écran + captures des scènes, des effets d'image et du calque
 ```
 

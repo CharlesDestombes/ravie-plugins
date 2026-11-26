@@ -39,7 +39,7 @@ MAC
 
 BRANCHEMENTS DANS ABLETON (à lire une fois)
 -------------------------------------------
-- Instruments (ACID303, HAMMER, ANTHEM, HOOVER, EUCLIDE) : mets-les sur une piste MIDI,
+- Instruments (ACID303, HAMMER, ANTHEM, HOOVER, EUCLIDE, STAB, SURGE) : mets-les sur une piste MIDI,
   comme un synthé.
 - Envoyer des notes MIDI à un EFFET (ACIDFILTER, SHRED, RIFT) : sur une piste MIDI vide,
   choisis "MIDI To" = la piste de l'effet, puis, dans le menu juste en dessous, le plugin.
@@ -53,6 +53,16 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
 =========================================================================================
 NOUVEAUTES DE CETTE VERSION
 =========================================================================================
+QUATRE NOUVEAUX PLUGINS (mode d'emploi à la fin de ce fichier)
+
+- GRIND : distorsion hardcore en 3 bandes, pour salir kicks et leads sans détruire le grave.
+- STAB  : stabs et voix rave années 90 (orgue, accord rave, orch hit, "HEY!", ou ton WAV),
+          repitch ou time-stretch, accord entier sur une seule touche.
+- ORBIT : échos calés sur le tempo, réverbe avec shimmer et freeze, phaser et ducking pour
+          les breaks trance.
+- SURGE : la montée avant le drop, toute seule à la fin de chaque phrase, avec l'impact pile
+          sur le premier temps.
+
 KEY LINK : une tonalité pour tous les plugins
 
 Anthem annonce sa tonalité (fondamentale et gamme) aux autres plugins RAVIE ouverts dans le
@@ -794,3 +804,187 @@ LISTEN          Ce que PRISM entend : voyants KICK et HATS, énergie SUB, LOW, M
                 Si KICK ne clignote pas en rythme, monte SENS.
 
 Il faut une carte graphique compatible OpenGL 3.2 (tous les PC de moins de 10 ans environ).
+
+
+=========================================================================================
+GRIND - distorsion hardcore multibande
+=========================================================================================
+Effet audio : mets-le sur un kick, un lead, une basse ou un bus. Il coupe le son en trois
+bandes (grave, medium, aigu) et sature chacune à sa façon.
+
+EN-TETE
+  < USINE... >    Réglages d'usine : GABBER KICK, RAWSTYLE SCREECH, ACID BURN, INDUSTRIAL,
+                  HOOVER FUZZ, BREAKS CRUNCH, WARM TAPE, TERROR.
+
+BANDS
+  Une case par bande : la courbe de distorsion (entrée en bas, sortie en haut) et deux
+  barres : niveau avant (gris) et après (violet) la distorsion.
+
+LOW / MID / HIGH (une rangée par bande)
+  TYPE            TUBE  : chaud, rond, harmoniques paires.
+                  CLIP  : écrêtage dur, le carré du gabber.
+                  FOLD  : le son se replie sur lui-même : métallique, aigu qui chante.
+                  RECT  : ajoute l'octave au-dessus : grain rawstyle.
+                  CRUSH : réduction de bits (16 bits au repos, 3 bits à fond).
+                  (défaut : LOW TUBE, MID CLIP, HIGH TUBE)
+  DRIVE ON        Éteint : la bande passe sans distorsion.
+  DRIVE           0 à 48 dB (défaut LOW 12, MID 18, HIGH 6).
+  LEVEL           Volume de la bande après distorsion, -24 à +12 dB.
+
+SPLIT / OUT
+  LOW X           Frontière grave / medium, 40 à 600 Hz (défaut 150 Hz).
+  HIGH X          Frontière medium / aigu, 800 Hz à 10 kHz (défaut 2,5 kHz).
+  TONE            Passe-bas final (défaut OPEN = sans filtre).
+  MIX             Sec <> distordu (défaut 100 %). Le sec est recalé : pas de phasing.
+  OUTPUT          Volume de sortie, -24 à +12 dB.
+  LISTEN          ALL, ou une seule bande pour régler sa distorsion.
+  AUTO GAIN       (allumé par défaut) Chaque bande ressort à peu près au volume où elle est
+                  entrée : tu montes le DRIVE, le grain change, pas le volume.
+  MONO BASS       La bande LOW passe en mono : kick et sub restent centrés en club.
+
+
+=========================================================================================
+STAB - stabs et voix rave années 90
+=========================================================================================
+Instrument : mets-le sur une piste MIDI. Un son court joué au clavier, à toutes les
+hauteurs, avec la couleur des échantillonneurs de l'époque.
+
+EN-TETE
+  < USINE... >    HOUSE ORGAN, RAVE STAB 91, PIANO 92, ORCH HIT, HOOVER BRASS, DUB TECHNO,
+                  HEY! TIMESTRETCH, OH JUNGLE, YEAH REVERSE, 8-BIT GABBER STAB, TRANCE PLUCK.
+
+SAMPLE
+  Forme d'onde du son choisi, zone jouée en violet, traits blancs = voix en train de jouer.
+  LOAD WAV        Charge ton son (WAV, AIFF, FLAC, 10 s max). Tu peux aussi le glisser sur
+                  la fenêtre. Il est rangé dans le projet Ableton et dans les presets .ravie.
+  CLEAR           Oublie ton son.
+
+SOURCE
+  SOURCE          ORGAN, RAVE CHORD, PIANO, BRASS, ORCH HIT, DUB CHORD, VOX HEY, VOX OH,
+                  VOX YEAH (fabriqués par synthèse, libres de droits), ou USER WAV (le tien).
+  ROOT            Touche qui joue le son à sa hauteur d'origine (défaut C3).
+  TUNE / FINE     Transposition en demi-tons / en centièmes.
+
+PLAY / TIME-STRETCH
+  MODE            REPITCH : la vitesse fait la hauteur (aigu = plus court), comme un Akai.
+                  STRETCH : la hauteur suit le clavier, la durée reste la même.
+  SPEED           (STRETCH) Vitesse de lecture : 0.5x = deux fois plus long (défaut 1x).
+  GRAIN           (STRETCH) Taille des grains, 10 à 150 ms (défaut 45 ms). Petit = le
+                  bourdonnement métallique des voix jungle / hardcore.
+  START / LENGTH  Zone du son jouée.
+  REVERSE         Joue la zone à l'envers.
+  ONE SHOT        (allumé par défaut) Le son va jusqu'au bout même si tu lâches la touche.
+
+OUT
+  VINTAGE         CLEAN, 12-BIT 32K, SP 26K, 8-BIT 22K, LO-FI 11K : la couleur des
+                  convertisseurs d'époque (aliasing compris).
+  OUTPUT          Volume de sortie. Un limiteur empêche la sortie de dépasser 0 dBFS.
+
+CHORD MEMORY
+  CHORD           OFF, MINOR, MAJOR, MIN7, MAJ7, SUS4, POWER, OCTAVES, MIN9 : chaque touche
+                  joue l'accord entier, transposé. Le stab rave d'un seul doigt.
+  SPREAD          Écartement stéréo des notes de l'accord.
+  VELOCITY        Sensibilité à la vélocité (défaut 60 %).
+
+AMP / FILTER
+  ATTACK, DECAY, SUSTAIN, RELEASE : enveloppe de volume (défaut : tenu à 100 %).
+  CUTOFF, RESO    Passe-bas résonant (défaut OPEN).
+  ENV, F DECAY    Enveloppe sur le filtre : + ouvre puis referme (le « wap » des stabs).
+
+Pitch bend : ±2 demi-tons. 24 voix.
+
+
+=========================================================================================
+ORBIT - délai et réverbe psychédéliques
+=========================================================================================
+Effet audio : sur un lead, une voix, un pad, ou une piste de retour (MIX à 100 %).
+
+EN-TETE
+  < USINE... >    TRANCE BREAK, GOA SPIRAL, SHIMMER HEAVEN, DUB SPACE, PSY PHASER,
+                  ANTHEM VOCAL, DOWNWARD, INFINITE PAD, GATED HALL.
+
+SPACE
+  Les échos sur 2 mesures (un trait par répétition : violet à gauche, blanc à droite en
+  ping-pong), la queue de réverbe en fond, et trois barres : FX (niveau de l'effet), DCK
+  (gain du ducking) et PHS (position du phaser).
+
+DELAY
+  TIME            Durée d'un écho, calée sur le tempo : 1/16 à 1/1, D = pointé, T = triolet
+                  (défaut 1/8D, l'écho trance classique).
+  SHIFT           Chaque répétition transposée : -12, -7, -5, +5, +7, +12 (défaut OFF).
+  PING-PONG       (allumé par défaut) Les échos alternent gauche / droite.
+  FEEDBACK        Nombre de répétitions (défaut 45 %).
+  LOW CUT / HIGH CUT  Filtres dans la boucle : les échos s'allègent ou s'assombrissent.
+  WOW             Pleurage de bande : la hauteur des échos ondule.
+  LEVEL           Volume des échos.
+
+PSYCHE
+  RATE            Durée d'un aller-retour du phaser : 1/4 à 8 BARS (défaut 2 BARS).
+  PHASER          Profondeur du phaser (défaut 0 = éteint).
+  DUCK            L'effet baisse quand le son joue, remonte dans les trous (défaut 30 %).
+
+OUT
+  MIX             Jusqu'à 50 %, le son sec reste à fond ; 100 % = que l'effet (défaut 35 %).
+  OUTPUT          Volume de sortie.
+
+REVERB
+  ROUTING         PARALLEL ou DELAY > VERB (défaut) : les échos passent dans la réverbe.
+  FREEZE          Fige la queue et les échos : un tapis infini (à automatiser).
+  SIZE, DECAY     Taille de la pièce, durée de la queue 0,3 à 30 s (défaut 4 s).
+  DAMP            Les aigus de la queue s'éteignent plus vite.
+  SHIMMER         La queue repasse dans la réverbe une octave au-dessus.
+  PRE-DELAY       0 à 300 ms avant le début de la réverbe.
+  MOD             Mouvement dans la queue.
+  LEVEL           Volume de la réverbe.
+
+
+=========================================================================================
+SURGE - riser calé sur le tempo
+=========================================================================================
+Instrument : mets-le sur une piste MIDI. En AUTO, il n'a besoin d'aucune note : les
+montées arrivent toutes seules pendant la lecture.
+
+EN-TETE
+  < USINE... >    EPIC 8 BARS, SNARE BUILD, WHITE NOISE SWEEP, GABBER ALARM, SHORT FILL,
+                  HARDCORE 16, TRANCE UPLIFTER, IMPACT ONLY.
+
+RISE
+  Les courbes de la montée : volume (fond violet), filtre du souffle (violet), hauteur de la
+  supersaw (blanc), coups du roulement (en bas). Trait blanc = où on en est. La case DROP
+  s'allume à l'impact. En AUTO, la ligne du haut dit à quelle mesure de la phrase on est et
+  dans combien de mesures tombe le drop.
+
+TRIGGER
+  TRIGGER         AUTO (défaut) : la montée remplit les dernières mesures de chaque phrase,
+                  l'impact tombe sur la mesure 1 de la phrase suivante.
+                  MIDI : une note lance la montée (elle donne la note de départ de la
+                  supersaw) ; la relâcher avant la fin la coupe, sans impact.
+  LENGTH          Durée de la montée : 1, 2, 4, 8 ou 16 mesures (défaut 4).
+  PHRASE          (AUTO) Longueur d'une phrase : 8, 16 ou 32 mesures (défaut 16). Les phrases
+                  partent de la mesure 1 du projet. Sinon, passe en MIDI.
+  KEY             (AUTO) Note de départ de la supersaw (défaut A).
+  KEY LINK        (AUTO) Prend la tonalité envoyée par Anthem.
+  CURVE           0 = montée régulière ; à fond = lente puis tout s'emballe à la fin.
+
+IMPACT
+  LEVEL / DECAY   Volume et durée de l'impact (grave qui tombe + crash). LEVEL à 0 = pas
+                  d'impact.
+
+NOISE
+  LEVEL           Volume du souffle (bruit blanc filtré).
+  FROM / TO       Fréquence du filtre au début et à la fin de la montée.
+  RESO            Résonance : le sifflement qui monte.
+
+SUPERSAW
+  LEVEL           Volume de la supersaw (5 dents de scie).
+  RISE            De combien elle monte, 0 à 48 demi-tons (défaut 24 = deux octaves).
+  DETUNE          Désaccord des dents de scie.
+
+MOTION
+  ROLL            Roulement de caisse claire : noires, puis croches, doubles et
+                  triples-croches sur la fin.
+  ACCEL           Tremolo qui accélère sur toute la montée.
+  WIDTH           Largeur stéréo atteinte à la fin.
+
+OUT
+  OUTPUT          Volume de sortie. Un limiteur empêche la sortie de dépasser 0 dBFS.
