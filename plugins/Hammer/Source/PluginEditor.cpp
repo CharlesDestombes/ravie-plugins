@@ -5,7 +5,7 @@
 namespace
 {
 constexpr int editorWidth = 1140;
-constexpr int editorHeight = 792;
+constexpr int editorHeight = 948;
 constexpr int knobW = 72;
 } // namespace
 
@@ -40,6 +40,27 @@ HammerAudioProcessorEditor::HammerAudioProcessorEditor (HammerAudioProcessor& p)
     setupKnob (outKnobs[0], "sub", "SUB");
     setupKnob (outKnobs[1], "velsens", "VELO");
     setupKnob (outKnobs[2], "output", "OUTPUT");
+
+    // Basse calée sur le kick
+    setupKnob (bassKnobs[0], "blevel", "LEVEL");
+    setupKnob (bassKnobs[1], "btune", "TUNE");
+    setupKnob (bassKnobs[2], "bdecay", "DECAY");
+    setupKnob (bassKnobs[3], "bpunch", "PUNCH");
+    setupKnob (bassKnobs[4], "rduck", "RMB DUCK");
+    bassKnobs[0].slider.setTooltip ("Volume de la basse (elle passe dans la meme chaine de distorsion que le kick)");
+    bassKnobs[1].slider.setTooltip ("Hauteur de la basse par rapport au kick (0 = meme note, ideal en rolling)");
+    bassKnobs[2].slider.setTooltip ("Longueur de chaque coup de basse");
+    bassKnobs[3].slider.setTooltip ("Petit balayage de hauteur au debut de chaque coup : plus d'attaque");
+    bassKnobs[4].slider.setTooltip ("La basse creuse le RUMBLE : le grondement se retire quand la basse joue");
+    setupLabel (bassLabel, "PATTERN");
+    bassBox.addItemList (HammerAudioProcessor::bassChoices, 1);
+    bassBox.setTooltip ("Basse jouee sur la grille du tempo, seulement dans les temps ou un kick a tape : OFFBEAT (contretemps), ROLLING (3 doubles apres le kick), GALLOP, TRIPLET");
+    addAndMakeVisible (bassBox);
+    bassAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "bass", bassBox);
+    linkButton.setClickingTogglesState (true);
+    linkButton.setTooltip ("Suit la tonalite d'Anthem (KEY LINK) : le kick et la basse sont accordes sur la fondamentale, quelle que soit la note jouee");
+    addAndMakeVisible (linkButton);
+    linkAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "link", linkButton);
 
     for (auto* b : { &keyTrackButton, &clipButton })
     {
@@ -261,6 +282,7 @@ void HammerAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, rumblePanel.toFloat(), "RUMBLE");
     drawPanel (g, dicePanel.toFloat(), "DICE");
     drawPanel (g, exportPanel.toFloat(), "EXPORT");
+    drawPanel (g, bassPanel.toFloat(), "BASS // KICK + BASS");
 
     // Flèches de la chaîne : DRIVE > FOCUS > BITE/FREQ > TYPE/AMOUNT > SMASH > TONE > CRUSH
     g.setColour (colours::accent);
@@ -386,6 +408,20 @@ void HammerAudioProcessorEditor::resized()
     row.removeFromLeft (10);
     exportPanel = row;
     dragTile.setBounds (inner (exportPanel).withTrimmedTop (10).reduced (0, 4));
+    area.removeFromTop (10);
+
+    // Rangée 4 : basse
+    bassPanel = area.removeFromTop (146);
+    {
+        auto r = inner (bassPanel);
+        auto col = r.removeFromLeft (150).reduced (0, 4);
+        bassLabel.setBounds (col.removeFromTop (16));
+        bassBox.setBounds (col.removeFromTop (30));
+        r.removeFromLeft (12);
+        layoutKnobs (r.removeFromLeft (5 * knobW), bassKnobs);
+        r.removeFromLeft (16);
+        linkButton.setBounds (r.removeFromLeft (130).withSizeKeepingCentre (130, 28));
+    }
 }
 
 //==============================================================================

@@ -3,6 +3,8 @@
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
 #include "Presets.h"
+#include <ravie/KeyLink.h>
+#include <ravie/ui/Controls.h>
 
 namespace
 {
@@ -27,6 +29,7 @@ static_assert (sizeof (paramIds) / sizeof (paramIds[0]) == numParams);
 } // namespace
 
 const juce::StringArray HammerAudioProcessor::typeChoices { "TUBE", "HARD", "FOLD", "RECT", "RAVE", "DIGI" };
+const juce::StringArray HammerAudioProcessor::bassChoices { "OFF", "OFFBEAT", "ROLLING", "GALLOP", "TRIPLET" };
 
 //==============================================================================
 juce::AudioProcessorValueTreeState::ParameterLayout HammerAudioProcessor::createParameterLayout()
@@ -95,6 +98,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout HammerAudioProcessor::create
     floatParam ("rsize", "Rumble Size", { 0.0f, 1.0f }, 0.7f, percent);
     floatParam ("rtone", "Rumble Tone", skewed (50.0f, 600.0f, 160.0f), 160.0f, hz);
     floatParam ("rdrive", "Rumble Drive", { 0.0f, 1.0f }, 0.5f, percent);
+    floatParam ("rduck", "Rumble Duck", { 0.0f, 1.0f }, 0.6f, percent);
+
+    // Basse calée sur le tempo, KEY LINK
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bass", 1 }, "Bass Pattern", bassChoices, 0));
+    floatParam ("blevel", "Bass Level", { 0.0f, 1.0f }, 0.7f, percent);
+    floatParam ("btune", "Bass Tune", { -12.0f, 12.0f, 1.0f }, 0.0f, st);
+    floatParam ("bdecay", "Bass Decay", skewed (30.0f, 400.0f, 120.0f), 120.0f, ms);
+    floatParam ("bpunch", "Bass Punch", { 0.0f, 1.0f }, 0.4f, percent);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Key Link", false));
 
     return layout;
 }
@@ -106,6 +118,13 @@ HammerAudioProcessor::HammerAudioProcessor()
 {
     for (int i = 0; i < numParams; ++i)
         raw[i] = apvts.getRawParameterValue (paramIds[i]);
+    pBass = apvts.getRawParameterValue ("bass");
+    pBassLevel = apvts.getRawParameterValue ("blevel");
+    pBassTune = apvts.getRawParameterValue ("btune");
+    pBassDecay = apvts.getRawParameterValue ("bdecay");
+    pBassPunch = apvts.getRawParameterValue ("bpunch");
+    pRumbleDuck = apvts.getRawParameterValue ("rduck");
+    pLink = apvts.getRawParameterValue ("link");
 }
 
 hammer::KickParams HammerAudioProcessor::readParams() const noexcept
@@ -143,6 +162,11 @@ hammer::KickParams HammerAudioProcessor::readParams() const noexcept
     p.rumbleSize = raw[pRumbleSize]->load();
     p.rumbleToneHz = raw[pRumbleTone]->load();
     p.rumbleDrive = raw[pRumbleDrive]->load();
+    p.rumbleDuck = pRumbleDuck->load();
+    p.bassLevel = pBassLevel->load();
+    p.bassTuneSt = pBassTune->load();
+    p.bassDecayMs = pBassDecay->load();
+    p.bassPunch = pBassPunch->load();
     return p;
 }
 
@@ -174,28 +198,83 @@ void HammerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     if (numSamples == 0)
         return;
 
-    engine.setParams (readParams());
+    // Contrôleurs : pitch bend (+/- 12 demi-tons, glissés de kick hardcore) et molette (plus de distorsion)
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isPitchWheel())
+            bendSt = (float) (m.getPitchWheelValue() - 8192) / 8192.0f * 12.0f;
+        else if (m.isControllerOfType (1))
+            modWheel = (float) m.getControllerValue() / 127.0f;
+    }
+    auto params = readParams();
+    params.bendSt = bendSt;
+    params.amount += (1.0f - params.amount) * modWheel;
+    engine.setParams (params);
     float* out = buffer.getWritePointer (0);
+
+    // KEY LINK : la fondamentale d'Anthem fixe la hauteur du kick (octave de C1), quelle que soit la note jouée
+    int linkNote = -1;
+    if (pLink->load() > 0.5f)
+    {
+        const auto k = ravie::keylink::current();
+        if (k.valid)
+            linkNote = k.root <= 6 ? 36 + k.root : 24 + k.root;
+    }
+    auto noteFor = [linkNote] (int midiNote) { return linkNote >= 0 ? linkNote : midiNote; };
 
     if (pendingHits.exchange (0, std::memory_order_relaxed) > 0)
     {
-        engine.trigger (lastNote.load(), 1.0f);
+        engine.trigger (noteFor (lastNote.load()), 1.0f);
         triggerCount.fetch_add (1, std::memory_order_relaxed);
     }
 
-    // Rendu découpé aux positions exactes des notes MIDI
-    int pos = 0;
+    // Événements du bloc : kicks (notes MIDI) et coups de basse (grille du tempo), dans l'ordre
+    const auto host = ravie::ui::HostPosition::read (getPlayHead());
+    const double qps = host.bpm / 60.0 / getSampleRate();
+    struct Event { int at; int note; float vel; bool bass; };
+    std::array<Event, 96> events;
+    int numEvents = 0;
     for (const auto meta : midi)
     {
         const auto msg = meta.getMessage();
-        if (! msg.isNoteOn())
-            continue;
-        const int at = juce::jlimit (pos, numSamples, meta.samplePosition);
+        if (msg.isNoteOn() && numEvents < (int) events.size())
+            events[(size_t) numEvents++] = { juce::jlimit (0, numSamples, meta.samplePosition), msg.getNoteNumber(), msg.getFloatVelocity(), false };
+    }
+
+    const int bassPattern = juce::jlimit (0, 4, (int) pBass->load());
+    if (bassPattern > 0 && host.playing && qps > 0.0)
+    {
+        // Positions dans le temps (en noires) : OFFBEAT, ROLLING, GALLOP, TRIPLET
+        static const std::vector<double> offsets[] = { {}, { 0.5 }, { 0.25, 0.5, 0.75 }, { 0.5, 0.75 }, { 1.0 / 3.0, 2.0 / 3.0 } };
+        const double q0 = host.ppq, q1 = host.ppq + numSamples * qps;
+        for (double beat = std::floor (q0); beat < q1; beat += 1.0)
+            for (double o : offsets[bassPattern])
+            {
+                const double t = beat + o;
+                if (t >= q0 && t < q1 && numEvents < (int) events.size())
+                    events[(size_t) numEvents++] = { juce::jlimit (0, numSamples - 1, (int) ((t - q0) / qps)), -1, 0.85f, true };
+            }
+    }
+    std::sort (events.begin(), events.begin() + numEvents, [] (const Event& a, const Event& b) { return a.at < b.at || (a.at == b.at && ! a.bass && b.bass); });
+
+    int pos = 0;
+    for (int e = 0; e < numEvents; ++e)
+    {
+        const auto& ev = events[(size_t) e];
+        const int at = juce::jlimit (pos, numSamples, ev.at);
         render (out, pos, at);
         pos = at;
-        engine.trigger (msg.getNoteNumber(), msg.getFloatVelocity());
-        lastNote.store (msg.getNoteNumber(), std::memory_order_relaxed);
-        triggerCount.fetch_add (1, std::memory_order_relaxed);
+        const double q = host.ppq + at * qps;
+        if (! ev.bass)
+        {
+            engine.trigger (noteFor (ev.note), ev.vel);
+            lastNote.store (ev.note, std::memory_order_relaxed);
+            triggerCount.fetch_add (1, std::memory_order_relaxed);
+            lastKickQ = host.playing ? q : -1.0e9;
+        }
+        else if (lastKickQ >= std::floor (q + 1.0e-6) - 0.02 && lastKickQ <= q)
+            engine.triggerBass (noteFor (lastNote.load()), ev.vel); // la basse ne joue que dans les temps où un kick a tapé
     }
     render (out, pos, numSamples);
 

@@ -58,6 +58,15 @@ struct KickParams
     float rumbleSize = 0.7f;
     float rumbleToneHz = 160.0f;
     float rumbleDrive = 0.5f;
+    float rumbleDuck = 0.6f;    // la basse (BASS) creuse aussi le rumble
+
+    // Basse calée sur le kick (rolling / offbeat), jouée dans la même chaîne de distorsion
+    float bassLevel = 0.7f;
+    float bassTuneSt = 0.0f;
+    float bassDecayMs = 120.0f;
+    float bassPunch = 0.4f;
+
+    float bendSt = 0.0f;        // pitch bend MIDI (demi-tons), appliqué aux coups en cours
 
     float totalLengthMs() const noexcept { return attackMs + holdMs + tailMs; }
 
@@ -129,7 +138,7 @@ public:
             return {};
 
         // Hauteur
-        const float st = p.pitchOffsetAt (t);
+        const float st = p.pitchOffsetAt (t) + p.bendSt;
         const float hz = std::min (baseHz * std::exp2 (st / 12.0f), fs * 0.45f);
         phase += hz * dt;
         phase -= std::floor (phase);
@@ -199,6 +208,9 @@ public:
         osRate = fs * 4.0;
         for (auto& v : voices)
             v.prepare (osRate);
+        bassVoice.prepare (osRate);
+        bassEnvBuf.assign ((size_t) juce::jmax (1, maxBlockSize) + 1, 0.0f);
+        bassEnvRelease = 1.0f - std::exp (-1.0f / (0.08f * (float) osRate));
         reset();
         dcR = 1.0f - (float) (6.2831853 * 12.0 / fs);
         reverb.setSampleRate (fs);
@@ -237,6 +249,7 @@ public:
         rumbleLp2.reset();
         rumbleHp.reset();
         kickEnv = 0.0f;
+        bassEnvOs = 0.0f;
         transientPos = 1.0e12;
     }
 
@@ -248,6 +261,18 @@ public:
                             || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f
                             || std::abs (p.focusHz - params.focusHz) > 0.01f;
         params = p;
+
+        // La basse : un coup court, sans grand balayage de hauteur ni click, dans la même chaîne
+        bassParams = p;
+        bassParams.pitchStartSt = p.bassPunch * 24.0f;
+        bassParams.pitchTimeMs = 10.0f;
+        bassParams.pitchCurve = 0.0f;
+        bassParams.tailDropSt = 0.0f;
+        bassParams.attackMs = 0.6f;
+        bassParams.holdMs = 0.0f;
+        bassParams.tailMs = p.bassDecayMs;
+        bassParams.tailShape = 0.55f;
+        bassParams.click = p.click * 0.25f;
         if (eqChanged)
         {
             biteEq.setPeak (osRate, p.biteFreq, 0.9, p.bite * 18.0);
@@ -292,7 +317,18 @@ public:
         transientGain = gain;
     }
 
-    bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive(); }
+    /** Coup de basse (BASS) : coupe la queue du kick en cours, comme une vraie basse rolling. */
+    void triggerBass (int midiNote, float velocity01) noexcept
+    {
+        const int note = params.keyTrack ? midiNote : 36;
+        const float hz = 440.0f * std::exp2 (((float) note + params.tuneSt + params.bassTuneSt - 69.0f) / 12.0f);
+        const float gain = (1.0f - params.velSens + params.velSens * velocity01) * params.bassLevel;
+        voices[0].choke();
+        voices[1].choke();
+        bassVoice.trigger (hz, gain);
+    }
+
+    bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive() || bassVoice.isActive(); }
 
     /** Rend numSamples échantillons mono dans out (écrase son contenu). */
     void process (float* out, int numSamples) noexcept
@@ -311,11 +347,24 @@ public:
         // Quand le sub monte, la couche distordue laisse un peu de place (sinon le clipper écrase le sub)
         const float subLevel = params.sub * 1.2f;
         const float distLevel = 1.0f - 0.25f * params.sub;
+        const bool bassOn = bassVoice.isActive();
 
         for (int i = 0; i < n; ++i)
         {
-            const auto a = voices[0].render (params, rng);
+            auto a = voices[0].render (params, rng);
             const auto b = voices[1].render (params, rng);
+            if (bassOn)
+            {
+                const auto c = bassVoice.render (bassParams, rng);
+                a.drive += c.drive;
+                a.sub += c.sub;
+                const float e = std::abs (c.sub);
+                bassEnvOs = e > bassEnvOs ? e : bassEnvOs + (e - bassEnvOs) * bassEnvRelease;
+            }
+            else
+                bassEnvOs *= 1.0f - bassEnvRelease;
+            if ((i & 3) == 3 && (size_t) (i >> 2) < bassEnvBuf.size())
+                bassEnvBuf[(size_t) (i >> 2)] = bassEnvOs;
 
             float s = std::tanh ((a.drive + b.drive) * drive1);   // étage 1
             if (useFocus)
@@ -390,7 +439,9 @@ public:
                 wet = rumbleHp.process (rumbleLp2.process (rumbleLp1.process (wet)));
                 const float a = std::abs (y);
                 kickEnv = a > kickEnv ? a : kickEnv + (a - kickEnv) * envRelease;
-                const float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.5f);
+                float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.5f);
+                if (params.rumbleDuck > 0.001f && (size_t) i < bassEnvBuf.size())
+                    duck *= 1.0f - params.rumbleDuck * juce::jmin (1.0f, bassEnvBuf[(size_t) i] * 3.0f);
                 s += wet * params.rumble * 2.0f * duck;
             }
             s *= gain;
@@ -428,8 +479,11 @@ private:
     }
 
     std::array<KickVoice, 2> voices;
+    KickVoice bassVoice;
     int current = 0;
-    KickParams params;
+    KickParams params, bassParams;
+    std::vector<float> bassEnvBuf;
+    float bassEnvOs = 0.0f, bassEnvRelease = 0.001f;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     ravie::dsp::Biquad biteEq, focusHp1, focusHp2, toneLp, subLp1, subLp2;
     ravie::dsp::FastRandom rng { 0xBADA55u };
