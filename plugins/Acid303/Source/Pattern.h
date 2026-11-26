@@ -73,6 +73,14 @@ public:
 
     uint32_t getVersion() const noexcept { return version.load (std::memory_order_relaxed); }
 
+    /** Longueur propre au pattern (utilisée quand l'option BANK LEN est active). */
+    int getLength() const noexcept { return length.load (std::memory_order_relaxed); }
+    void setLength (int l) noexcept
+    {
+        length.store (std::clamp (l, 1, maxSteps), std::memory_order_relaxed);
+        version.fetch_add (1, std::memory_order_relaxed);
+    }
+
     void clear() noexcept
     {
         for (int i = 0; i < maxSteps; ++i)
@@ -98,6 +106,7 @@ public:
 private:
     std::array<std::atomic<uint32_t>, maxSteps> steps {};
     std::atomic<uint32_t> version { 0 };
+    std::atomic<int> length { maxSteps };
 };
 
 /** Générateur de lignes acid : gamme mineure, fondamentale privilégiée, accents/slides aléatoires. */
@@ -107,8 +116,8 @@ public:
     PatternGenerator() : rng (std::random_device {}()) {}
 
     /** Gammes du tirage au hasard. */
-    static const char* const* scaleNames() { static const char* names[] = { "MINOR", "PHRYGIAN", "DORIAN", "HARM MIN", "PENTA", "BLUES", nullptr }; return names; }
-    static constexpr int numScales = 6;
+    static const char* const* scaleNames() { static const char* names[] = { "MINOR", "PHRYGIAN", "DORIAN", "HARM MIN", "PENTA", "BLUES", "MAJOR", nullptr }; return names; }
+    static constexpr int numScales = 7;
     void setScale (int s) noexcept { scale = std::clamp (s, 0, numScales - 1); }
 
     void randomise (Pattern& p)
@@ -170,9 +179,10 @@ private:
         return s;
     }
 
-    int randomNote()
+public:
+    /** Notes de chaque gamme (8 cases, pondérées par weights() : fondamentale, quinte, octave). */
+    static const int (&scaleTable())[numScales][8]
     {
-        // Notes de la gamme choisie, pondérées vers la fondamentale, la quinte et l'octave.
         static constexpr int scales[numScales][8] = {
             { 0, 2, 3, 5, 7, 8, 10, 12 },  // mineur naturel
             { 0, 1, 3, 5, 7, 8, 10, 12 },  // phrygien (sombre, acid techno)
@@ -180,10 +190,18 @@ private:
             { 0, 2, 3, 5, 7, 8, 11, 12 },  // mineur harmonique
             { 0, 3, 5, 7, 10, 12, 0, 7 },  // pentatonique mineure (fondamentale et quinte doublées)
             { 0, 3, 5, 6, 7, 10, 12, 0 },  // blues
+            { 0, 2, 4, 5, 7, 9, 11, 12 },  // majeur
         };
+        return scales;
+    }
+
+private:
+    int randomNote()
+    {
+        // Notes de la gamme choisie, pondérées vers la fondamentale, la quinte et l'octave.
         static constexpr double weights[] = { 6.0, 1.0, 2.5, 1.5, 2.5, 1.0, 2.0, 2.0 };
         std::discrete_distribution<int> d (std::begin (weights), std::end (weights));
-        return scales[scale][d (rng)];
+        return scaleTable()[scale][d (rng)];
     }
 
     int randomOctave()

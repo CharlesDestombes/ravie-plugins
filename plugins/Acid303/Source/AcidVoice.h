@@ -21,6 +21,7 @@ struct VoiceParams
     float drive = 0.2f;       // 0..1 (saturation de sortie)
     float sub = 0.0f;         // 0..1 : carré une octave en dessous (mod Devil Fish)
     float filterFm = 0.0f;    // 0..1 : l'oscillateur module la coupure (mod Devil Fish)
+    float bendSemis = 0.0f;   // pitch bend MIDI, en demi-tons
 };
 
 /**
@@ -85,7 +86,7 @@ public:
 
         // --- Hauteur + slide ---
         pitch += (targetPitch - pitch) * glideCoef;
-        const float hz = 440.0f * std::exp2 ((pitch + params.tuneCents * 0.01f - 69.0f) / 12.0f);
+        const float hz = 440.0f * std::exp2 ((pitch + params.bendSemis + params.tuneCents * 0.01f - 69.0f) / 12.0f);
         osc.setPhaseIncrement (hz / fs);
         const auto o = osc.process();
         float x = o.saw + (o.square - o.saw) * params.wave;

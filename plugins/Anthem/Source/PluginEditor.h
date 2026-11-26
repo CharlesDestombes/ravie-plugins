@@ -68,11 +68,14 @@ private:
     ravie::ui::Knob octaveKnob, liftKnob, strumKnob, humanKnob, arpOctKnob, arpGateKnob, swingKnob;
     std::array<ravie::ui::Knob, 4> synthKnobs; // level tone shape detune
     ravie::ui::Toggle voiceLeadToggle, spreadToggle, bassToggle, midiKeyToggle;
+    ravie::ui::Knob fenvKnob, fdecayKnob, pumpKnob;
+    ravie::ui::Choice layerChoice;
+    ravie::ui::Toggle captureToggle, keySendToggle;
 
     ProgressionView progression;
     KeyboardView keyboard;
     MidiDragTile dragTile;
-    juce::Rectangle<int> progPanel, keysPanel, chordPanel, arpPanel, synthPanel;
+    juce::Rectangle<int> progPanel, keysPanel, chordPanel, arpPanel, synthPanel, morePanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnthemAudioProcessorEditor)
 };

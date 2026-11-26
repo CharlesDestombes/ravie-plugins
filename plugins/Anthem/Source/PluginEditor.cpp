@@ -142,11 +142,23 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
     spreadToggle.attach (*this, s, "spread", "OPEN");
     bassToggle.attach (*this, s, "bass", "BASS");
     midiKeyToggle.attach (*this, s, "midikey", "MIDI KEY");
+    fenvKnob.attach (*this, s, "fenv", "FLT ENV");
+    fdecayKnob.attach (*this, s, "fdecay", "FLT DECAY");
+    pumpKnob.attach (*this, s, "pump", "PUMP");
+    layerChoice.attach (*this, s, "layer", "LAYER");
+    captureToggle.attach (*this, s, "capture", "CAPTURE");
+    keySendToggle.attach (*this, s, "keysend", "KEY LINK");
+    fenvKnob.slider.setTooltip ("Enveloppe de filtre du supersaw : le filtre s'ouvre fort au debut de chaque note puis se referme (pluck qui claque)");
+    fdecayKnob.slider.setTooltip ("Duree de l'enveloppe de filtre");
+    pumpKnob.slider.setTooltip ("Pump cale sur les noires : le supersaw se creuse sur chaque temps, comme sous un sidechain de kick");
+    layerChoice.box.setTooltip ("Ajoute une couche une octave au-dessus et/ou en dessous dans le supersaw (le MIDI de sortie ne change pas)");
+    captureToggle.button.setTooltip ("Joue un accord (3 notes ou plus) au clavier : il est reconnu dans la tonalite et ecrit a la case suivante de la grille CUSTOM");
+    keySendToggle.button.setTooltip ("Envoie la tonalite et la gamme aux autres plugins RAVIE qui ont LINK active (Acid303, Hoover, Rift, Hammer, AcidFilter)");
 
     addAndMakeVisible (progression);
     addAndMakeVisible (keyboard);
     addAndMakeVisible (dragTile);
-    setSize (1414, 604);
+    setSize (1414, 734);
 }
 
 AnthemAudioProcessorEditor::~AnthemAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -160,6 +172,7 @@ void AnthemAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, chordPanel.toFloat(), "CHORDS");
     drawPanel (g, arpPanel.toFloat(), "ARP");
     drawPanel (g, synthPanel.toFloat(), "SUPERSAW");
+    drawPanel (g, morePanel.toFloat(), "SUPERSAW+ // PERFORM");
     drawSerialPlate (g, getLocalBounds(), "RVE-AN01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -196,6 +209,20 @@ void AnthemAudioProcessorEditor::resized()
         keyboard.setBounds (r);
     }
     area.removeFromTop (10);
+
+    morePanel = area.removeFromBottom (120);
+    {
+        auto r = panelInner (morePanel);
+        for (auto* k : { &fenvKnob, &fdecayKnob, &pumpKnob })
+            k->setBounds (r.removeFromLeft (kw + 10));
+        r.removeFromLeft (16);
+        layerChoice.setBounds (r.removeFromLeft (140).withTrimmedTop (12));
+        r.removeFromLeft (24);
+        captureToggle.button.setBounds (r.removeFromLeft (130).withTrimmedTop (28).withHeight (28));
+        r.removeFromLeft (10);
+        keySendToggle.button.setBounds (r.removeFromLeft (130).withTrimmedTop (28).withHeight (28));
+    }
+    area.removeFromBottom (10);
 
     chordPanel = area.removeFromLeft (44 + 120 + 8 + 4 * kw + 8 + 130);
     {

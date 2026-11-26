@@ -7,8 +7,10 @@
 #include "Theory.h"
 
 #include <array>
+#include <bit>
+#include <bitset>
 
-class AnthemAudioProcessor : public juce::AudioProcessor
+class AnthemAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpdater
 {
 public:
     AnthemAudioProcessor();
@@ -54,6 +56,7 @@ public:
     std::array<std::atomic<uint64_t>, 2> soundingNotes {}; // bits des notes 0..127
     std::atomic<int> lastArpNote { -1 };
     std::atomic<int> keyFromMidi { -1 };
+    std::atomic<int> captureSlot { 0 }; // prochaine case de la grille CUSTOM remplie par CAPTURE
 
     /** Joue la grille hors temps réel et l'enregistre en fichier .mid (pour la glisser dans Ableton). */
     juce::File exportMidiClip();
@@ -79,6 +82,8 @@ private:
     void allNotesOff (juce::MidiBuffer& out, int sample);
     void rebuildChord (int chordIndex);
     void publishNotes();
+    void captureChord();
+    void handleAsyncUpdate() override;
 
     anthem::SuperSaw synth;
     ravie::dsp::FastRandom rng { 0xA17E5u };
@@ -95,6 +100,11 @@ private:
     long long lastSixteenth = -1, lastArpStep = -1;
     double lastQ = -1.0;
     bool wasPlaying = false;
+
+    std::bitset<128> held;
+    bool captureArmed = true;
+    float bend = 0.0f, modWheel = 0.0f, pressure = 0.0f;
+    int layer = 0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnthemAudioProcessor)
 };

@@ -50,6 +50,10 @@ private:
 
     std::array<Knob, 12> synthKnobs;
     std::array<Knob, 3> seqKnobs;
+    Knob evolveKnob;
+    juce::ToggleButton midiOutButton { "MIDI OUT" }, bankLenButton { "BANK LEN" }, linkButton { "KEY LINK" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> midiOutAttachment, bankLenAttachment, linkAttachment;
+    int lenShownBank = -1, lastLenParam = -1;
     Knob chainKnob, delayFbKnob, delayMixKnob;
     std::array<juce::TextButton, acid::numBanks> bankButtons;
     juce::ComboBox delayTimeBox, scaleBox;
