@@ -1,0 +1,90 @@
+#pragma once
+
+#include <juce_audio_processors/juce_audio_processors.h>
+#include <juce_dsp/juce_dsp.h>
+#include <ravie/dsp/Biquad.h>
+#include <ravie/ui/FactoryPresets.h>
+
+#include "Shapers.h"
+
+#include <array>
+#include <atomic>
+
+/*
+    GRIND : distorsion hardcore multibande.
+    Le son est coupé en 3 bandes (LOW / MID / HIGH, filtres de Linkwitz-Riley), chaque bande a sa
+    propre distorsion suréchantillonnée 4x, puis les bandes sont recollées.
+*/
+class GrindAudioProcessor : public juce::AudioProcessor
+{
+public:
+    static constexpr int numBands = 3;
+
+    GrindAudioProcessor();
+    ~GrindAudioProcessor() override = default;
+
+    void prepareToPlay (double sampleRate, int samplesPerBlock) override;
+    void releaseResources() override {}
+    bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
+    void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
+    using AudioProcessor::processBlock;
+
+    juce::AudioProcessorEditor* createEditor() override;
+    bool hasEditor() const override { return true; }
+    const juce::String getName() const override { return "RAVIE Grind"; }
+    bool acceptsMidi() const override { return false; }
+    bool producesMidi() const override { return false; }
+    bool isMidiEffect() const override { return false; }
+    double getTailLengthSeconds() const override { return 0.0; }
+    int getNumPrograms() override { return (int) factoryPresets().size(); }
+    int getCurrentProgram() override { return juce::jmax (0, presetIndex.load()); }
+    void setCurrentProgram (int index) override { loadFactoryPreset (index); }
+    const juce::String getProgramName (int index) override;
+    void changeProgramName (int, const juce::String&) override {}
+    void getStateInformation (juce::MemoryBlock& destData) override;
+    void setStateInformation (const void* data, int sizeInBytes) override;
+
+    static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+
+    /** Identifiant d'un paramètre de bande : bandParam (0, "drive") = "lodrive". */
+    static juce::String bandParam (int band, const char* name);
+
+    juce::AudioProcessorValueTreeState apvts;
+    std::atomic<int> presetIndex { -1 };
+
+    // --- Affichage (niveaux RMS en gain linéaire) ---
+    std::array<std::atomic<float>, numBands> bandIn {}, bandOut {};
+    std::atomic<float> outPeak { 0.0f };
+
+private:
+    void processChunk (float* const* channels, int numCh, int n);
+
+    double sampleRate = 44100.0;
+    int maxBlock = 512;
+
+    // Séparation en bandes : LOW = passe-bas à LOW X (+ passe-tout à HIGH X pour rester en phase),
+    // le reste est coupé à HIGH X en MID et HIGH.
+    juce::dsp::LinkwitzRileyFilter<float> splitLow, splitHigh, lowAllpass;
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, numBands> oversamplers;
+    std::array<juce::AudioBuffer<float>, numBands> bandBuffers;
+    juce::AudioBuffer<float> dryBuffer;
+
+    // Retard du son sec (pour MIX) : même latence que le suréchantillonnage
+    std::array<std::vector<float>, 2> dryDelay;
+    int dryWrite = 0, latency = 0;
+
+    std::array<std::array<float, 2>, numBands> dcX {}, dcY {};
+    float dcCoef = 0.999f;
+    std::array<float, numBands> envIn {}, envOut {}, makeup {}, gainTarget {};
+    std::array<int, numBands> estimateCounter {};
+    std::vector<float> targets;
+    float envCoef = 0.999f, makeupCoef = 0.001f, makeupFall = 0.01f;
+    std::array<juce::SmoothedValue<float>, numBands> driveSmooth, levelSmooth;
+    juce::SmoothedValue<float> mixSmooth, outSmooth;
+    std::array<ravie::dsp::Biquad, 2> toneFilters;
+    float lastTone = -1.0f, lastLowX = -1.0f, lastHighX = -1.0f;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrindAudioProcessor)
+};
