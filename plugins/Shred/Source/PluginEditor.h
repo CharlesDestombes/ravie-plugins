@@ -31,7 +31,7 @@ private:
     float flash = 0.0f;
 };
 
-class ShredAudioProcessorEditor : public juce::AudioProcessorEditor
+class ShredAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit ShredAudioProcessorEditor (ShredAudioProcessor&);
@@ -40,6 +40,7 @@ public:
     void resized() override;
 
 private:
+    void timerCallback() override;
     ShredAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
@@ -47,7 +48,9 @@ private:
     std::array<ravie::ui::Knob, 2> rollKnobs;  // ramp decay
     std::array<ravie::ui::Knob, 2> outKnobs;   // mix output
     ravie::ui::Knob lengthKnob;
-    ravie::ui::Choice rateChoice, burstChoice;
+    ravie::ui::Choice rateChoice, burstChoice, chainChoice, keysChoice;
+    std::array<juce::TextButton, shred::numBanks> bankButtons;
+    int shownBank = -1;
     ravie::ui::Toggle lockToggle;
     juce::TextButton randomButton { "RANDOM" }, resetButton { "RESET" }, clearButton { "CLEAR" };
 
