@@ -45,4 +45,11 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-hoover)
     add_subdirectory(tools/render-euclide)
     add_subdirectory(tools/render-prism)
+
+    # Tous les outils d'un coup (utilisé par la CI de non-régression audio) :
+    # cmake --build build --target ravie_tools
+    add_custom_target(ravie_tools)
+    add_dependencies(ravie_tools
+        Acid303Render AcidFilterRender RiftRender HammerRender ShredRender StrobeRender
+        AnthemRender VerdictRender HooverRender EuclideRender PrismRender)
 endif()

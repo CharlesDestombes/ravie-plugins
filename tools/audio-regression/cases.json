@@ -1,0 +1,30 @@
+{
+  "_comment": "Cas lancés par check.py. tool = nom de la cible CMake, args = arguments (lancé dans un dossier vide), wavs = fichiers dont l'empreinte est comparée à references/<name>.json. Optionnel : tolerance (voir DEFAULT_TOL dans check.py), exit_code.",
+  "cases": [
+    { "name": "acid303-tests",     "tool": "Acid303Render",    "args": ["--tests"] },
+    { "name": "acid303-render",    "tool": "Acid303Render",    "args": ["acid303.wav", "138", "8"], "wavs": ["acid303.wav"] },
+
+    { "name": "acidfilter-tests",  "tool": "AcidFilterRender", "args": ["--tests"] },
+    { "name": "acidfilter-seq",    "tool": "AcidFilterRender", "args": ["acidfilter-seq.wav", "138", "8", "seq"], "wavs": ["acidfilter-seq.wav"] },
+    { "name": "acidfilter-input",  "tool": "AcidFilterRender", "args": ["acidfilter-input.wav", "138", "8", "input"], "wavs": ["acidfilter-input.wav"] },
+
+    { "name": "rift-tests",        "tool": "RiftRender",       "args": ["--tests"] },
+    { "name": "rift-render",       "tool": "RiftRender",       "args": ["rift.wav", "120", "8"], "wavs": ["rift.wav"] },
+    { "name": "rift-stress",       "tool": "RiftRender",       "args": ["rift-stress.wav", "120", "4", "--stress"], "wavs": ["rift-stress.wav"],
+      "known_failure": "réglages extrêmes : la crête monte à +26 dBFS (le feedback s'emballe), à corriger dans Rift puis retirer cette ligne" },
+
+    { "name": "hammer-tests",      "tool": "HammerRender",     "args": ["tests"] },
+    { "name": "hammer-stress",     "tool": "HammerRender",     "args": ["stress"] },
+    { "name": "hammer-presets",    "tool": "HammerRender",     "args": ["presets", "hammer-presets.wav"], "wavs": ["hammer-presets.wav"] },
+    { "name": "hammer-loop",       "tool": "HammerRender",     "args": ["loop", "hammer-loop.wav", "ROTTERDAM 95", "180"], "wavs": ["hammer-loop.wav"] },
+
+    { "name": "shred",             "tool": "ShredRender",      "args": ["shred.wav", "90"], "wavs": ["shred.wav"] },
+    { "name": "strobe",            "tool": "StrobeRender",     "args": ["strobe.wav"], "wavs": ["strobe.wav"] },
+    { "name": "anthem",            "tool": "AnthemRender",     "args": ["anthem.wav"], "wavs": ["anthem.wav"] },
+    { "name": "hoover",            "tool": "HooverRender",     "args": ["hoover.wav"], "wavs": ["hoover.wav"] },
+    { "name": "euclide",           "tool": "EuclideRender",    "args": ["euclide.wav"], "wavs": ["euclide.wav"] },
+
+    { "name": "verdict-tests",     "tool": "VerdictRender",    "args": ["."] },
+    { "name": "prism-tests",       "tool": "PrismRender",      "args": ["."] }
+  ]
+}
