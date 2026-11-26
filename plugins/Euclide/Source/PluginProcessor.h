@@ -7,6 +7,7 @@
 
 #include "DrumKit.h"
 #include "Kits.h"
+#include "SamplePlayer.h"
 
 #include <array>
 #include <atomic>
@@ -60,6 +61,24 @@ public:
     };
     TrackState readTrack (int t) const noexcept;
 
+    // Pas modifiés à la main par-dessus le motif euclidien (un bit par pas : coup ajouté ou retiré)
+    std::array<std::atomic<uint32_t>, euclide::numTracks> flips {};
+    bool stepHit (int t, const TrackState& ts, int pos) const noexcept
+    {
+        return euclide::euclidHit (ts.steps, ts.hits, ts.rot, pos) != (((flips[(size_t) t].load (std::memory_order_relaxed) >> pos) & 1u) != 0);
+    }
+    bool isFlipped (int t, int pos) const noexcept { return ((flips[(size_t) t].load() >> pos) & 1u) != 0; }
+    void toggleStep (int t, int pos) noexcept { flips[(size_t) t].fetch_xor (1u << (uint32_t) pos); }
+    void clearSteps (int t) noexcept { flips[(size_t) t].store (0); }
+
+    // Samples importés par piste (WAV / AIFF / FLAC, 4 s max), enregistrés dans la session
+    bool loadSampleFile (int track, const juce::File&);
+    void clearSample (int track);
+    juce::String getSampleName (int track) const;
+    bool hasSample (int track) const;
+
+    std::atomic<bool> fillActive { false };
+
     // Affichage
     std::array<std::atomic<int>, euclide::numTracks> playStep {};
     std::array<std::atomic<uint32_t>, euclide::numTracks> hitCount {};
@@ -89,7 +108,30 @@ private:
     void fireHit (juce::MidiBuffer& out, int sample, double q, int track, int velocity);
     static double swingWarp (double q, double pairQ, double swing) noexcept;
 
+    static BusesProperties makeBuses();
+    bool loadSampleData (int track, const juce::MemoryBlock& fileData, const juce::String& name);
+    void renderTracks (int dest, float* outL, float* outR, int numSamples, juce::dsp::Oversampling<float>& os,
+                       bool applyBusDrive, int blockStart);
+
     std::array<std::array<euclide::DrumVoice, 2>, euclide::numTracks> voices;
+    std::array<std::array<euclide::SampleVoice, 2>, euclide::numTracks> sampleVoices;
+    struct SampleSlot
+    {
+        euclide::SampleData::Ptr current;
+        juce::MemoryBlock fileData;
+        juce::String base64, name;
+    };
+    std::array<SampleSlot, euclide::numTracks> samples;
+    juce::ReferenceCountedArray<euclide::SampleData> retiredSamples;
+    juce::SpinLock sampleLock;
+    mutable juce::CriticalSection sampleInfoLock;
+    std::array<euclide::SampleData::Ptr, euclide::numTracks> blockSamples;
+    std::array<int, euclide::numTracks> trackDest {};
+    std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, euclide::numTracks> auxOversampling;
+    std::array<ravie::dsp::SafetyLimiter, euclide::numTracks> auxLimiters;
+    std::array<float, euclide::numTracks> gainL {}, gainR {};
+    float driveGain = 1.0f, driveComp = 1.0f, busDrive = 0.0f;
+    bool soundOn = true;
     std::array<int, euclide::numTracks> nextSlot {};
     std::array<long long, euclide::numTracks> lastStep {};
     std::vector<PendingHit> pendingHits;

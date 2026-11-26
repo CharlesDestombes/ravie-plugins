@@ -29,16 +29,26 @@ private:
     std::array<double, euclide::numTracks> flashUntil {};
 };
 
-/** Le motif d'une piste à plat, pas par pas. */
-class StripView : public juce::Component
+/**
+    Le motif d'une piste à plat, pas par pas.
+    Clic = ajoute / retire un coup à la main ; clic droit = menu (sample, effacer les retouches) ;
+    glisser un fichier audio dessus = sample de la piste.
+*/
+class StripView : public juce::Component, public juce::FileDragAndDropTarget, public juce::SettableTooltipClient
 {
 public:
-    StripView (EuclideAudioProcessor& p, int t) : processor (p), track (t) {}
+    StripView (EuclideAudioProcessor& p, int t);
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    bool isInterestedInFileDrag (const juce::StringArray& files) override;
+    void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
+    void showMenu();
     EuclideAudioProcessor& processor;
     int track;
+    bool dragOver = false;
+    std::unique_ptr<juce::FileChooser> chooser;
 };
 
 /** Tuile à glisser dans Ableton : clip MIDI de 4 mesures du motif. Clic = ouvre le dossier. */
@@ -101,6 +111,9 @@ private:
     juce::Label kitLabel, diceLabel;
     ravie::ui::Knob swingKnob, humanKnob, driveKnob, outputKnob;
     ravie::ui::Toggle soundToggle;
+    ravie::ui::Choice fillChoice, fillLenChoice;
+    ravie::ui::Toggle multiOutToggle;
+    juce::Rectangle<int> fillPanel, outsPanel;
 
     juce::Rectangle<int> ringPanel, tablePanel, kitPanel, groovePanel, masterPanel, midiPanel;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> headers;
