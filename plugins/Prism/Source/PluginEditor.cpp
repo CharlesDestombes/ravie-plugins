@@ -230,6 +230,8 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     view.onDoubleClick = [this] { openStage(); };
 
     autoChoice.attach (*this, s, "autobars", "AUTO EVERY");
+    autoChoice.box.setTooltip ("En AUTO : changer de scene toutes les 4 a 32 mesures, ou a chaque drop (le kick revient apres un break). "
+                               "Notes MIDI : C a G = une scene, G# = retour au reglage.");
     paletteChoice.attach (*this, s, "palette", "PALETTE");
     sensKnob.attach (*this, s, "sens", "SENS");
     speedKnob.attach (*this, s, "speed", "SPEED");
@@ -407,7 +409,8 @@ void PrismAudioProcessorEditor::timerCallback()
     autoChoice.box.setEnabled (autoMode);
     autoChoice.box.setAlpha (autoMode ? 1.0f : 0.4f);
     const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
-    nowLabel.setText ((autoMode ? "AUTO > " : "") + juce::String (sceneNames[shown]), juce::dontSendNotification);
+    const bool midiMode = processor.midiScene.load() >= 0;
+    nowLabel.setText ((midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]), juce::dontSendNotification);
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
 

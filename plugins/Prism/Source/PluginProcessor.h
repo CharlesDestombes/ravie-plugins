@@ -37,7 +37,7 @@ public:
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
     const juce::String getName() const override { return "RAVIE Prism"; }
-    bool acceptsMidi() const override { return false; }
+    bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.0; }
@@ -70,6 +70,8 @@ public:
     void copyRecent (float* left, float* right, int n) const noexcept;
 
     static constexpr int imageScene = 7, autoScene = 8; // index dans le paramètre "scene"
+    /** Scène imposée par une note MIDI (C = TUNNEL ... G = IMAGE, G# = retour au réglage) ; -1 = aucune. */
+    std::atomic<int> midiScene { -1 };
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
     static constexpr int maxImages = 64, maxImageSide = 1280;
