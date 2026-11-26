@@ -2,6 +2,7 @@
 
 #include <ravie/dsp/PolyBlepOscillator.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 
@@ -10,7 +11,8 @@ namespace anthem
 /**
     Petit synthé supersaw polyphonique (pour écouter ANTHEM sans autre instrument) :
     7 dents de scie désaccordées et étalées en stéréo par voix, enveloppe pluck ↔ pad,
-    passe-bas 2 pôles suivi par l'enveloppe.
+    passe-bas 2 pôles suivi par l'enveloppe, enveloppe de filtre dédiée (le « pluck » qui
+    claque), couches d'octave, pitch bend et brillance (molette / aftertouch).
 */
 class SuperSaw
 {
@@ -38,7 +40,34 @@ public:
     /** amount : 0..1, écart entre les 7 scies (0 = quasi unisson, 1 = très large). */
     void setDetune (float amount) noexcept { detuneStep = 0.02f + amount * 0.2f; }
 
-    void noteOn (int note, float velocity) noexcept
+    /** Enveloppe de filtre : amount 0..1 (jusqu'à +5 octaves au début de la note), decay en secondes. */
+    void setFilterEnv (float amount, float decaySeconds) noexcept
+    {
+        fenvAmount = amount * 5.0f;
+        fenvCoef = std::exp (-1.0f / (std::max (0.005f, decaySeconds) * fs));
+    }
+
+    /** Brillance supplémentaire (molette, aftertouch) : 0..1 = jusqu'à +2 octaves de filtre. */
+    void setBrightness (float amount) noexcept { brightness = std::exp2 (2.0f * std::clamp (amount, 0.0f, 1.0f)); }
+
+    /** Pitch bend en demi-tons : appliqué tout de suite aux voix qui jouent. */
+    void setBend (float semitones) noexcept
+    {
+        const float ratio = std::exp2 (semitones / 12.0f);
+        if (std::abs (ratio - bendRatio) < 1.0e-6f)
+            return;
+        bendRatio = ratio;
+        for (auto& v : voices)
+            if (v.active)
+                for (int s = 0; s < sawsPerVoice; ++s)
+                    v.osc[(size_t) s].setPhaseIncrement (v.baseInc[(size_t) s] * bendRatio);
+    }
+
+    /** Note simple : la hauteur jouée est la note elle-même. */
+    void noteOn (int note, float velocity) noexcept { noteOn (note, note, velocity); }
+
+    /** key = note qui déclenche (pour noteOff), pitch = hauteur réellement jouée (couches d'octave). */
+    void noteOn (int key, int note, float velocity) noexcept
     {
         Voice* v = nullptr;
         for (auto& candidate : voices)
@@ -51,7 +80,8 @@ public:
         }
 
         v->active = true;
-        v->note = note;
+        v->note = key;
+        v->fenv = 1.0f;
         v->velocity = velocity;
         v->stage = 0;
         v->env = 0.0f;
@@ -62,7 +92,8 @@ public:
         {
             const float detune = (float) (s - sawsPerVoice / 2) * detuneStep;            // demi-tons
             v->osc[(size_t) s].reset ((float) ((note * 7 + s * 13) % 97) / 97.0f); // phases différentes
-            v->osc[(size_t) s].setPhaseIncrement (hz * std::exp2 (detune / 12.0f) / fs);
+            v->baseInc[(size_t) s] = hz * std::exp2 (detune / 12.0f) / fs;
+            v->osc[(size_t) s].setPhaseIncrement (v->baseInc[(size_t) s] * bendRatio);
             v->pan[(size_t) s] = (float) s / (float) (sawsPerVoice - 1);
         }
     }
@@ -108,7 +139,13 @@ public:
                 sr += x * v.pan[(size_t) s];
             }
 
-            const float cutoff = std::min (cutoffBase * (0.35f + 0.65f * v.env), fs * 0.45f);
+            float cutoff = cutoffBase * brightness * (0.35f + 0.65f * v.env);
+            if (fenvAmount > 0.0f)
+            {
+                cutoff *= std::exp2 (fenvAmount * v.fenv);
+                v.fenv *= fenvCoef;
+            }
+            cutoff = std::min (cutoff, fs * 0.45f);
             const float a = 1.0f - std::exp (-6.2831853f * cutoff / fs);
             v.lpL += (sl - v.lpL) * a; v.lpL2 += (v.lpL - v.lpL2) * a;
             v.lpR += (sr - v.lpR) * a; v.lpR2 += (v.lpR - v.lpR2) * a;
@@ -126,7 +163,8 @@ private:
     {
         bool active = false;
         int note = 0, stage = 0, age = 0;
-        float velocity = 1.0f, env = 0.0f;
+        float velocity = 1.0f, env = 0.0f, fenv = 0.0f;
+        std::array<float, sawsPerVoice> baseInc {};
         float lpL = 0, lpL2 = 0, lpR = 0, lpR2 = 0;
         std::array<ravie::dsp::PolyBlepOscillator, sawsPerVoice> osc;
         std::array<float, sawsPerVoice> pan {};
@@ -135,5 +173,6 @@ private:
     std::array<Voice, numVoices> voices;
     float fs = 44100.0f, cutoffBase = 4000.0f, detuneStep = 0.11f;
     float attack = 0.005f, decay = 0.3f, sustain = 0.2f, release = 0.2f;
+    float fenvAmount = 0.0f, fenvCoef = 0.999f, brightness = 1.0f, bendRatio = 1.0f;
 };
 } // namespace anthem

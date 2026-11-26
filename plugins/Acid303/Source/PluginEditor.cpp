@@ -26,6 +26,19 @@ Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor&
     setupKnob (seqKnobs[0], "length", "LENGTH");
     setupKnob (seqKnobs[1], "swing", "SWING");
     setupKnob (seqKnobs[2], "transpose", "TRANSPOSE");
+    setupKnob (evolveKnob, "evolve", "EVOLVE");
+    evolveKnob.slider.setTooltip ("A chaque debut de pattern, une chance de changer 1 pas (2 au-dela de 66 %) dans la gamme : la ligne evolue toute seule. Les temps forts restent joues.");
+    for (auto* b : { &midiOutButton, &bankLenButton, &linkButton })
+    {
+        b->setClickingTogglesState (true);
+        addAndMakeVisible (b);
+    }
+    midiOutAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "midiout", midiOutButton);
+    bankLenAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "banklen", bankLenButton);
+    linkAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "link", linkButton);
+    midiOutButton.setTooltip ("Envoie la ligne jouee en MIDI : sur une autre piste d'Ableton, choisis MIDI From = Acid303 pour la doubler avec un autre synthe (accents = velocite 127, slides = notes qui se chevauchent)");
+    bankLenButton.setTooltip ("Chaque pattern A..H garde sa propre longueur (LENGTH regle celle du pattern affiche) : un pattern de 12 pas peut s'enchainer avec un de 16");
+    linkButton.setTooltip ("Suit la tonalite et la gamme envoyees par Anthem (KEY LINK) : le pattern est transpose et RANDOM / EVOLVE restent dans la gamme");
 
     addAndMakeVisible (seqButton);
     seqButton.setClickingTogglesState (true);
@@ -87,7 +100,13 @@ Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor&
     for (int i = 0; i < acid::PatternGenerator::numScales; ++i)
         scaleBox.addItem (acid::PatternGenerator::scaleNames()[i], i + 1);
     scaleBox.setSelectedItemIndex (0, juce::dontSendNotification);
-    scaleBox.onChange = [this] { generator.setScale (scaleBox.getSelectedItemIndex()); };
+    scaleBox.setSelectedItemIndex (processor.genScale.load(), juce::dontSendNotification);
+    generator.setScale (processor.genScale.load());
+    scaleBox.onChange = [this]
+    {
+        generator.setScale (scaleBox.getSelectedItemIndex());
+        processor.genScale.store (scaleBox.getSelectedItemIndex());
+    };
     scaleBox.setTooltip ("Gamme utilisee par RANDOM, MUTATE et NOTES");
     addAndMakeVisible (scaleBox);
     const std::pair<juce::TextButton*, const char*> lanes[] = {
@@ -112,6 +131,36 @@ Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor&
 
 void Acid303AudioProcessorEditor::timerCallback()
 {
+    // KEY LINK : la gamme affichée suit celle d'Anthem
+    const int linked = processor.linkedScale.load();
+    if (linked >= 0 && scaleBox.getSelectedItemIndex() != linked)
+    {
+        scaleBox.setSelectedItemIndex (linked, juce::dontSendNotification);
+        generator.setScale (linked);
+    }
+
+    // BANK LEN : le potard LENGTH montre et règle la longueur du pattern affiché
+    if (processor.apvts.getRawParameterValue ("banklen")->load() > 0.5f)
+    {
+        auto* lenParam = processor.apvts.getParameter ("length");
+        const int bank = processor.playingBank.load();
+        const int value = (int) processor.apvts.getRawParameterValue ("length")->load();
+        if (bank != lenShownBank)
+        {
+            lenShownBank = bank;
+            lastLenParam = processor.currentPattern().getLength();
+            if (lastLenParam != value)
+                lenParam->setValueNotifyingHost (lenParam->convertTo0to1 ((float) lastLenParam));
+        }
+        else if (value != lastLenParam)
+        {
+            lastLenParam = value;
+            processor.currentPattern().setLength (value);
+        }
+    }
+    else
+        lenShownBank = -1;
+
     const int playing = processor.playingBank.load();
     const int selected = juce::jlimit (1, acid::numBanks, (int) processor.apvts.getRawParameterValue ("bank")->load()) - 1;
     if (playing == shownBank && selected == shownSelected)
@@ -237,12 +286,15 @@ void Acid303AudioProcessorEditor::resized()
         rateLabel.setBounds (left.removeFromTop (16));
         rateBox.setBounds (left.removeFromTop (28).reduced (4, 0));
 
-        for (auto& k : seqKnobs)
+        for (auto* k : { &seqKnobs[0], &seqKnobs[1], &seqKnobs[2], &evolveKnob })
         {
-            auto cell = controls.removeFromLeft (100);
-            k.label.setBounds (cell.removeFromTop (16));
-            k.slider.setBounds (cell.reduced (8, 0));
+            auto cell = controls.removeFromLeft (92);
+            k->label.setBounds (cell.removeFromTop (16));
+            k->slider.setBounds (cell.reduced (6, 0));
         }
+        auto toggles = controls.removeFromLeft (110).reduced (4, 0);
+        for (auto* b : { &midiOutButton, &bankLenButton, &linkButton })
+            b->setBounds (toggles.removeFromTop (34).reduced (0, 3));
 
         // Aléatoire par rangée
         auto lane = controls.removeFromRight (300);

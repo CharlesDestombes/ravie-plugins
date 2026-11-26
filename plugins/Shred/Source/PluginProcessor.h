@@ -36,7 +36,10 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
-    shred::Pattern pattern;
+    std::array<shred::Pattern, shred::numBanks> banks;
+    shred::Pattern& pattern = banks[0];
+    std::atomic<int> playingBank { 0 }; // pattern joué (ou choisi, à l'arrêt)
+    shred::Pattern& currentPattern() noexcept { return banks[(size_t) juce::jlimit (0, shred::numBanks - 1, playingBank.load())]; }
     ravie::dsp::FastRandom uiRandom { 0x5EEDu };
 
     // --- Affichage ---
@@ -51,7 +54,7 @@ public:
 
 private:
     void handleMidi (const juce::MidiMessage& m);
-    int midiNote = -1;
+    int midiNote = -1, heldNotes = 0;
     float midiGain = 1.0f;
     double midiEventSamples = 96000.0;
 

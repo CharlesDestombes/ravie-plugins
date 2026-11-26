@@ -15,7 +15,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "AUTO" }, autoScene));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS" }, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO" }, 0));
     number ("sens", "Sensitivity", 0.5f);
@@ -79,9 +79,22 @@ double PrismAudioProcessor::currentPpq() const noexcept
     return ppq + elapsedMs / 60000.0 * hostBpm.load();
 }
 
-void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    // Notes MIDI (toutes octaves) : C..G choisissent la scène, G# rend la main au réglage SCENE
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (! m.isNoteOn())
+            continue;
+        const int pc = m.getNoteNumber() % 12;
+        if (pc <= imageScene)
+            midiScene.store (pc);
+        else if (pc == 8)
+            midiScene.store (-1);
+    }
+    midi.clear();
     // Le son n'est jamais modifié : on l'analyse seulement.
     const int n = buffer.getNumSamples();
     const float* left = buffer.getReadPointer (0);

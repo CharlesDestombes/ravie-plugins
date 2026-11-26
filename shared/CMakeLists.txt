@@ -1,6 +1,8 @@
 # Code commun à tous les plugins RΛVIE (DSP + look & feel), en headers uniquement.
 add_library(ravie_shared INTERFACE)
 target_include_directories(ravie_shared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+# KEY LINK : mémoire partagée entre plugins (compilé dans chaque plugin, garde <windows.h> hors des en-têtes)
+target_sources(ravie_shared INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/KeyLink.cpp)
 
 # ------------------------------------------------------------------------------
 # Options de compilation communes (remplacent juce_recommended_config_flags et

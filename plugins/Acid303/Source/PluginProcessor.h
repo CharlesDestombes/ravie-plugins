@@ -27,7 +27,7 @@ public:
 
     const juce::String getName() const override { return "RAVIE Acid303"; }
     bool acceptsMidi() const override { return true; }
-    bool producesMidi() const override { return false; }
+    bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
     double getTailLengthSeconds() const override { return 0.2; }
 
@@ -48,11 +48,24 @@ public:
     std::atomic<int> playingBank { 0 };      // banque jouée (ou choisie, à l'arrêt)
     /** Le pattern affiché et édité : celui de la banque en cours. */
     acid::Pattern& currentPattern() noexcept { return banks[(size_t) juce::jlimit (0, acid::numBanks - 1, playingBank.load())]; }
+    std::atomic<float>* pBankLen = nullptr;
     /** Écrit les patterns (banque + chaîne) en clip MIDI, pour les glisser dans Ableton. */
     juce::File exportMidiClip();
     std::atomic<int> playingStep { -1 }; // pour l'affichage de la tête de lecture
 
-    int getPatternLength() const noexcept { return (int) pLength->load(); }
+    /** Longueur affichée : celle du pattern en cours si BANK LEN est actif, sinon le réglage LENGTH. */
+    int getPatternLength() const noexcept
+    {
+        return pBankLen->load() > 0.5f ? currentPattern().getLength() : (int) pLength->load();
+    }
+    const acid::Pattern& currentPattern() const noexcept
+    {
+        return banks[(size_t) juce::jlimit (0, acid::numBanks - 1, playingBank.load())];
+    }
+
+    std::atomic<int> genScale { 0 };      // gamme de RANDOM / MUTATE / EVOLVE (choisie dans l'interface ou par KEY LINK)
+    std::atomic<int> linkedScale { -1 };  // gamme imposée par KEY LINK (-1 = aucune)
+    std::atomic<int> linkedRoot { -1 };   // fondamentale imposée par KEY LINK (-1 = aucune)
 
 private:
     void renderChunk (float* oversampled, int startSample, int numSamples,
@@ -61,6 +74,10 @@ private:
     void runSequencer (double stepPos);
     void stopSequencer();
     int noteForStep (const acid::Step&) const noexcept;
+    void seqNoteOn (int note, bool accent, bool legato);
+    void seqNoteOff();
+    void evolve (acid::Pattern&, int length);
+    int bankLength (int bank) const noexcept;
 
     acid::AcidVoice voice;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
@@ -90,9 +107,18 @@ private:
     std::atomic<float>* pDelayTime = nullptr;
     std::atomic<float>* pDelayFb = nullptr;
     std::atomic<float>* pDelayMix = nullptr;
+    std::atomic<float>* pMidiOut = nullptr;
+    std::atomic<float>* pEvolve = nullptr;
+    std::atomic<float>* pLink = nullptr;
+
+    // Sortie MIDI en direct + contrôleurs
+    juce::MidiBuffer midiOut;
+    int outNote = -1, curSample = 0, linkTranspose = 0;
+    float bend = 0.0f, modWheel = 0.0f, pressure = 0.0f;
     ravie::dsp::PingPongDelay delay;
     ravie::dsp::FastRandom rng { 0x303u };
     bool delayWasActive = false;
+    int cycleBase = -1;
     int lastBankParam = -1, midiBank = -1, baseBank = 0, chainLength = 1, currentBank = -1;
     int ratchetCount = 1, lastSub = 0, ratchetNote = 36;
     bool ratchetAccent = false;

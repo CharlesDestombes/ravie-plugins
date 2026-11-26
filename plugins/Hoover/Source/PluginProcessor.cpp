@@ -4,6 +4,7 @@
 
 #include <ravie/ui/Controls.h>
 #include <ravie/ui/EditorShell.h>
+#include <ravie/KeyLink.h>
 
 namespace
 {
@@ -117,6 +118,20 @@ juce::AudioProcessorValueTreeState::ParameterLayout HooverAudioProcessor::create
     number ("dmix", "Drive Mix", 0.0f, 1.0f, 1.0f, -1.0f, pctText);
     number ("chorus", "Chorus", 0.0f, 1.0f, 0.5f, -1.0f, [] (float v, int) { return v < 0.005f ? String ("OFF") : pctText (v, 0); });
     number ("output", "Output", -24.0f, 6.0f, -6.0f, -100.0f, [] (float v, int) { return String (v, 1) + " dB"; });
+
+    // Matrice de modulation, LFO 2, contrôleurs, TRILL, KEY LINK
+    number ("lfofm", "LFO > FM", 0.0f, 1.0f, 0.0f, -1.0f, pctText);
+    number ("pwenv", "Env > Width", -1.0f, 1.0f, 0.0f, -100.0f, bipolarPct);
+    choice ("lfo2wave", "LFO2 Wave", { "SINE", "TRI", "SQUARE", "S&H" }, 0);
+    choice ("lfo2rate", "LFO2 Sync", { "FREE", "1/1", "1/2", "1/4", "1/8", "1/16", "1/4T", "1/8T", "1/16T" }, 0);
+    number ("lfo2hz", "LFO2 Rate", 0.05f, 30.0f, 0.5f, 3.0f, [] (float v, int) { return String (v, v < 10.0f ? 2 : 1) + " Hz"; });
+    choice ("lfo2dst", "LFO2 Dest", { "PITCH", "CUTOFF", "WIDTH", "SYNC", "FM" }, 1);
+    number ("lfo2amt", "LFO2 Amount", -1.0f, 1.0f, 0.0f, -100.0f, bipolarPct);
+    choice ("wheeldst", "Wheel Dest", { "VIBRATO", "CUTOFF", "SYNC", "FM" }, 0);
+    choice ("pressdst", "Aftertouch Dest", { "VIBRATO", "CUTOFF", "SYNC", "FM" }, 1);
+    choice ("trill", "Trill", { "OFF", "1/4", "1/8", "1/16", "1/8T", "1/16T" }, 0);
+    intParam ("trillst", "Trill Interval", -12, 12, 5);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Key Link", false));
     return layout;
 }
 
@@ -192,6 +207,14 @@ void HooverAudioProcessor::readParams (hoover::Params& p, int& distType, float& 
     p.aS = get ("sustain");
     p.aR = get ("release") * 0.001f;
     p.velSens = get ("velsens");
+    p.lfoFm = get ("lfofm");
+    p.pwEnv = get ("pwenv");
+    p.lfo2Wave = (int) get ("lfo2wave");
+    p.lfo2Dest = (int) get ("lfo2dst");
+    p.lfo2Amt = get ("lfo2amt");
+    p.lfo2Hz = get ("lfo2hz");
+    p.wheelDest = (int) get ("wheeldst");
+    p.pressDest = (int) get ("pressdst");
     distType = (int) get ("dtype");
     drive = get ("drive");
     dmix = get ("dmix");
@@ -203,9 +226,23 @@ void HooverAudioProcessor::readParams (hoover::Params& p, int& distType, float& 
 void HooverAudioProcessor::handleMidi (const juce::MidiMessage& m)
 {
     if (m.isNoteOn())
-        engine.noteOn (m.getNoteNumber(), m.getFloatVelocity());
+    {
+        // KEY LINK : les notes jouées sont ramenées dans la gamme d'Anthem (plus de fausse note en live)
+        const int played = m.getNoteNumber();
+        const int note = juce::jlimit (0, 127, linkKey.valid ? ravie::keylink::snapToScale (played, linkKey) : played);
+        playedToSounding[(size_t) played] = note;
+        engine.noteOn (note, m.getFloatVelocity());
+    }
     else if (m.isNoteOff())
-        engine.noteOff (m.getNoteNumber());
+    {
+        const int played = m.getNoteNumber();
+        engine.noteOff (playedToSounding[(size_t) played] >= 0 ? playedToSounding[(size_t) played] : played);
+        playedToSounding[(size_t) played] = -1;
+    }
+    else if (m.isChannelPressure())
+        engine.channelPressure ((float) m.getChannelPressureValue() / 127.0f);
+    else if (m.isAftertouch())
+        engine.channelPressure ((float) m.getAfterTouchValue() / 127.0f);
     else if (m.isPitchWheel())
         engine.pitchBend ((float) (m.getPitchWheelValue() - 8192) / 8192.0f);
     else if (m.isControllerOfType (1))
@@ -240,6 +277,29 @@ void HooverAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
     else
         p.lfoHz = apvts.getRawParameterValue ("lfohz")->load();
+    const int lfo2Rate = (int) apvts.getRawParameterValue ("lfo2rate")->load();
+    if (lfo2Rate > 0)
+    {
+        const double cpq = lfoCyclesPerQuarter[juce::jlimit (1, 8, lfo2Rate)];
+        p.lfo2Hz = (float) (host.bpm / 60.0 * cpq);
+        if (host.playing)
+            engine.setLfo2Phase ((float) (host.ppq * cpq - std::floor (host.ppq * cpq)));
+    }
+
+    linkKey = apvts.getRawParameterValue ("link")->load() > 0.5f ? ravie::keylink::current() : ravie::keylink::Key {};
+
+    // TRILL : la hauteur alterne entre la note et la note + intervalle, calé sur le tempo (alarmes gabber, sirènes)
+    static constexpr double trillStepsPerQuarter[] = { 0.0, 1.0, 2.0, 4.0, 3.0, 6.0 };
+    const int trillRate = juce::jlimit (0, 5, (int) apvts.getRawParameterValue ("trill")->load());
+    const float trillSemis = apvts.getRawParameterValue ("trillst")->load();
+    const double trillSpq = trillStepsPerQuarter[trillRate];
+    double trillPos = host.ppq * trillSpq;
+    const double trillInc = trillSpq * host.bpm / 60.0 / sampleRate;
+    if (! host.playing && trillRate > 0)
+    {
+        trillPos = trillFreePos; // à l'arrêt : le trill tourne quand même, au tempo du projet
+        trillFreePos += trillInc * n;
+    }
 
     engine.setParams (p);
     distortion.set (distType, drive, dmix);
@@ -263,6 +323,10 @@ void HooverAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         for (int j = 0; j < len * 2; ++j)
         {
             const int at = start + j / 2;
+            if (trillRate > 0)
+                engine.setTrill (((long long) std::floor (trillPos + trillInc * at) & 1) ? trillSemis : 0.0f);
+            else
+                engine.setTrill (0.0f);
             while (midiIt != midi.cend() && (*midiIt).samplePosition <= at)
             {
                 handleMidi ((*midiIt).getMessage());

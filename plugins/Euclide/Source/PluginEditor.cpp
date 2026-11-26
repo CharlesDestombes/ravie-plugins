@@ -134,7 +134,7 @@ void RingView::paint (juce::Graphics& g)
         juce::Path poly;
         bool started = false;
         for (int i = 0; i < ts.steps; ++i)
-            if (euclidHit (ts.steps, ts.hits, ts.rot, i))
+            if (processor.stepHit (t, ts, i))
             {
                 const float a = juce::MathConstants<float>::twoPi * (float) i / (float) ts.steps;
                 const auto p = centre.getPointOnCircumference (radius, a);
@@ -156,7 +156,7 @@ void RingView::paint (juce::Graphics& g)
         {
             const float a = juce::MathConstants<float>::twoPi * (float) i / (float) ts.steps;
             const auto p = centre.getPointOnCircumference (radius, a);
-            const bool hit = euclidHit (ts.steps, ts.hits, ts.rot, i);
+            const bool hit = processor.stepHit (t, ts, i);
             const bool acc = isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
             auto dot = juce::Rectangle<float> (dotR * 2.0f, dotR * 2.0f).withCentre (p);
             if (hit)
@@ -197,6 +197,74 @@ void RingView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+StripView::StripView (EuclideAudioProcessor& p, int t) : processor (p), track (t)
+{
+    setTooltip ("Clic : ajoute ou retire un coup a la main (par-dessus le motif euclidien). Clic droit : sample, effacer les retouches. "
+                "Glisse un fichier audio ici pour remplacer le son par ton sample.");
+}
+
+void StripView::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        showMenu();
+        return;
+    }
+    const auto ts = processor.readTrack (track);
+    const int pos = (int) (e.position.x / ((float) getWidth() / (float) maxSteps));
+    if (pos >= 0 && pos < ts.steps)
+    {
+        processor.toggleStep (track, pos);
+        repaint();
+    }
+}
+
+void StripView::showMenu()
+{
+    juce::PopupMenu m;
+    m.addItem (1, "Charger un sample...");
+    m.addItem (2, "Retirer le sample (" + (processor.hasSample (track) ? processor.getSampleName (track) : juce::String ("aucun")) + ")",
+               processor.hasSample (track));
+    m.addItem (3, "Effacer les pas modifies a la main", processor.flips[(size_t) track].load() != 0);
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<StripView> (this)] (int id)
+    {
+        if (safe == nullptr)
+            return;
+        if (id == 1)
+        {
+            safe->chooser = std::make_unique<juce::FileChooser> ("Sample de la piste " + juce::String (safe->track + 1),
+                                                                 juce::File(), "*.wav;*.aif;*.aiff;*.flac");
+            safe->chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                                        [safe] (const juce::FileChooser& fc)
+                                        {
+                                            if (safe != nullptr && fc.getResult().existsAsFile())
+                                                safe->processor.loadSampleFile (safe->track, fc.getResult());
+                                        });
+        }
+        else if (id == 2)
+            safe->processor.clearSample (safe->track);
+        else if (id == 3)
+            safe->processor.clearSteps (safe->track);
+        safe->repaint();
+    });
+}
+
+bool StripView::isInterestedInFileDrag (const juce::StringArray& files)
+{
+    for (auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac"))
+            return true;
+    return false;
+}
+
+void StripView::filesDropped (const juce::StringArray& files, int, int)
+{
+    for (auto& f : files)
+        if (juce::File (f).hasFileExtension ("wav;aif;aiff;flac") && processor.loadSampleFile (track, juce::File (f)))
+            break;
+    repaint();
+}
+
 void StripView::paint (juce::Graphics& g)
 {
     using namespace colours;
@@ -209,8 +277,8 @@ void StripView::paint (juce::Graphics& g)
     for (int i = 0; i < ts.steps; ++i)
     {
         auto cell = juce::Rectangle<float> (r.getX() + (float) i * w, r.getY(), w, r.getHeight()).reduced (0.75f, 3.0f);
-        const bool hit = euclidHit (ts.steps, ts.hits, ts.rot, i);
-        const bool acc = isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
+        const bool hit = processor.stepHit (track, ts, i);
+        const bool acc = hit && isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
         const float alpha = ts.on ? 1.0f : 0.3f;
         if (hit)
         {
@@ -227,11 +295,22 @@ void StripView::paint (juce::Graphics& g)
             g.setColour (outlineStrong);
             g.fillRect (juce::Rectangle<float> (cell.getX() - 0.75f, r.getBottom() - 2.0f, 1.0f, 2.0f));
         }
+        if (processor.isFlipped (track, i)) // pas retouché à la main : petit repère
+        {
+            g.setColour (highlight.withMultipliedAlpha (alpha));
+            g.fillRect (cell.withHeight (2.0f));
+        }
         if (i == playing)
         {
             g.setColour (highlight);
             g.drawRect (cell.expanded (0.5f, 1.5f), 1.0f);
         }
+    }
+    if (processor.hasSample (track))
+    {
+        g.setFont (monoFont (9.0f, true));
+        g.setColour (highlight.withAlpha (0.85f));
+        g.drawText ("SMP " + processor.getSampleName (track).toUpperCase(), r.reduced (4.0f, 0.0f), juce::Justification::centredRight, true);
     }
     g.setColour (outline);
     g.drawRect (r, 1.0f);
@@ -388,12 +467,19 @@ EuclideAudioProcessorEditor::EuclideAudioProcessorEditor (EuclideAudioProcessor&
     outputKnob.attach (*this, s, "output", "OUTPUT");
     soundToggle.attach (*this, s, "sound", "SOUNDS");
     soundToggle.button.setTooltip ("Sons integres. Eteins-les pour ne piloter qu'un Drum Rack en MIDI");
+    fillChoice.attach (*this, s, "fill", "FILL EVERY");
+    fillLenChoice.attach (*this, s, "filllen", "LENGTH");
+    fillChoice.box.setTooltip ("Fill automatique a la fin de chaque phrase : les pistes autres que les kicks jouent deux fois plus de coups, de plus en plus fort");
+    fillLenChoice.box.setTooltip ("Duree du fill, a la fin de la derniere mesure de la phrase");
+    multiOutToggle.attach (*this, s, "multiout", "MULTI OUT");
+    multiOutToggle.button.setTooltip ("Chaque piste sort sur sa propre sortie (Track 1..8). Dans Ableton : sur une piste audio, Audio From = Euclide, puis la sortie de la piste voulue. "
+                                      "Une piste dont la sortie n'est pas utilisee reste sur la sortie principale.");
 
     addAndMakeVisible (ring);
     addAndMakeVisible (dragTile);
     refreshKitBox();
     startTimerHz (30);
-    setSize (1548, 608);
+    setSize (1548, 718);
 }
 
 EuclideAudioProcessorEditor::~EuclideAudioProcessorEditor()
@@ -447,6 +533,8 @@ void EuclideAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, groovePanel.toFloat(), "GROOVE");
     drawPanel (g, masterPanel.toFloat(), "MASTER");
     drawPanel (g, midiPanel.toFloat(), "MIDI");
+    drawPanel (g, fillPanel.toFloat(), "FILLS");
+    drawPanel (g, outsPanel.toFloat(), "OUTPUTS");
 
     g.setFont (monoFont (10.0f, true));
     g.setColour (colours::textDim);
@@ -539,4 +627,17 @@ void EuclideAudioProcessorEditor::resized()
     bottom.removeFromLeft (10);
     midiPanel = bottom;
     dragTile.setBounds (midiPanel.reduced (22, 10).withTrimmedTop (18));
+    area.removeFromTop (10);
+
+    auto third = area.removeFromTop (100);
+    fillPanel = third.removeFromLeft (44 + 2 * 150 + 10);
+    {
+        auto r = panelInner (fillPanel).withTrimmedTop (4);
+        fillChoice.setBounds (r.removeFromLeft (150));
+        r.removeFromLeft (10);
+        fillLenChoice.setBounds (r.removeFromLeft (150));
+    }
+    third.removeFromLeft (10);
+    outsPanel = third.removeFromLeft (44 + 160);
+    multiOutToggle.button.setBounds (panelInner (outsPanel).withSizeKeepingCentre (150, 28));
 }

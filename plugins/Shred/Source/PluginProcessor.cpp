@@ -10,6 +10,8 @@ const juce::StringArray rateChoices { "1/4", "1/8", "1/16", "1/32" };
 const double rateSteps[] = { 1.0, 2.0, 4.0, 8.0 };                       // pas par noire
 const juce::StringArray burstChoices { "1/16", "1/32", "1/64", "1/16T", "1/32T" };
 const double burstPerQuarter[] = { 4.0, 8.0, 16.0, 6.0, 12.0 };          // répétitions par noire
+const juce::StringArray chainChoices { "OFF", "2 PATTERNS", "4 PATTERNS" };
+const int chainLengths[] = { 1, 2, 4 };
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout ShredAudioProcessor::createParameterLayout()
@@ -33,6 +35,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShredAudioProcessor::createP
     floatParam ("chance", "Chance", { 0.0f, 1.0f }, 1.0f, percent);
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "lock", 1 }, "Lock Slice", false));
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "length", 1 }, "Length", 1, shred::maxSteps, 16));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bank", 1 }, "Pattern", StringArray { "A", "B", "C", "D" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "chain", 1 }, "Chain", chainChoices, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "keys", 1 }, "Keyboard Mode", StringArray { "EFFECTS", "PITCH" }, 0));
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 1.0f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return String (v, 1) + " dB"; });
     return layout;
@@ -76,10 +81,17 @@ void ShredAudioProcessor::runSequencer (double stepPos, double stepSamples)
     const int length = juce::jlimit (1, shred::maxSteps, getPatternLength());
     const int index = (int) (((step % length) + length) % length);
     playingStep.store (index, std::memory_order_relaxed);
+
+    // Enchaînement : CHAIN 2 / 4 fait défiler les patterns à partir de celui choisi, un tour chacun
+    const int base = juce::jlimit (0, shred::numBanks - 1, (int) apvts.getRawParameterValue ("bank")->load());
+    const int chainLen = chainLengths[juce::jlimit (0, 2, (int) apvts.getRawParameterValue ("chain")->load())];
+    const long long cycle = (step - index) / length;
+    const int bank = (base + (int) (((cycle % chainLen) + chainLen) % chainLen)) % shred::numBanks;
+    playingBank.store (bank, std::memory_order_relaxed);
     if (index == 0)
         engine.forgetLock(); // en mode LOCK, une nouvelle tranche est capturée à chaque tour
 
-    const int mode = pattern.get (index);
+    const int mode = banks[(size_t) bank].get (index);
     if (mode == shred::stepOff || ! rng.chance (apvts.getRawParameterValue ("chance")->load()))
         return;
 
@@ -95,6 +107,45 @@ void ShredAudioProcessor::handleMidi (const juce::MidiMessage& m)
 {
     // Jeu au clavier, par note (toutes octaves) : C = CHOP, C# = ROLL, D = ROLL x2, D# = TAPE STOP, E = CHOP inversé.
     // La note tenue prolonge l'effet (jusqu'à une mesure), la relâcher le coupe.
+    // Mode PITCH : chaque note rejoue la dernière syllabe transposée (C3 = hauteur d'origine).
+    // Les notes jouées legato gardent la même syllabe, pour chanter une mélodie avec.
+    if (apvts.getRawParameterValue ("keys")->load() > 0.5f)
+    {
+        if (m.isNoteOn())
+        {
+            auto s = pending;
+            s.mode = shred::stepChop;
+            s.stepSamples = midiEventSamples;
+            s.gate = 1.0f;
+            s.rampSt = 0.0f;
+            s.pitchSt = (float) juce::jlimit (-36, 36, m.getNoteNumber() - 60);
+            s.reverse = false;
+            s.lock = heldNotes > 0;
+            engine.startEvent (s);
+            midiNote = m.getNoteNumber();
+            midiGain = (float) m.getVelocity() / 127.0f;
+            ++heldNotes;
+            visEventCount.fetch_add (1, std::memory_order_relaxed);
+        }
+        else if (m.isNoteOff())
+        {
+            heldNotes = juce::jmax (0, heldNotes - 1);
+            if (m.getNoteNumber() == midiNote || heldNotes == 0)
+            {
+                engine.releaseEvent();
+                midiNote = -1;
+                heldNotes = 0;
+            }
+        }
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            engine.releaseEvent();
+            midiNote = -1;
+            heldNotes = 0;
+        }
+        return;
+    }
+
     if (m.isNoteOn())
     {
         const int pc = m.getNoteNumber() % 12;
@@ -154,6 +205,8 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         playingStep.store (-1);
     }
     wasPlaying = host.playing;
+    if (! host.playing)
+        playingBank.store (juce::jlimit (0, shred::numBanks - 1, (int) get ("bank")), std::memory_order_relaxed);
 
     const float mix = get ("mix");
     const float outGain = juce::Decibels::decibelsToGain (get ("output"));
@@ -202,10 +255,13 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 void ShredAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
-    juce::String steps;
-    for (int i = 0; i < shred::maxSteps; ++i)
-        steps << pattern.get (i);
-    state.setProperty ("pattern", steps, nullptr);
+    for (int b = 0; b < shred::numBanks; ++b)
+    {
+        juce::String steps;
+        for (int i = 0; i < shred::maxSteps; ++i)
+            steps << banks[(size_t) b].get (i);
+        state.setProperty (b == 0 ? juce::Identifier ("pattern") : juce::Identifier ("pattern" + juce::String (b + 1)), steps, nullptr);
+    }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -216,9 +272,18 @@ void ShredAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    const auto steps = state.getProperty ("pattern").toString();
-    for (int i = 0; i < juce::jmin (shred::maxSteps, steps.length()); ++i)
-        pattern.set (i, juce::jlimit (0, shred::numStepModes - 1, (int) steps[i] - (int) '0'));
+    for (int b = 0; b < shred::numBanks; ++b)
+    {
+        const juce::Identifier id (b == 0 ? juce::String ("pattern") : "pattern" + juce::String (b + 1));
+        if (b > 0 && ! state.hasProperty (id))
+        {
+            banks[(size_t) b].loadDefault();
+            continue;
+        }
+        const auto steps = state.getProperty (id).toString();
+        for (int i = 0; i < juce::jmin (shred::maxSteps, steps.length()); ++i)
+            banks[(size_t) b].set (i, juce::jlimit (0, shred::numStepModes - 1, (int) steps[i] - (int) '0'));
+    }
     apvts.replaceState (state);
 }
 

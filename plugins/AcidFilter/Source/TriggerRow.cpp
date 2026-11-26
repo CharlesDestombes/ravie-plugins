@@ -4,8 +4,8 @@
 
 using acidfilter::StepState;
 
-TriggerRow::TriggerRow (acidfilter::TriggerPattern& p, std::atomic<int>& ps, std::function<int()> len)
-    : pattern (p), playingStep (ps), getLength (std::move (len))
+TriggerRow::TriggerRow (std::function<acidfilter::TriggerPattern&()> p, std::atomic<int>& ps, std::function<int()> len)
+    : getPattern (std::move (p)), playingStep (ps), getLength (std::move (len))
 {
     startTimerHz (30);
 }
@@ -13,10 +13,11 @@ TriggerRow::TriggerRow (acidfilter::TriggerPattern& p, std::atomic<int>& ps, std
 void TriggerRow::timerCallback()
 {
     const int ps = playingStep.load (std::memory_order_relaxed);
-    const auto v = pattern.getVersion();
+    const auto v = getPattern().getVersion();
     const int len = getLength();
-    if (ps != lastPlaying || v != lastVersion || len != lastLength)
+    if (ps != lastPlaying || v != lastVersion || len != lastLength || &getPattern() != lastPattern)
     {
+        lastPattern = &getPattern();
         lastPlaying = ps;
         lastVersion = v;
         lastLength = len;
@@ -70,7 +71,7 @@ void TriggerRow::paint (juce::Graphics& g)
 
         // Case
         auto cell = col.reduced (3.0f, 3.0f).withTrimmedLeft (i % 4 == 0 ? 1.0f : 0.0f);
-        switch (pattern.get (i))
+        switch (getPattern().get (i))
         {
             case StepState::trigger:
                 g.setColour (accent.withAlpha (alpha));
@@ -115,9 +116,9 @@ void TriggerRow::mouseDown (const juce::MouseEvent& e)
     if (step < 0 || e.position.y < headerHeight)
         return;
 
-    const auto s = pattern.get (step);
+    const auto s = getPattern().get (step);
     paintState = s == StepState::off ? StepState::trigger : (s == StepState::trigger ? StepState::accent : StepState::off);
-    pattern.set (step, paintState);
+    getPattern().set (step, paintState);
     lastStep = step;
 }
 
@@ -127,6 +128,6 @@ void TriggerRow::mouseDrag (const juce::MouseEvent& e)
     if (step < 0 || step == lastStep)
         return;
     lastStep = step;
-    if (pattern.get (step) != paintState)
-        pattern.set (step, paintState);
+    if (getPattern().get (step) != paintState)
+        getPattern().set (step, paintState);
 }

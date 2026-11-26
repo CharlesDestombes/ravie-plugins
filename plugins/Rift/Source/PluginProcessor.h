@@ -53,8 +53,25 @@ public:
     std::atomic<bool> visFrozen { false };
     std::atomic<int> visStutter { 0 }; // compteur incrémenté à chaque stutter
 
+    // --- Snapshots A / B et MORPH ---
+    static constexpr int numMorphParams = 18;
+    static const char* const morphIds[numMorphParams];
+    /** Mémorise les réglages actuels dans le snapshot 0 (A) ou 1 (B). */
+    void storeSnapshot (int slot);
+    bool hasSnapshot (int slot) const noexcept { return snapValid[(size_t) slot].load(); }
+
 private:
     void updatePeaks (float l, float r) noexcept;
+    /** Valeur d'un paramètre, ou son mélange entre les snapshots A et B quand MORPH est actif. */
+    float eff (const std::atomic<float>* p) const noexcept;
+
+    std::array<std::array<std::atomic<float>, numMorphParams>, 2> snapshots {};
+    std::array<std::atomic<bool>, 2> snapValid {};
+    std::array<std::atomic<float>*, numMorphParams> morphPtrs {};
+    std::atomic<float>* pMorph = nullptr;
+    std::atomic<float>* pMorphOn = nullptr;
+    bool morphing = false;
+    float morphPos = 0.0f;
 
     rift::CaptureBuffer capture;
     rift::GrainEngine grains;

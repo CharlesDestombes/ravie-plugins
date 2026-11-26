@@ -48,6 +48,12 @@ struct Params
     float mA = 0.002f, mD = 0.3f, mS = 0.3f, mR = 0.3f;
     float aA = 0.003f, aD = 0.5f, aS = 0.9f, aR = 0.25f;
     float velSens = 0.4f;
+
+    // Matrice de modulation supplémentaire
+    float lfoFm = 0.0f, pwEnv = 0.0f;   // LFO > FM, ENV > largeur d'impulsion
+    int lfo2Wave = 0, lfo2Dest = 1;     // SINE TRI SQUARE S&H ; PITCH CUTOFF WIDTH SYNC FM
+    float lfo2Hz = 2.0f, lfo2Amt = 0.0f;
+    int wheelDest = 0, pressDest = 1;   // VIBRATO CUTOFF SYNC FM
 };
 
 /** ADSR : attaque linéaire, décroissance et relâchement exponentiels. */
@@ -170,6 +176,9 @@ public:
         lfoHeld = 0.0f;
         bend = 0.0f;
         modWheel = 0.0f;
+        pressure = 0.0f;
+        trill = 0.0f;
+        lfo2Phase = lfo2Out = 0.0f;
         counter = 0;
     }
 
@@ -180,6 +189,10 @@ public:
 
     void pitchBend (float normalised) noexcept { bend = normalised; } // -1..1
     void modulationWheel (float v) noexcept { modWheel = v; }         // 0..1
+    void channelPressure (float v) noexcept { pressure = v; }         // 0..1 (aftertouch)
+    /** Décalage de hauteur commun (mode TRILL / alarme), en demi-tons. */
+    void setTrill (float semis) noexcept { trill = semis; }
+    void setLfo2Phase (float phase) noexcept { lfo2Phase = wrap01 (phase); }
 
     void noteOn (int note, float velocity) noexcept
     {
@@ -505,6 +518,32 @@ private:
             case 4: lfoOut += (lfoHeld - lfoOut) * 0.35f; break;                  // S&H (à peine lissé)
             default: lfoOut = std::sin (twoPi * ph); break;
         }
+
+        // LFO 2 : libre ou calé, une destination au choix
+        const float prev2 = lfo2Phase;
+        lfo2Phase = wrap01 (lfo2Phase + params.lfo2Hz * dt);
+        if (lfo2Phase < prev2 - 0.5f && params.lfo2Wave == 3)
+            lfo2Held = lfo2Rng.nextBipolar(); // générateur à part : le hasard du reste du son ne change pas
+        switch (params.lfo2Wave)
+        {
+            case 1: lfo2Out = 1.0f - 4.0f * std::abs (lfo2Phase - 0.5f); break;
+            case 2: lfo2Out = lfo2Phase < 0.5f ? 1.0f : -1.0f; break;
+            case 3: lfo2Out += (lfo2Held - lfo2Out) * 0.35f; break;
+            default: lfo2Out = std::sin (twoPi * lfo2Phase); break;
+        }
+    }
+
+    /** Somme des modulations « performance » vers une destination (0 PITCH/VIBRATO, 1 CUTOFF, 2 WIDTH, 3 SYNC, 4 FM). */
+    float perfMod (int dest) const noexcept
+    {
+        // molette / aftertouch : 0 VIBRATO, 1 CUTOFF, 2 SYNC, 3 FM -> mêmes codes que LFO 2 (WIDTH sauté)
+        auto map = [] (int d) { return d == 0 ? 0 : (d == 1 ? 1 : d + 1); };
+        float v = 0.0f;
+        if (map (params.wheelDest) == dest && dest != 0)
+            v += modWheel;
+        if (map (params.pressDest) == dest && dest != 0)
+            v += pressure;
+        return v;
     }
 
     void updateControl (Voice& v, float dt) noexcept
@@ -533,7 +572,11 @@ private:
         v.lfoAge += dt;
         const float fade = p.lfoFadeMs < 1.0f ? 1.0f : std::min (1.0f, v.lfoAge / (p.lfoFadeMs * 0.001f));
         const float lfo = lfoOut * fade;
-        semis += lfo * (p.lfoPitch + modWheel * 1.0f) + bend * p.bendRange;
+        const float vibratoDepth = (p.wheelDest == 0 ? modWheel : 0.0f) + (p.pressDest == 0 ? pressure : 0.0f);
+        const float l2 = lfo2Out * p.lfo2Amt;
+        semis += lfo * (p.lfoPitch + vibratoDepth * 1.0f) + bend * p.bendRange + trill;
+        if (p.lfo2Dest == 0)
+            semis += l2 * 12.0f;
 
         const float hz = 440.0f * std::exp2 ((semis - 69.0f) / 12.0f);
 
@@ -559,12 +602,16 @@ private:
         v.subInc = hz / (p.subOct >= 2 ? 4.0f : 2.0f) / fs;
 
         // Modulations : largeur d'impulsion, sync, FM, filtre
-        v.pwNow = std::clamp (p.pw + p.pwm * 0.22f * lfoOut + p.lfoPw * 0.25f * lfo, 0.04f, 0.96f);
         const float m = v.modValue;
-        v.syncRatio = 1.0f + 7.0f * std::clamp (p.sync + p.syncEnv * m + p.lfoSync * 0.5f * lfo, 0.0f, 1.0f);
-        v.fmIndex = std::clamp (p.fm + p.fmEnv * m, 0.0f, 1.0f) * 4.0f;
+        v.pwNow = std::clamp (p.pw + p.pwm * 0.22f * lfoOut + p.lfoPw * 0.25f * lfo + p.pwEnv * 0.4f * m
+                                  + (p.lfo2Dest == 2 ? l2 * 0.25f : 0.0f), 0.04f, 0.96f);
+        v.syncRatio = 1.0f + 7.0f * std::clamp (p.sync + p.syncEnv * m + p.lfoSync * 0.5f * lfo
+                                                    + (p.lfo2Dest == 3 ? l2 * 0.5f : 0.0f) + perfMod (3) * 0.6f, 0.0f, 1.0f);
+        v.fmIndex = std::clamp (p.fm + p.fmEnv * m + p.lfoFm * 0.5f * lfo + (p.lfo2Dest == 4 ? l2 * 0.5f : 0.0f) + perfMod (4) * 0.6f,
+                                0.0f, 1.0f) * 4.0f;
 
-        const float octaves = p.envAmt * m * 6.0f + p.keytrack * ((float) v.note - 60.0f) / 12.0f + p.lfoCut * lfo * 3.0f;
+        const float octaves = p.envAmt * m * 6.0f + p.keytrack * ((float) v.note - 60.0f) / 12.0f + p.lfoCut * lfo * 3.0f
+                            + (p.lfo2Dest == 1 ? l2 * 3.0f : 0.0f) + perfMod (1) * 3.0f;
         float cutoff = std::clamp (p.cutoff * std::exp2 (octaves), 25.0f, 20000.0f);
         if (v.cutoffSmoothed < 0.0f)
             v.cutoffSmoothed = cutoff;
@@ -605,6 +652,8 @@ private:
     ravie::dsp::FastRandom rng { 0x400BEEu };
     float fs = 96000.0f, lastNote = 60.0f;
     float lfoPhase = 0.0f, lfoOut = 0.0f, lfoHeld = 0.0f, bend = 0.0f, modWheel = 0.0f;
+    float lfo2Phase = 0.0f, lfo2Out = 0.0f, lfo2Held = 0.0f, pressure = 0.0f, trill = 0.0f;
+    ravie::dsp::FastRandom lfo2Rng { 0x2F02u };
     int counter = 0;
 };
 

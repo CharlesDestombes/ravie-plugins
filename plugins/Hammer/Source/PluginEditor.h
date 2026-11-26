@@ -64,6 +64,13 @@ private:
     std::array<Knob, 3> outKnobs;    // sub velocity output
     std::array<Knob, 2> layerKnobs;  // level tune
     std::array<Knob, 4> rumbleKnobs; // amount size tone drive
+    std::array<Knob, 5> bassKnobs;   // level tune decay punch | rumble duck
+    juce::ComboBox bassBox;
+    juce::Label bassLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> bassAttachment;
+    juce::ToggleButton linkButton { "KEY LINK" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> linkAttachment;
+    juce::Rectangle<int> bassPanel;
     juce::TextButton layerLoadButton { "LOAD WAV" }, layerClearButton { "CLEAR" }, diceButton { "DICE" };
     juce::Label layerNameLabel;
     juce::ComboBox styleBox;

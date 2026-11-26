@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/KeyLink.h>
 
 namespace
 {
@@ -80,6 +81,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout Acid303AudioProcessor::creat
     floatParam ("dfb", "Delay Feedback", { 0.0f, 0.9f }, 0.45f, percent);
     floatParam ("dmix", "Delay Mix", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
 
+    // Sortie MIDI, longueur par banque, évolution, tonalité partagée
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "midiout", 1 }, "MIDI Out", true));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "banklen", 1 }, "Length Per Bank", false));
+    floatParam ("evolve", "Evolve", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Key Link", false));
+
     return layout;
 }
 
@@ -110,6 +117,11 @@ Acid303AudioProcessor::Acid303AudioProcessor()
     pDelayTime = apvts.getRawParameterValue ("dtime");
     pDelayFb = apvts.getRawParameterValue ("dfb");
     pDelayMix = apvts.getRawParameterValue ("dmix");
+    pMidiOut = apvts.getRawParameterValue ("midiout");
+    pBankLen = apvts.getRawParameterValue ("banklen");
+    pEvolve = apvts.getRawParameterValue ("evolve");
+    pLink = apvts.getRawParameterValue ("link");
+    midiOut.ensureSize (2048);
 }
 
 bool Acid303AudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -147,6 +159,7 @@ void Acid303AudioProcessor::prepareToPlay (double newSampleRate, int samplesPerB
     stopSequencer();
     numHeld = 0;
     midiGate = false;
+    outNote = -1;
 }
 
 //==============================================================================
@@ -158,6 +171,28 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int numSamples = buffer.getNumSamples();
     if (numSamples == 0 || oversampler == nullptr)
         return;
+    curSample = 0;
+
+    // KEY LINK : le pattern (écrit en do) est transposé dans la tonalité d'Anthem, et la gamme suit.
+    if (pLink->load() > 0.5f)
+    {
+        const auto k = ravie::keylink::current();
+        if (k.valid)
+        {
+            linkTranspose = k.root > 6 ? k.root - 12 : k.root;
+            static constexpr int toAcid[] = { 0, 6, 3, 1, 2, 4, 6, 5 }; // gammes communes -> gammes d'Acid303
+            const int s = toAcid[juce::jlimit (0, ravie::keylink::numScales - 1, k.scale)];
+            linkedScale.store (s);
+            linkedRoot.store (k.root);
+            genScale.store (s);
+        }
+    }
+    else
+    {
+        linkTranspose = 0;
+        linkedScale.store (-1);
+        linkedRoot.store (-1);
+    }
 
     cutoffSmooth.setTargetValue (pCutoff->load());
     resoSmooth.setTargetValue (pReso->load());
@@ -228,8 +263,16 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         oversampler->processSamplesDown (block);
     }
 
+    curSample = numSamples - 1;
     for (; midiIt != midiEnd; ++midiIt)
         handleMidi ((*midiIt).getMessage());
+
+    // Sortie MIDI en direct : une autre piste d'Ableton peut jouer la ligne (MIDI From = Acid303).
+    if (pMidiOut->load() > 0.5f)
+        midi.swapWith (midiOut);
+    else
+        midi.clear();
+    midiOut.clear();
 
     // Delay ping-pong synchronisé (le synthé reste mono, l'écho part à gauche puis à droite)
     const float dmix = pDelayMix->load();
@@ -274,11 +317,14 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
     vp.slideMs = pSlide->load();
     vp.sub = pSub->load();
     vp.filterFm = pFfm->load();
+    vp.bendSemis = bend;
+    const float brightness = std::exp2 (2.0f * juce::jmax (modWheel, pressure)); // molette / aftertouch : jusqu'à +2 octaves
 
     for (int i = 0; i < numSamples; ++i)
     {
         const int sampleIndex = startSample + i;
 
+        curSample = sampleIndex;
         while (midiIt != midiEnd && (*midiIt).samplePosition <= sampleIndex)
         {
             handleMidi ((*midiIt).getMessage());
@@ -288,7 +334,7 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
         if (seqActive)
             runSequencer (blockStepPos + sampleIndex * stepsPerSample);
 
-        vp.cutoffHz = cutoffSmooth.getNextValue();
+        vp.cutoffHz = juce::jmin (12000.0f, cutoffSmooth.getNextValue() * brightness);
         vp.resonance = resoSmooth.getNextValue();
         vp.envMod = envModSmooth.getNextValue();
         vp.drive = driveSmooth.getNextValue();
@@ -304,8 +350,75 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
 //==============================================================================
 int Acid303AudioProcessor::noteForStep (const acid::Step& s) const noexcept
 {
-    const int transpose = (int) pTranspose->load() + midiTranspose;
+    const int transpose = (int) pTranspose->load() + midiTranspose + linkTranspose;
     return juce::jlimit (0, 127, baseNote + s.note + 12 * s.octave + transpose);
+}
+
+int Acid303AudioProcessor::bankLength (int bank) const noexcept
+{
+    return pBankLen->load() > 0.5f ? banks[(size_t) (bank % acid::numBanks)].getLength() : blockLength;
+}
+
+void Acid303AudioProcessor::seqNoteOn (int note, bool accent, bool legato)
+{
+    voice.noteOn (note, accent, legato);
+    const auto on = juce::MidiMessage::noteOn (1, note, (juce::uint8) (accent ? 127 : 90));
+    if (legato && outNote >= 0)
+    {
+        // Slide : la nouvelle note démarre avant la fin de l'ancienne (ce qu'attend un clone de 303)
+        if (outNote != note)
+        {
+            midiOut.addEvent (on, curSample);
+            midiOut.addEvent (juce::MidiMessage::noteOff (1, outNote), curSample);
+        }
+    }
+    else
+    {
+        if (outNote >= 0)
+            midiOut.addEvent (juce::MidiMessage::noteOff (1, outNote), curSample);
+        midiOut.addEvent (on, curSample);
+    }
+    outNote = note;
+}
+
+void Acid303AudioProcessor::seqNoteOff()
+{
+    voice.noteOff();
+    if (outNote >= 0)
+        midiOut.addEvent (juce::MidiMessage::noteOff (1, outNote), curSample);
+    outNote = -1;
+}
+
+void Acid303AudioProcessor::evolve (acid::Pattern& p, int length)
+{
+    // EVOLVE : à chaque début de pattern, une chance de modifier 1 (ou 2) pas, dans la gamme.
+    const float amount = pEvolve->load();
+    if (amount < 0.005f || rng.next01() > amount)
+        return;
+    const auto& table = acid::PatternGenerator::scaleTable()[juce::jlimit (0, acid::PatternGenerator::numScales - 1, genScale.load())];
+    const int changes = amount > 0.66f ? 2 : 1;
+    for (int n = 0; n < changes; ++n)
+    {
+        const int i = (int) (rng.next01() * (float) length) % juce::jmax (1, length);
+        auto s = p.get (i);
+        const float r = rng.next01();
+        if (r < 0.4f)
+        {
+            // fondamentale, quinte et octave plus probables (cases 0, 4, 7 du tableau)
+            static constexpr int picks[] = { 0, 0, 0, 1, 2, 3, 4, 4, 5, 6, 7 };
+            s.note = table[picks[(int) (rng.next01() * 11.0f) % 11]];
+            s.gate = true;
+        }
+        else if (r < 0.6f)
+            s.accent = ! s.accent;
+        else if (r < 0.75f)
+            s.slide = ! s.slide;
+        else if (r < 0.9f)
+            s.octave = s.octave == 0 ? (rng.next01() < 0.5f ? -1 : 1) : 0;
+        else if (i % 4 != 0)
+            s.gate = ! s.gate; // les temps forts restent joués
+        p.set (i, s);
+    }
 }
 
 void Acid303AudioProcessor::runSequencer (double stepPos)
@@ -323,17 +436,43 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
     if (! stepTriggered && frac >= stepStart)
     {
         stepTriggered = true;
-        const int index = (int) (((absStep % blockLength) + blockLength) % blockLength);
-        playingStep.store (index, std::memory_order_relaxed);
 
-        // Début de cycle : on choisit la banque (changement de pattern toujours au début, comme sur une vraie 303)
+        // Position dans la chaîne : chaque pattern peut avoir sa longueur (BANK LEN).
+        // Le changement de banque n'a lieu qu'au début d'un pattern, comme sur une vraie 303.
+        auto locate = [this, absStep] (int base, int& bank, int& idx)
+        {
+            long long total = 0;
+            for (int c = 0; c < chainLength; ++c)
+                total += bankLength (base + c);
+            long long pos = ((absStep % total) + total) % total;
+            for (int c = 0; c < chainLength; ++c)
+            {
+                const int len = bankLength (base + c);
+                if (pos < len)
+                {
+                    bank = (base + c) % acid::numBanks;
+                    idx = (int) pos;
+                    return;
+                }
+                pos -= len;
+            }
+            bank = base;
+            idx = 0;
+        };
+        int bank = 0, index = 0;
+        locate (cycleBase < 0 ? baseBank : cycleBase, bank, index);
         if (index == 0 || currentBank < 0)
         {
-            const long long cycle = (long long) std::floor ((double) absStep / (double) blockLength);
-            const int offset = chainLength > 1 ? (int) (((cycle % chainLength) + chainLength) % chainLength) : 0;
-            currentBank = (baseBank + offset) % acid::numBanks;
+            cycleBase = baseBank;
+            locate (cycleBase, bank, index);
+            currentBank = bank;
             playingBank.store (currentBank, std::memory_order_relaxed);
+            if (index == 0)
+                evolve (banks[(size_t) currentBank], bankLength (currentBank));
         }
+        else
+            currentBank = bank;
+        playingStep.store (index, std::memory_order_relaxed);
 
         auto step = banks[(size_t) currentBank].get (index);
         if (step.gate && step.chance > 0 && rng.next01() > step.chanceValue())
@@ -345,14 +484,14 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
             const bool legato = seqGate && currentSlide && ratchetCount == 1; // le pas précédent glisse vers celui-ci
             ratchetNote = noteForStep (step);
             ratchetAccent = step.accent;
-            voice.noteOn (ratchetNote, step.accent, legato);
+            seqNoteOn (ratchetNote, step.accent, legato);
             seqGate = true;
             currentSlide = step.slide && ratchetCount == 1;
         }
         else
         {
             if (seqGate)
-                voice.noteOff();
+                seqNoteOff();
             seqGate = false;
             currentSlide = false;
         }
@@ -366,12 +505,12 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
         if (sub != lastSub)
         {
             lastSub = sub;
-            voice.noteOn (ratchetNote, ratchetAccent, false);
+            seqNoteOn (ratchetNote, ratchetAccent, false);
             seqGate = true;
         }
         if (seqGate && frac >= stepStart + span * ((double) sub + gateLength))
         {
-            voice.noteOff();
+            seqNoteOff();
             seqGate = false;
         }
         return;
@@ -380,7 +519,7 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
     // Fin de la note (sauf si elle glisse vers la suivante)
     if (stepTriggered && seqGate && ! currentSlide && frac >= stepStart + gateLength)
     {
-        voice.noteOff();
+        seqNoteOff();
         seqGate = false;
     }
 }
@@ -388,12 +527,13 @@ void Acid303AudioProcessor::runSequencer (double stepPos)
 void Acid303AudioProcessor::stopSequencer()
 {
     if (seqGate)
-        voice.noteOff();
+        seqNoteOff();
     seqGate = false;
     currentSlide = false;
     stepTriggered = false;
     currentAbsStep = LLONG_MIN;
     currentBank = -1;
+    cycleBase = -1;
     ratchetCount = 1;
     playingStep.store (-1, std::memory_order_relaxed);
 }
@@ -401,7 +541,24 @@ void Acid303AudioProcessor::stopSequencer()
 void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
 {
     const bool seqOn = lastSeqOn;
-    const int transpose = (int) pTranspose->load();
+    const int transpose = (int) pTranspose->load() + linkTranspose;
+
+    if (m.isPitchWheel())
+    {
+        bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f * 2.0f; // +/- 2 demi-tons
+        midiOut.addEvent (m, curSample);
+        return;
+    }
+    if (m.isControllerOfType (1))
+    {
+        modWheel = (float) m.getControllerValue() / 127.0f; // molette : ouvre le filtre
+        return;
+    }
+    if (m.isChannelPressure() || m.isAftertouch())
+    {
+        pressure = (float) (m.isChannelPressure() ? m.getChannelPressureValue() : m.getAfterTouchValue()) / 127.0f;
+        return;
+    }
 
     if (m.isNoteOn())
     {
@@ -431,6 +588,7 @@ void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
             held[(size_t) numHeld++] = { note, accent };
 
         voice.noteOn (juce::jlimit (0, 127, note + transpose), accent, midiGate); // jeu lié = slide
+        midiOut.addEvent (juce::MidiMessage::noteOn (1, juce::jlimit (0, 127, note + transpose), m.getVelocity()), curSample);
         midiGate = true;
     }
     else if (m.isNoteOff())
@@ -440,6 +598,7 @@ void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
 
         const int note = m.getNoteNumber();
         const bool wasTop = numHeld > 0 && held[(size_t) numHeld - 1].note == note;
+        midiOut.addEvent (juce::MidiMessage::noteOff (1, juce::jlimit (0, 127, note + transpose)), curSample);
 
         int w = 0;
         for (int r = 0; r < numHeld; ++r)
@@ -461,6 +620,7 @@ void Acid303AudioProcessor::handleMidi (const juce::MidiMessage& m)
     }
     else if (m.isAllNotesOff() || m.isAllSoundOff())
     {
+        midiOut.addEvent (m, curSample);
         numHeld = 0;
         if (midiGate)
             voice.noteOff();
@@ -476,6 +636,7 @@ void Acid303AudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     {
         juce::ValueTree patternTree ("PATTERN");
         patternTree.setProperty ("bank", b, nullptr);
+        patternTree.setProperty ("len", banks[(size_t) b].getLength(), nullptr);
         for (int i = 0; i < acid::maxSteps; ++i)
             patternTree.setProperty ("s" + juce::String (i), (int) banks[(size_t) b].get (i).pack(), nullptr);
         state.appendChild (patternTree, nullptr);
@@ -503,6 +664,7 @@ void Acid303AudioProcessor::setStateInformation (const void* data, int sizeInByt
         if (! patternTree.hasType ("PATTERN"))
             continue;
         const int b = juce::jlimit (0, acid::numBanks - 1, (int) patternTree.getProperty ("bank", 0));
+        banks[(size_t) b].setLength ((int) patternTree.getProperty ("len", acid::maxSteps));
         for (int i = 0; i < acid::maxSteps; ++i)
             if (patternTree.hasProperty ("s" + juce::String (i)))
                 banks[(size_t) b].set (i, acid::Step::unpack ((uint32_t) (int) patternTree["s" + juce::String (i)]));
@@ -536,15 +698,17 @@ juce::File Acid303AudioProcessor::exportMidiClip()
         seq.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) vel).withTimeStamp (onQ * ticks));
         seq.addEvent (juce::MidiMessage::noteOff (1, note).withTimeStamp (offQ * ticks));
     };
+    long long clipStep = 0;
     for (int c = 0; c < chain; ++c)
     {
         const auto& pat = banks[(size_t) ((first + c) % acid::numBanks)];
-        for (int i = 0; i < length; ++i)
+        const int patLen = pBankLen->load() > 0.5f ? pat.getLength() : length;
+        for (int i = 0; i < patLen; ++i)
         {
             const auto s = pat.get (i);
             if (! s.gate)
                 continue;
-            const long long abs = (long long) c * length + i;
+            const long long abs = clipStep + i;
             const double start = ((double) abs + ((abs & 1) ? swing : 0.0)) * stepQ;
             const int note = noteForStep (s) - midiTranspose;
             const int vel = s.accent ? 127 : 90;
@@ -559,6 +723,7 @@ juce::File Acid303AudioProcessor::exportMidiClip()
             const double end = s.slide ? start + stepQ * 1.06 : start + stepQ * gateLength;
             add (note, vel, start, end);
         }
+        clipStep += patLen;
     }
     seq.updateMatchedPairs();
     juce::MidiFile file;

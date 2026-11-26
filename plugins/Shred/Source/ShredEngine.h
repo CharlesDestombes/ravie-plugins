@@ -13,6 +13,7 @@ namespace shred
 {
 constexpr int maxSteps = 16;
 constexpr int maxOnsets = 64;
+constexpr int numBanks = 4; // patterns A..D
 enum StepMode : int { stepOff = 0, stepChop = 1, stepRoll = 2, stepStop = 3 };
 constexpr int numStepModes = 4;
 
@@ -56,6 +57,7 @@ struct EventSettings
     double burstSamples = 3000.0;   // espacement des répétitions (ROLL)
     float gate = 0.8f;              // part de chaque répétition réellement jouée
     float rampSt = 0.0f;            // hauteur de la dernière répétition (demi-tons)
+    float pitchSt = 0.0f;           // transposition de toute la tranche (jeu au clavier en mode PITCH)
     float decay = 0.2f;             // perte de volume à chaque répétition
     bool reverse = false;
     bool lock = false;              // réutilise la même tranche
@@ -174,7 +176,7 @@ public:
 
         const int k = (int) (t / spacing);
         const int64_t local = t - (int64_t) k * spacing;
-        const double rate = std::exp2 ((numRepeats > 1 ? settings.rampSt * (double) k / (double) (numRepeats - 1) : 0.0) / 12.0);
+        const double rate = std::exp2 ((settings.pitchSt + (numRepeats > 1 ? settings.rampSt * (double) k / (double) (numRepeats - 1) : 0.0)) / 12.0);
         const int64_t playLen = std::min<int64_t> ((int64_t) ((double) spacing * settings.gate), (int64_t) ((double) sliceLen / rate));
 
         if (local < playLen)

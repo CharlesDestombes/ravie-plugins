@@ -10,8 +10,7 @@
 
     { "name": "rift-tests",        "tool": "RiftRender",       "args": ["--tests"] },
     { "name": "rift-render",       "tool": "RiftRender",       "args": ["rift.wav", "120", "8"], "wavs": ["rift.wav"] },
-    { "name": "rift-stress",       "tool": "RiftRender",       "args": ["rift-stress.wav", "120", "4", "--stress"], "wavs": ["rift-stress.wav"],
-      "known_failure": "réglages extrêmes : la crête monte à +26 dBFS (le feedback s'emballe), à corriger dans Rift puis retirer cette ligne" },
+    { "name": "rift-stress",       "tool": "RiftRender",       "args": ["rift-stress.wav", "120", "4", "--stress"], "wavs": ["rift-stress.wav"] },
 
     { "name": "hammer-tests",      "tool": "HammerRender",     "args": ["tests"] },
     { "name": "hammer-stress",     "tool": "HammerRender",     "args": ["stress"] },

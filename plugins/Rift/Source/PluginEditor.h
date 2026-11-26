@@ -54,7 +54,7 @@ private:
     float lastX = -1.0f, lastY = -1.0f;
 };
 
-class RiftAudioProcessorEditor : public juce::AudioProcessorEditor
+class RiftAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit RiftAudioProcessorEditor (RiftAudioProcessor&);
@@ -74,6 +74,7 @@ private:
     void setupKnob (Knob&, const juce::String& paramId, const juce::String& name);
     void setupLabel (juce::Label&, const juce::String& text);
     void rollDice();
+    void timerCallback() override;
     void initialise();
 
     RiftAudioProcessor& processor;
@@ -89,7 +90,10 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> scaleAttachment, freezeSyncAttachment;
     juce::ToggleButton keysButton { "KEYS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keysAttachment;
-    Knob duckKnob;
+    Knob duckKnob, morphKnob;
+    juce::TextButton snapAButton { "SNAP A" }, snapBButton { "SNAP B" };
+    juce::ToggleButton morphButton { "MORPH" };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> morphAttachment;
     XYPad pad;
     juce::Label playHint;
     juce::Rectangle<int> playPanel;

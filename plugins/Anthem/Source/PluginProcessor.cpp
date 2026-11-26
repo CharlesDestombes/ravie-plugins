@@ -3,6 +3,7 @@
 #include <ravie/ui/EditorShell.h>
 
 #include <ravie/ui/Controls.h>
+#include <ravie/KeyLink.h>
 
 namespace
 {
@@ -65,6 +66,18 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
                                                            return v < 0.1f ? String ("PLUCK") : (v > 0.9f ? String ("PAD") : String (roundToInt (v * 100.0f)) + " %"); })));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "detune", 1 }, "Detune", NormalisableRange<float> { 0.0f, 1.0f }, 0.44f,
                                                        AudioParameterFloatAttributes().withStringFromValueFunction (percent)));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "fenv", 1 }, "Filter Env", NormalisableRange<float> { 0.0f, 1.0f }, 0.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return v < 0.01f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "fdecay", 1 }, "Filter Decay", NormalisableRange<float> { 0.02f, 2.0f, 0.0f, 0.4f }, 0.25f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return String (roundToInt (v * 1000.0f)) + " ms"; })));
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "pump", 1 }, "Pump", NormalisableRange<float> { 0.0f, 1.0f }, 0.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return v < 0.01f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; })));
+    choice ("layer", "Octave Layer", { "OFF", "+1 OCT", "-1 OCT", "+1 & -1" }, 0);
+    boolean ("capture", "Chord Capture", false);
+    boolean ("keysend", "Key Link Send", true);
     return layout;
 }
 
@@ -125,7 +138,13 @@ void AnthemAudioProcessor::startNote (juce::MidiBuffer& out, int sample, int not
     velocity = juce::jlimit (1, 127, velocity);
     stopNote (out, sample, note);
     out.addEvent (juce::MidiMessage::noteOn (1, note, (juce::uint8) velocity), sample);
-    synth.noteOn (note, (float) velocity / 127.0f);
+    const float vel = (float) velocity / 127.0f;
+    synth.noteOn (note, note, vel);
+    // Couches d'octave : seulement dans le supersaw intégré, le MIDI de sortie reste propre.
+    if ((layer == 1 || layer == 3) && note + 12 <= 127)
+        synth.noteOn (note, note + 12, vel * 0.55f);
+    if ((layer == 2 || layer == 3) && note - 12 >= 0)
+        synth.noteOn (note, note - 12, vel * 0.7f);
     active.push_back ({ note, endQ });
 }
 
@@ -231,6 +250,56 @@ void AnthemAudioProcessor::publishNotes()
     soundingNotes[1].store (hi, std::memory_order_relaxed);
 }
 
+void AnthemAudioProcessor::captureChord()
+{
+    // Un accord de 3 notes (ou plus) tenues d'un coup est reconnu dans la tonalité, puis écrit
+    // à la case suivante de la grille CUSTOM. Une seule capture par accord : il faut tout relâcher.
+    if (! captureArmed || held.count() < 3)
+        return;
+
+    int pcs = 0, lowest = -1;
+    for (int n = 0; n < 128; ++n)
+        if (held[(size_t) n])
+        {
+            pcs |= 1 << (n % 12);
+            if (lowest < 0)
+                lowest = n % 12;
+        }
+
+    const int key = getKey(), scale = getScale();
+    int best = 1, bestScore = -100;
+    for (int degree = 1; degree <= 7; ++degree)
+    {
+        int chord = 0;
+        for (int k : { 0, 2, 4 })
+            chord |= 1 << ((key + anthem::scaleNote (scale, degree, k)) % 12);
+        const int match = std::popcount ((unsigned) (pcs & chord)), extra = std::popcount ((unsigned) (pcs & ~chord & 0xFFF));
+        int score = match * 4 - extra * 2;
+        if ((key + anthem::scaleNote (scale, degree, 0)) % 12 == lowest)
+            score += 1; // à égalité, la basse jouée désigne la fondamentale
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = degree;
+        }
+    }
+
+    const int length = apvts.getRawParameterValue ("customlen")->load() > 0.5f ? 8 : 4;
+    const int slot = captureSlot.load() % length;
+    customDegrees[(size_t) slot].store (best);
+    captureSlot.store ((slot + 1) % length);
+    customVersion.fetch_add (1);
+    captureArmed = false;
+    if ((int) apvts.getRawParameterValue ("prog")->load() != anthem::customProgressionIndex())
+        triggerAsyncUpdate(); // passer la grille en CUSTOM depuis le thread des messages
+}
+
+void AnthemAudioProcessor::handleAsyncUpdate()
+{
+    if (auto* p = apvts.getParameter ("prog"))
+        p->setValueNotifyingHost (p->convertTo0to1 ((float) anthem::customProgressionIndex()));
+}
+
 //==============================================================================
 void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
@@ -238,10 +307,40 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     buffer.clear();
     const int n = buffer.getNumSamples();
 
-    // Entrée MIDI : une note jouée fixe la tonalité (si l'option est active)
+    // Entrée MIDI : une note jouée fixe la tonalité (si l'option est active), ou un accord joué
+    // est capturé dans la grille CUSTOM ; pitch bend, molette et aftertouch vont au supersaw.
+    const bool capture = apvts.getRawParameterValue ("capture")->load() > 0.5f;
     for (const auto meta : midi)
-        if (meta.getMessage().isNoteOn())
-            keyFromMidi.store (meta.getMessage().getNoteNumber() % 12);
+    {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn())
+        {
+            held[(size_t) m.getNoteNumber()] = true;
+            if (capture)
+                captureChord();
+            else
+                keyFromMidi.store (m.getNoteNumber() % 12);
+        }
+        else if (m.isNoteOff())
+        {
+            held[(size_t) m.getNoteNumber()] = false;
+            if (held.none())
+                captureArmed = true;
+        }
+        else if (m.isPitchWheel())
+            bend = (float) (m.getPitchWheelValue() - 8192) / 8192.0f * 2.0f;
+        else if (m.isControllerOfType (1))
+            modWheel = (float) m.getControllerValue() / 127.0f;
+        else if (m.isChannelPressure())
+            pressure = (float) m.getChannelPressureValue() / 127.0f;
+        else if (m.isAftertouch())
+            pressure = (float) m.getAfterTouchValue() / 127.0f;
+        else if (m.isAllNotesOff() || m.isAllSoundOff())
+        {
+            held.reset();
+            captureArmed = true;
+        }
+    }
 
     juce::MidiBuffer out;
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
@@ -264,6 +363,18 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     human = get ("human");
     lift = (int) get ("lift");
     synth.setDetune (get ("detune"));
+    synth.setFilterEnv (get ("fenv"), get ("fdecay"));
+    synth.setBend (bend);
+    synth.setBrightness (std::max (modWheel, pressure));
+    layer = (int) get ("layer");
+    const float pump = get ("pump");
+
+    // KEY LINK : les autres plugins RAVIE peuvent suivre cette tonalité (LIFT compris).
+    if (get ("keysend") > 0.5f)
+    {
+        static constexpr int toLink[] = { ravie::keylink::minor, ravie::keylink::major, ravie::keylink::harmonicMinor };
+        ravie::keylink::publish (getKey() + lift, toLink[juce::jlimit (0, 2, getScale())]);
+    }
 
     if (! host.playing)
     {
@@ -372,9 +483,18 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         {
             float l, r;
             synth.render (l, r);
-            left[i] = l * level;
+            float g = level;
+            if (pump > 0.0f && host.playing)
+            {
+                // Pump à la noire : le son se creuse sur chaque temps puis remonte (comme un sidechain de kick).
+                const double q = host.ppq + i * qps;
+                const float ph = (float) (q - std::floor (q));
+                const float rise = juce::jmin (1.0f, ph / 0.55f);
+                g *= 1.0f - pump * (1.0f - rise * rise * (3.0f - 2.0f * rise));
+            }
+            left[i] = l * g;
             if (right != nullptr)
-                right[i] = r * level;
+                right[i] = r * g;
         }
     }
 

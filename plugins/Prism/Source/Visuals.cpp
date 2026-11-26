@@ -572,12 +572,16 @@ void VisualView::updateImageChoice (double now)
 
 int VisualView::chooseScene()
 {
+    const int midi = processor.midiScene.load();
+    if (midi >= 0 && midi < numScenes)
+        return midi;
     const int scene = (int) processor.apvts.getRawParameterValue ("scene")->load();
     if (scene < numScenes)
         return scene;
     static constexpr int bars[] = { 4, 8, 16, 32 };
-    const int every = bars[juce::jlimit (0, 3, (int) processor.apvts.getRawParameterValue ("autobars")->load())];
-    const auto block = (long long) std::floor (drive.beats / (4.0 * every));
+    const int everyIndex = juce::jlimit (0, 4, (int) processor.apvts.getRawParameterValue ("autobars")->load());
+    // ON DROP : nouvelle scène à chaque retour du kick après un break
+    const auto block = everyIndex == 4 ? (long long) dropCount : (long long) std::floor (drive.beats / (4.0 * bars[everyIndex]));
     const int count = glImages.empty() ? numScenes - 1 : numScenes; // pas de scène IMAGE sans images
     return (int) (((block % count) + count) % count);
 }

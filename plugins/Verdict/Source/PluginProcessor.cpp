@@ -63,8 +63,9 @@ void VerdictAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 
     // La référence doit être au même taux que l'hôte : on la recharge si le taux a changé
     if (rateChanged)
-        if (auto* ref = currentRef.load())
-            loadReference (ref->file);
+        for (int slot = 0; slot < numRefSlots; ++slot)
+            if (slotTracks[(size_t) slot] != nullptr)
+                loadReference (slotTracks[(size_t) slot]->file, slot);
 }
 
 //==============================================================================
@@ -88,6 +89,9 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
             h.store (-120.0f);
         for (auto& h : songMap)
             h.store (-120.0f);
+        punchPeaks.fill (0.0f);
+        punchAcc = 0.0f;
+        psr.store (-120.0f);
     }
 
     // Carte du morceau : short term rangé selon la position de lecture (1 case par seconde)
@@ -108,8 +112,16 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     float sPeak = 0.0f;
     for (int i = 0; i < n; ++i)
     {
+        punchAcc = juce::jmax (punchAcc, std::abs (left[i]), std::abs (right[i]));
         if (meter.process (left[i], right[i]))
         {
+            // PUNCH (PSR) : écart entre les crêtes récentes et le volume court terme
+            punchPeaks[(size_t) punchWrite] = punchAcc;
+            punchWrite = (punchWrite + 1) % (int) punchPeaks.size();
+            punchAcc = 0.0f;
+            const float pk = *std::max_element (punchPeaks.begin(), punchPeaks.end());
+            const double st = meter.getShortTerm();
+            psr.store (st > -70.0 && pk > 0.0f ? juce::Decibels::gainToDecibels (pk) - (float) st : -120.0f);
             momentary.store ((float) meter.getMomentary());
             shortTerm.store ((float) meter.getShortTerm());
             integrated.store ((float) meter.getIntegrated());
@@ -268,12 +280,16 @@ std::unique_ptr<ReferenceTrack> VerdictAudioProcessor::readFile (const juce::Fil
     return ref;
 }
 
-void VerdictAudioProcessor::loadReference (const juce::File& file)
+void VerdictAudioProcessor::loadReference (const juce::File& file, int slot)
 {
+    if (slot < 0)
+        slot = activeSlot.load();
+    slot = juce::jlimit (0, numRefSlots - 1, slot);
     ++busyJobs;
     setStatus ("CHARGEMENT DE " + file.getFileName().toUpperCase() + "...");
+    slotFiles[(size_t) slot] = file;
     const double rate = sampleRate;
-    jobs.addJob ([this, file, rate]
+    jobs.addJob ([this, file, rate, slot]
     {
         auto ref = readFile (file, rate);
         if (ref == nullptr)
@@ -282,21 +298,61 @@ void VerdictAudioProcessor::loadReference (const juce::File& file)
             --busyJobs;
             return;
         }
-        juce::MessageManager::callAsync ([this, flag = alive, r = std::shared_ptr<ReferenceTrack> (std::move (ref))]() mutable
+        juce::MessageManager::callAsync ([this, flag = alive, slot, r = std::shared_ptr<ReferenceTrack> (std::move (ref))]() mutable
         {
             if (! flag->load())
                 return;
             // Le stockage et l'échange se font sur le thread de l'interface
             refStore.push_back (std::unique_ptr<ReferenceTrack> (new ReferenceTrack (std::move (*r))));
-            currentRef.store (refStore.back().get());
-            while (refStore.size() > 3)
-                refStore.erase (refStore.begin()); // les plus anciennes ne sont plus lues depuis longtemps
-            refPosition.store (0.0);
+            slotTracks[(size_t) slot] = refStore.back().get();
+            {
+                const juce::ScopedLock sl (dataLock);
+                slotNames[(size_t) slot] = slotTracks[(size_t) slot]->name;
+            }
+            // Les références qui ne sont plus dans un emplacement partent (en gardant les 2 dernières, peut-être encore lues)
+            for (size_t i = 0; i < refStore.size() && refStore.size() > (size_t) numRefSlots + 2;)
+            {
+                auto* t = refStore[i].get();
+                if (std::find (slotTracks.begin(), slotTracks.end(), t) == slotTracks.end() && t != currentRef.load())
+                    refStore.erase (refStore.begin() + (std::ptrdiff_t) i);
+                else
+                    ++i;
+            }
+            if (slot == activeSlot.load())
+            {
+                currentRef.store (slotTracks[(size_t) slot]);
+                refPosition.store (0.0);
+                analyseRegion();
+            }
             ++refVersion;
-            analyseRegion();
             --busyJobs;
         });
     });
+}
+
+void VerdictAudioProcessor::selectReference (int slot)
+{
+    slot = juce::jlimit (0, numRefSlots - 1, slot);
+    const int old = activeSlot.load();
+    if (slot == old)
+        return;
+    slotStart[(size_t) old] = regionStart.load();
+    slotEnd[(size_t) old] = regionEnd.load();
+    activeSlot.store (slot);
+    regionStart.store (slotStart[(size_t) slot]);
+    regionEnd.store (slotEnd[(size_t) slot]);
+    currentRef.store (slotTracks[(size_t) slot]);
+    refPosition.store (0.0);
+    if (slotTracks[(size_t) slot] != nullptr)
+        analyseRegion();
+    else
+    {
+        const juce::ScopedLock sl (dataLock);
+        refProfile = {};
+        refLufs.store (-120.0f);
+        status = "REFERENCE " + juce::String (slot + 1) + " : VIDE (CHARGE UN FICHIER)";
+    }
+    ++refVersion;
 }
 
 void VerdictAudioProcessor::analyseRegion()
@@ -458,6 +514,16 @@ void VerdictAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     auto state = apvts.copyState();
     if (auto* ref = currentRef.load())
         state.setProperty ("refFile", ref->file.getFullPathName(), nullptr);
+    state.setProperty ("refSlot", activeSlot.load(), nullptr);
+    for (int slot = 0; slot < numRefSlots; ++slot)
+    {
+        const juce::String n (slot + 1);
+        if (slotFiles[(size_t) slot] != juce::File())
+            state.setProperty ("refFile" + n, slotFiles[(size_t) slot].getFullPathName(), nullptr);
+        const bool active = slot == activeSlot.load();
+        state.setProperty ("regionStart" + n, active ? regionStart.load() : slotStart[(size_t) slot], nullptr);
+        state.setProperty ("regionEnd" + n, active ? regionEnd.load() : slotEnd[(size_t) slot], nullptr);
+    }
     state.setProperty ("regionStart", regionStart.load(), nullptr);
     state.setProperty ("regionEnd", regionEnd.load(), nullptr);
     state.setProperty ("trackName", trackName, nullptr);
@@ -489,11 +555,31 @@ void VerdictAudioProcessor::setStateInformation (const void* data, int sizeInByt
         for (int i = 0; i < juce::jmin (p.size(), (int) platforms.size()); ++i)
             platforms[(size_t) i].target = p[i].getFloatValue();
     }
-    const juce::File refFile (state.getProperty ("refFile").toString());
-    const auto* loaded = currentRef.load();
-    const bool alreadyLoaded = loaded != nullptr && loaded->file == refFile; // undo / A-B : pas de rechargement inutile
-    if (state.getProperty ("refFile").toString().isNotEmpty() && refFile.existsAsFile() && ! alreadyLoaded)
-        loadReference (refFile);
+    const int slotIndex = juce::jlimit (0, numRefSlots - 1, (int) state.getProperty ("refSlot", 0));
+    if (! state.hasProperty ("refFile1")) // ancienne session : une seule référence, dans l'emplacement 1
+    {
+        if (state.hasProperty ("refFile"))
+            state.setProperty ("refFile1", state.getProperty ("refFile"), nullptr);
+        state.setProperty ("regionStart1", state.getProperty ("regionStart", 0.0f), nullptr);
+        state.setProperty ("regionEnd1", state.getProperty ("regionEnd", 1.0f), nullptr);
+    }
+    activeSlot.store (slotIndex);
+    for (int slot = 0; slot < numRefSlots; ++slot)
+    {
+        const juce::String n (slot + 1);
+        slotStart[(size_t) slot] = (float) state.getProperty ("regionStart" + n, 0.0f);
+        slotEnd[(size_t) slot] = (float) state.getProperty ("regionEnd" + n, 1.0f);
+        const juce::String path = state.getProperty ("refFile" + n).toString();
+        const juce::File f (path);
+        const auto* loaded = slotTracks[(size_t) slot];
+        const bool alreadyLoaded = loaded != nullptr && loaded->file == f; // undo / A-B : pas de rechargement inutile
+        if (path.isNotEmpty() && f.existsAsFile() && ! alreadyLoaded)
+            loadReference (f, slot);
+    }
+    regionStart.store (slotStart[(size_t) slotIndex]);
+    regionEnd.store (slotEnd[(size_t) slotIndex]);
+    if (currentRef.load() != slotTracks[(size_t) slotIndex])
+        currentRef.store (slotTracks[(size_t) slotIndex]);
     const juce::File profFile (state.getProperty ("profileFile").toString());
     if (state.getProperty ("profileFile").toString().isNotEmpty() && profFile.existsAsFile())
         loadProfile (profFile);

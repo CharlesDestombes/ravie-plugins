@@ -72,7 +72,9 @@ void SliceDisplay::paint (juce::Graphics& g)
     }
     g.setColour (text);
     g.drawText ("| TRANSITOIRE   [] TRANCHE REJOUEE", r.reduced (8.0f, 4.0f).removeFromTop (12.0f), juce::Justification::topLeft);
-    g.drawText ("CLAVIER MIDI : C CHOP / C# ROLL / D ROLL X2 / D# TAPE STOP / E CHOP INVERSE", r.reduced (8.0f, 4.0f).removeFromTop (12.0f),
+    const bool pitchKeys = processor.apvts.getRawParameterValue ("keys")->load() > 0.5f;
+    g.drawText (pitchKeys ? "CLAVIER MIDI (PITCH) : LA SYLLABE TRANSPOSEE, C3 = HAUTEUR D'ORIGINE"
+                          : "CLAVIER MIDI : C CHOP / C# ROLL / D ROLL X2 / D# TAPE STOP / E CHOP INVERSE", r.reduced (8.0f, 4.0f).removeFromTop (12.0f),
                 juce::Justification::topRight);
 }
 
@@ -81,8 +83,8 @@ ShredAudioProcessorEditor::ShredAudioProcessorEditor (ShredAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processor (p),
       display (p),
-      stepRow ({ [&p] (int i) { return p.pattern.get (i); }, [&p] (int i, int s) { p.pattern.set (i, s); },
-                 [&p] { return p.pattern.getVersion(); }, [&p] { return p.getPatternLength(); }, &p.playingStep,
+      stepRow ({ [&p] (int i) { return p.currentPattern().get (i); }, [&p] (int i, int s) { p.currentPattern().set (i, s); },
+                 [&p] { return p.currentPattern().getVersion() + (uint32_t) p.playingBank.load() * 0x10000u; }, [&p] { return p.getPatternLength(); }, &p.playingStep,
                  shred::maxSteps, { "", "CHOP", "ROLL", "STOP" }, "STEP" })
 {
     setLookAndFeel (&lookAndFeel);
@@ -99,19 +101,54 @@ ShredAudioProcessorEditor::ShredAudioProcessorEditor (ShredAudioProcessor& p)
     rateChoice.attach (*this, s, "rate", "STEP");
     burstChoice.attach (*this, s, "burst", "BURST");
     lockToggle.attach (*this, s, "lock", "LOCK");
+    chainChoice.attach (*this, s, "chain", "CHAIN");
+    keysChoice.attach (*this, s, "keys", "KEYS");
+    chainChoice.box.setTooltip ("Enchaine 2 ou 4 patterns a partir de celui choisi, un tour de sequenceur chacun.");
+    keysChoice.box.setTooltip ("EFFECTS : les notes declenchent CHOP / ROLL / STOP.  PITCH : chaque note rejoue la derniere syllabe "
+                               "a sa hauteur (C3 = origine), legato = meme syllabe.");
 
-    randomButton.onClick = [this] { processor.pattern.randomise (processor.uiRandom); };
-    resetButton.onClick = [this] { processor.pattern.loadDefault(); };
-    clearButton.onClick = [this] { processor.pattern.clear(); };
+    for (int b = 0; b < shred::numBanks; ++b)
+    {
+        auto& btn = bankButtons[(size_t) b];
+        btn.setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + b)));
+        btn.setClickingTogglesState (false);
+        btn.setTooltip ("Pattern " + btn.getButtonText() + " (affiche et edite celui qui joue)");
+        btn.onClick = [this, b]
+        {
+            if (auto* prm = processor.apvts.getParameter ("bank"))
+                prm->setValueNotifyingHost (prm->convertTo0to1 ((float) b));
+            processor.playingBank.store (b);
+        };
+        addAndMakeVisible (btn);
+    }
+
+    randomButton.onClick = [this] { processor.currentPattern().randomise (processor.uiRandom); };
+    resetButton.onClick = [this] { processor.currentPattern().loadDefault(); };
+    clearButton.onClick = [this] { processor.currentPattern().clear(); };
     for (auto* b : { &randomButton, &resetButton, &clearButton })
         addAndMakeVisible (b);
 
     addAndMakeVisible (display);
     addAndMakeVisible (stepRow);
-    setSize (1000, 600);
+    setSize (1120, 624);
+    startTimerHz (10);
 }
 
-ShredAudioProcessorEditor::~ShredAudioProcessorEditor() { setLookAndFeel (nullptr); }
+ShredAudioProcessorEditor::~ShredAudioProcessorEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void ShredAudioProcessorEditor::timerCallback()
+{
+    const int b = processor.playingBank.load();
+    if (b == shownBank)
+        return;
+    shownBank = b;
+    for (int i = 0; i < shred::numBanks; ++i)
+        bankButtons[(size_t) i].setToggleState (i == b, juce::dontSendNotification);
+}
 
 void ShredAudioProcessorEditor::paint (juce::Graphics& g)
 {
@@ -161,6 +198,18 @@ void ShredAudioProcessorEditor::resized()
     rateChoice.setBounds (left.removeFromTop (44));
     left.removeFromTop (8);
     lockToggle.button.setBounds (left.removeFromTop (28));
+    r.removeFromLeft (8);
+    auto banksCol = r.removeFromLeft (110);
+    {
+        auto top = banksCol.removeFromTop (26);
+        const int bw = top.getWidth() / shred::numBanks;
+        for (auto& btn : bankButtons)
+            btn.setBounds (top.removeFromLeft (bw).reduced (1, 0));
+        banksCol.removeFromTop (4);
+        chainChoice.setBounds (banksCol.removeFromTop (44));
+        banksCol.removeFromTop (4);
+        keysChoice.setBounds (banksCol.removeFromTop (44));
+    }
     r.removeFromLeft (8);
     lengthKnob.setBounds (r.removeFromLeft (kw));
     r.removeFromLeft (8);

@@ -35,7 +35,7 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
-    static const juce::StringArray typeChoices;
+    static const juce::StringArray typeChoices, bassChoices;
 
     /** Lit tous les paramètres dans une structure (utilisable depuis n'importe quel thread). */
     hammer::KickParams readParams() const noexcept;
@@ -80,6 +80,15 @@ private:
     juce::String layerName;
 
     std::atomic<float>* raw[32] {};
+    std::atomic<float>* pBass = nullptr;
+    std::atomic<float>* pBassLevel = nullptr;
+    std::atomic<float>* pBassTune = nullptr;
+    std::atomic<float>* pBassDecay = nullptr;
+    std::atomic<float>* pBassPunch = nullptr;
+    std::atomic<float>* pRumbleDuck = nullptr;
+    std::atomic<float>* pLink = nullptr;
+    float bendSt = 0.0f, modWheel = 0.0f;
+    double lastKickQ = -1.0e9;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (HammerAudioProcessor)
 };

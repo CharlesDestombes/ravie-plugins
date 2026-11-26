@@ -66,6 +66,19 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     playHint.setFont (ravie::ui::monoFont (10.0f));
     addAndMakeVisible (pad);
 
+    // Snapshots A / B + MORPH
+    setupKnob (morphKnob, "morph", "MORPH");
+    morphKnob.slider.setTooltip ("Glisse de A a B : tous les reglages de son (grain, glitch, espace, mix) suivent. A automatiser.");
+    snapAButton.setTooltip ("Memorise les reglages actuels dans A");
+    snapBButton.setTooltip ("Memorise les reglages actuels dans B");
+    snapAButton.onClick = [this] { processor.storeSnapshot (0); timerCallback(); };
+    snapBButton.onClick = [this] { processor.storeSnapshot (1); timerCallback(); };
+    morphButton.setClickingTogglesState (true);
+    morphButton.setTooltip ("Actif (avec A et B memorises) : le potard MORPH remplace les potards de son");
+    for (juce::Component* c : { (juce::Component*) &snapAButton, (juce::Component*) &snapBButton, (juce::Component*) &morphButton })
+        addAndMakeVisible (c);
+    morphAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "morphon", morphButton);
+
     for (auto* b : { &syncButton, &freezeButton })
     {
         b->setClickingTogglesState (true);
@@ -82,11 +95,21 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     addAndMakeVisible (cloud);
 
     setSize (editorWidth, editorHeight);
+    timerCallback();
+    startTimerHz (4);
 }
 
 RiftAudioProcessorEditor::~RiftAudioProcessorEditor()
 {
+    stopTimer();
     setLookAndFeel (nullptr);
+}
+
+void RiftAudioProcessorEditor::timerCallback()
+{
+    // Un snapshot mémorisé s'allume
+    snapAButton.setToggleState (processor.hasSnapshot (0), juce::dontSendNotification);
+    snapBButton.setToggleState (processor.hasSnapshot (1), juce::dontSendNotification);
 }
 
 void RiftAudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramId, const juce::String& name)
@@ -231,6 +254,19 @@ void RiftAudioProcessorEditor::resized()
         auto cell = r.removeFromLeft (90).withTrimmedTop (-18);
         duckKnob.label.setBounds (cell.removeFromTop (16));
         duckKnob.slider.setBounds (cell.reduced (4, 0));
+
+        // Snapshots, à droite
+        auto snap = playPanel.reduced (22, 0).withTrimmedTop (30).withTrimmedBottom (22);
+        auto knobCell = snap.removeFromRight (90).withTrimmedTop (-18);
+        morphKnob.label.setBounds (knobCell.removeFromTop (16));
+        morphKnob.slider.setBounds (knobCell.reduced (4, 0));
+        snap.removeFromRight (10);
+        auto col = snap.removeFromRight (200);
+        auto top = col.removeFromTop (28);
+        snapAButton.setBounds (top.removeFromLeft (98));
+        snapBButton.setBounds (top.removeFromRight (98));
+        col.removeFromTop (8);
+        morphButton.setBounds (col.removeFromTop (28));
     }
     area.removeFromTop (10);
 

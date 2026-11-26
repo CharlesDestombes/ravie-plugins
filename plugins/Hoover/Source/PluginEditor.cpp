@@ -128,6 +128,22 @@ HooverAudioProcessorEditor::HooverAudioProcessorEditor (HooverAudioProcessor& p)
     lfoRateChoice.attach (*this, s, "lforate", "SYNC");
     filterChoice.attach (*this, s, "ftype", "TYPE");
     driveChoice.attach (*this, s, "dtype", "TYPE");
+    lfo2WaveChoice.attach (*this, s, "lfo2wave", "WAVE");
+    lfo2RateChoice.attach (*this, s, "lfo2rate", "SYNC");
+    lfo2DestChoice.attach (*this, s, "lfo2dst", "DEST");
+    wheelChoice.attach (*this, s, "wheeldst", "MOD WHEEL");
+    pressChoice.attach (*this, s, "pressdst", "AFTERTOUCH");
+    trillChoice.attach (*this, s, "trill", "TRILL");
+    attachAll (moreKnobs, { { "lfo2hz", "RATE" }, { "lfo2amt", "AMOUNT" }, { "lfofm", "LFO>FM" }, { "pwenv", "ENV>WIDTH" }, { "trillst", "INTERVAL" } });
+    linkToggle.attach (*this, s, "link", "KEY LINK");
+    lfo2DestChoice.box.setTooltip ("Ce que module le LFO 2 : hauteur, filtre, largeur d'impulsion, sync ou FM");
+    wheelChoice.box.setTooltip ("Ce que fait la molette de modulation : vibrato, ouverture du filtre, sync ou FM");
+    pressChoice.box.setTooltip ("Ce que fait l'aftertouch (pression sur les touches, Push) : vibrato, filtre, sync ou FM");
+    trillChoice.box.setTooltip ("Alarme / sirene : la hauteur alterne entre la note et la note + INTERVAL, calee sur le tempo");
+    moreKnobs[4].slider.setTooltip ("Intervalle du TRILL en demi-tons (5 = la quarte des alarmes gabber, -12 = octave en dessous)");
+    moreKnobs[2].slider.setTooltip ("Le LFO principal module aussi la FM : grain metallique qui bouge");
+    moreKnobs[3].slider.setTooltip ("L'enveloppe de modulation fait bouger la largeur d'impulsion (forme HOOVER et PULSE)");
+    linkToggle.button.setTooltip ("Suit la gamme envoyee par Anthem : chaque note jouee est ramenee sur la note de la gamme la plus proche");
 
     // Sons d'usine, rangés par style
     addAndMakeVisible (presetBox);
@@ -192,7 +208,7 @@ HooverAudioProcessorEditor::HooverAudioProcessorEditor (HooverAudioProcessor& p)
 
     refreshPresetBox();
     startTimerHz (10);
-    setSize (1560, 664);
+    setSize (1560, 806);
 }
 
 HooverAudioProcessorEditor::~HooverAudioProcessorEditor()
@@ -219,6 +235,8 @@ void HooverAudioProcessorEditor::timerCallback()
 {
     refreshPresetBox();
     lfoKnobs[0].setActive ((int) processor.apvts.getRawParameterValue ("lforate")->load() == 0);
+    moreKnobs[0].setActive ((int) processor.apvts.getRawParameterValue ("lfo2rate")->load() == 0);
+    moreKnobs[4].setActive ((int) processor.apvts.getRawParameterValue ("trill")->load() > 0);
     oscKnobs[1].setActive (processor.apvts.getRawParameterValue ("shape")->load() > 0.02f);
     oscKnobs[2].setActive (processor.apvts.getRawParameterValue ("shape")->load() > 0.02f);
     driveKnobs[1].setActive (processor.apvts.getRawParameterValue ("drive")->load() > 0.005f);
@@ -240,6 +258,9 @@ void HooverAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, drivePanel.toFloat(), "DRIVE");
     drawPanel (g, outPanel.toFloat(), "OUT");
     drawPanel (g, keysPanel.toFloat(), "PLAY");
+    drawPanel (g, lfo2Panel.toFloat(), "LFO 2");
+    drawPanel (g, matrixPanel.toFloat(), "MOD+");
+    drawPanel (g, perfPanel.toFloat(), "PERFORM");
 
     // Aide sous les dés
     auto hint = soundPanel.reduced (22, 10).removeFromBottom (18);
@@ -351,4 +372,34 @@ void HooverAudioProcessorEditor::resized()
     rowC.removeFromLeft (10);
     keysPanel = rowC;
     keyboard.setBounds (keysPanel.reduced (14, 8).withTrimmedTop (18));
+    area.removeFromTop (10);
+
+    // --- LFO 2, matrice, performance ----------------------------------------------
+    auto rowD = area.removeFromTop (rowH);
+    lfo2Panel = rowD.removeFromLeft (44 + 3 * 120 + 2 * kw);
+    {
+        auto r = panelInner (lfo2Panel);
+        for (auto* c : { &lfo2WaveChoice, &lfo2RateChoice })
+            c->setBounds (r.removeFromLeft (120).reduced (4, 0).withTrimmedTop (20));
+        moreKnobs[0].setBounds (r.removeFromLeft (kw));
+        moreKnobs[1].setBounds (r.removeFromLeft (kw));
+        lfo2DestChoice.setBounds (r.removeFromLeft (120).reduced (4, 0).withTrimmedTop (20));
+    }
+    rowD.removeFromLeft (10);
+    matrixPanel = rowD.removeFromLeft (44 + 2 * kw);
+    {
+        auto r = panelInner (matrixPanel);
+        moreKnobs[2].setBounds (r.removeFromLeft (kw));
+        moreKnobs[3].setBounds (r.removeFromLeft (kw));
+    }
+    rowD.removeFromLeft (10);
+    perfPanel = rowD;
+    {
+        auto r = panelInner (perfPanel);
+        for (auto* c : { &wheelChoice, &pressChoice, &trillChoice })
+            c->setBounds (r.removeFromLeft (130).reduced (4, 0).withTrimmedTop (20));
+        moreKnobs[4].setBounds (r.removeFromLeft (kw));
+        r.removeFromLeft (16);
+        linkToggle.button.setBounds (r.removeFromLeft (130).withSizeKeepingCentre (130, 28));
+    }
 }
