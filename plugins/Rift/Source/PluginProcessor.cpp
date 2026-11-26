@@ -6,7 +6,18 @@ namespace
 {
 const double ticksPerQuarter[] = { 1.0, 2.0, 4.0, 8.0 };            // 1/4, 1/8, 1/16, 1/32
 const double delayBeats[] = { 0.25, 0.5, 0.75, 1.0, 1.5, 2.0 };       // 1/16 ... 1/2
+
+/** Transparent jusqu'à ±1,5, puis tend doucement vers ±2. */
+inline float boundCapture (float x) noexcept
+{
+    const float a = std::abs (x);
+    return a <= 1.5f ? x : std::copysign (1.5f + 0.5f * std::tanh ((a - 1.5f) * 2.0f), x);
+}
 } // namespace
+
+const char* const RiftAudioProcessor::morphIds[numMorphParams] = { "size", "density", "spray", "pitch", "spread", "reverse",
+                                                                    "width", "shape", "stutter", "chaos", "dfb", "dmix",
+                                                                    "rsize", "rmix", "tone", "feedback", "cloud", "mix" };
 
 const juce::StringArray RiftAudioProcessor::rateChoices { "1/4", "1/8", "1/16", "1/32" };
 const juce::StringArray RiftAudioProcessor::delayChoices { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
@@ -73,6 +84,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createPa
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "fsync", 1 }, "Freeze Sync", StringArray { "FREE", "BEAT", "BAR" }, 0));
     floatParam ("macrox", "Pad X", { 0.0f, 1.0f }, 0.5f, [] (float v) { return v < 0.48f ? "FIN " + String (roundToInt ((0.5f - v) * 200.0f)) + " %" : (v > 0.52f ? "LARGE " + String (roundToInt ((v - 0.5f) * 200.0f)) + " %" : String ("CENTRE")); });
     floatParam ("macroy", "Pad Y", { 0.0f, 1.0f }, 0.5f, [] (float v) { return v < 0.48f ? "CALME " + String (roundToInt ((0.5f - v) * 200.0f)) + " %" : (v > 0.52f ? "CHAOS " + String (roundToInt ((v - 0.5f) * 200.0f)) + " %" : String ("CENTRE")); });
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "morphon", 1 }, "Morph On", false));
+    floatParam ("morph", "Morph", { 0.0f, 1.0f }, 0.0f, [] (float v) { return "A " + String (roundToInt ((1.0f - v) * 100.0f)) + " / B " + String (roundToInt (v * 100.0f)); });
     floatParam ("duck", "Duck", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
 
     return layout;
@@ -98,8 +111,33 @@ RiftAudioProcessor::RiftAudioProcessor()
     pFreezeSync = get ("fsync");  pMacroX = get ("macrox");
     pMacroY = get ("macroy");     pDuck = get ("duck");
 
+    pMorph = get ("morph");       pMorphOn = get ("morphon");
+    for (int i = 0; i < numMorphParams; ++i)
+        morphPtrs[(size_t) i] = get (morphIds[i]);
+
     for (auto& p : peaks)
         p.store (0.0f);
+}
+
+void RiftAudioProcessor::storeSnapshot (int slot)
+{
+    slot = juce::jlimit (0, 1, slot);
+    for (int i = 0; i < numMorphParams; ++i)
+        snapshots[(size_t) slot][(size_t) i].store (morphPtrs[(size_t) i]->load());
+    snapValid[(size_t) slot].store (true);
+}
+
+float RiftAudioProcessor::eff (const std::atomic<float>* p) const noexcept
+{
+    if (morphing)
+        for (int i = 0; i < numMorphParams; ++i)
+            if (morphPtrs[(size_t) i] == p)
+            {
+                const float a = snapshots[0][(size_t) i].load (std::memory_order_relaxed);
+                const float b = snapshots[1][(size_t) i].load (std::memory_order_relaxed);
+                return a + (b - a) * morphPos;
+            }
+    return p->load();
 }
 
 bool RiftAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -202,16 +240,20 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (numChannels > 1 ? 1 : 0);
 
+    // MORPH : les réglages de son glissent du snapshot A au snapshot B (les deux doivent être mémorisés)
+    morphing = pMorphOn->load() > 0.5f && snapValid[0].load() && snapValid[1].load();
+    morphPos = juce::jlimit (0.0f, 1.0f, pMorph->load());
+
     // --- Paramètres du bloc ---
     rift::GrainSettings base;
-    base.sizeMs = pSize->load();
-    base.density = pDensity->load();
-    base.spray = pSpray->load();
-    base.pitch = pPitch->load();
-    base.spread = pSpread->load();
-    base.reverse = pReverse->load();
-    base.width = pWidth->load();
-    base.shape = pShape->load();
+    base.sizeMs = eff (pSize);
+    base.density = eff (pDensity);
+    base.spray = eff (pSpray);
+    base.pitch = std::round (eff (pPitch));
+    base.spread = eff (pSpread);
+    base.reverse = eff (pReverse);
+    base.width = eff (pWidth);
+    base.shape = eff (pShape);
     base.scale = juce::jlimit (0, 5, (int) pScale->load());
 
     // Pad X/Y : X = grains fins et serrés <-> larges et espacés, Y = calme <-> chaos
@@ -222,12 +264,12 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     base.spread = juce::jlimit (0.0f, 1.0f, base.spread + my * 0.4f);
     base.reverse = juce::jlimit (0.0f, 1.0f, base.reverse + juce::jmax (0.0f, my) * 0.3f);
 
-    const float chaos = juce::jlimit (0.0f, 1.0f, pChaos->load() + my * 0.5f);
+    const float chaos = juce::jlimit (0.0f, 1.0f, eff (pChaos) + my * 0.5f);
     const bool keysMode = pKeys->load() > 0.5f;
     const float duck = pDuck->load();
     const float duckAttack = 1.0f - std::exp (-1.0f / (0.005f * (float) sampleRate));
     const float duckRelease = 1.0f - std::exp (-1.0f / (0.25f * (float) sampleRate));
-    const float stutterChance = pStutter->load();
+    const float stutterChance = eff (pStutter);
     const bool sync = pSync->load() > 0.5f;
     // FREEZE (bouton ou pédale de sustain) ; en BEAT / BAR il ne bascule que sur le prochain temps / la prochaine mesure
     const bool freezeRequest = pFreeze->load() > 0.5f || pedalFreeze;
@@ -235,12 +277,12 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     for (auto& d : drift)
         d.setRate (0.12f + chaos * 2.5f);
 
-    mixSmooth.setTargetValue (pMix->load());
+    mixSmooth.setTargetValue (eff (pMix));
     outputSmooth.setTargetValue (juce::Decibels::decibelsToGain (pOutput->load()));
-    cloudSmooth.setTargetValue (pCloud->load());
-    delayMixSmooth.setTargetValue (pDelayMix->load());
-    reverbMixSmooth.setTargetValue (pReverbMix->load());
-    feedbackSmooth.setTargetValue (pFeedback->load());
+    cloudSmooth.setTargetValue (eff (pCloud));
+    delayMixSmooth.setTargetValue (eff (pDelayMix));
+    reverbMixSmooth.setTargetValue (eff (pReverbMix));
+    feedbackSmooth.setTargetValue (eff (pFeedback));
 
     // Position de l'hôte
     bool playing = false;
@@ -279,10 +321,10 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // Delay et reverb
     delay.setDelaySamples ((float) (delayBeats[juce::jlimit (0, 5, (int) pDelayTime->load())] * 60.0 / bpm * sampleRate));
-    delay.setFeedback (pDelayFb->load());
+    delay.setFeedback (eff (pDelayFb));
 
     juce::Reverb::Parameters rp;
-    rp.roomSize = 0.55f + 0.44f * pReverbSize->load();
+    rp.roomSize = 0.55f + 0.44f * eff (pReverbSize);
     rp.damping = 0.45f;
     rp.wetLevel = 1.0f;
     rp.dryLevel = 0.0f;
@@ -291,7 +333,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     reverb.setParameters (rp);
 
     // Tonalité : sombre (passe-bas) ↔ brillant (passe-haut)
-    const float tone = pTone->load();
+    const float tone = eff (pTone);
     const float lpHz = tone < 0.0f ? 18000.0f * std::exp2 (tone * 5.0f) : 20000.0f;
     const float hpHz = tone > 0.0f ? 20.0f * std::exp2 (tone * 5.5f) : 15.0f;
     const float lpA = 1.0f - std::exp (-6.2831853f * juce::jmin (lpHz, (float) sampleRate * 0.45f) / (float) sampleRate);
@@ -362,8 +404,9 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const float fbAmount = feedbackSmooth.getNextValue();
         if (! freeze)
         {
-            const float cl = xL + std::tanh (fbAmount * fbL);
-            const float cr = xR + std::tanh (fbAmount * fbR);
+            // Bornée (saturation douce au-delà de ±1,5) : stutter + réinjection ne peuvent plus s'auto-alimenter
+            const float cl = boundCapture (xL + std::tanh (fbAmount * fbL));
+            const float cr = boundCapture (xR + std::tanh (fbAmount * fbR));
             capture.write (cl, cr);
             updatePeaks (cl, cr);
         }
@@ -459,15 +502,37 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 //==============================================================================
 void RiftAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
-    if (auto xml = apvts.copyState().createXml())
+    auto state = apvts.copyState();
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        if (! snapValid[(size_t) slot].load())
+            continue;
+        juce::StringArray values;
+        for (int i = 0; i < numMorphParams; ++i)
+            values.add (juce::String (snapshots[(size_t) slot][(size_t) i].load(), 5));
+        state.setProperty (slot == 0 ? "snapA" : "snapB", values.joinIntoString (" "), nullptr);
+    }
+    if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
 
 void RiftAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
 {
-    if (auto xml = getXmlFromBinary (data, sizeInBytes))
-        if (xml->hasTagName (apvts.state.getType()))
-            apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    auto xml = getXmlFromBinary (data, sizeInBytes);
+    if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
+        return;
+    auto state = juce::ValueTree::fromXml (*xml);
+    for (int slot = 0; slot < 2; ++slot)
+    {
+        const juce::Identifier id (slot == 0 ? "snapA" : "snapB");
+        const auto values = juce::StringArray::fromTokens (state.getProperty (id).toString(), " ", "");
+        const bool valid = values.size() == numMorphParams;
+        for (int i = 0; valid && i < numMorphParams; ++i)
+            snapshots[(size_t) slot][(size_t) i].store (values[i].getFloatValue());
+        snapValid[(size_t) slot].store (valid);
+        state.removeProperty (id, nullptr);
+    }
+    apvts.replaceState (state);
 }
 
 juce::AudioProcessorEditor* RiftAudioProcessor::createEditor()
