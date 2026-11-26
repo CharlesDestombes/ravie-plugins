@@ -55,7 +55,7 @@ private:
     int dragging = -1;
 };
 
-class StrobeAudioProcessorEditor : public juce::AudioProcessorEditor
+class StrobeAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
     explicit StrobeAudioProcessorEditor (StrobeAudioProcessor&);
@@ -71,6 +71,11 @@ private:
     std::array<ravie::ui::Knob, 3> pumpKnobs; // pdepth mix output
     ravie::ui::Choice rateChoice, pumpRateChoice, pumpSourceChoice;
     ravie::ui::Toggle stereoToggle;
+    ravie::ui::Choice gateModeChoice;
+    ravie::ui::Knob resoKnob;
+    std::array<juce::TextButton, StrobeAudioProcessor::numBanks> bankButtons;
+    int shownBank = -1, shownSelected = -1;
+    void timerCallback() override;
     juce::OwnedArray<juce::TextButton> gatePresetButtons, curvePresetButtons;
 
     StepLevelEditor steps;

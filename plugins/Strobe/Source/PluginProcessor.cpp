@@ -40,6 +40,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout StrobeAudioProcessor::create
     floatParam ("pdepth", "Pump Depth", { 0.0f, 1.0f }, 0.0f, percent);
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 1.0f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return String (v, 1) + " dB"; });
+
+    // Banques de motifs (notes C-1..G-1) et gate en filtre
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "bank", 1 }, "Pattern", 1, numBanks, 1,
+                                                     AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
+                                                         return String::charToString ((juce_wchar) ('A' + v - 1)); })));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gmode", 1 }, "Gate Mode", StringArray { "VOLUME", "FILTER LP", "FILTER HP" }, 0));
+    floatParam ("greso", "Filter Resonance", { 0.0f, 1.0f }, 0.3f, percent);
     return layout;
 }
 
@@ -74,10 +81,22 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     scEnv = 0.0f;
     lastStep = -1;
     stepPlays = true;
+    currentBank = -1;
+    for (auto& f : svf)
+        f.reset();
 }
 
-void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&)
+void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
+    // Notes C-1..G-1 : choix de la banque A..H (au début du motif suivant)
+    for (const auto meta : midi)
+    {
+        const auto m = meta.getMessage();
+        if (m.isNoteOn() && m.getNoteNumber() >= bankNoteBase && m.getNoteNumber() < bankNoteBase + numBanks)
+            midiBank = m.getNoteNumber() - bankNoteBase;
+    }
+    midi.clear();
+
     juce::ScopedNoDenormals noDenormals;
     const int n = buffer.getNumSamples();
     const int numCh = juce::jmin (2, getTotalNumOutputChannels());
@@ -98,6 +117,20 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float pumpDepth = get ("pdepth");
     const float mix = get ("mix");
     const float outGain = juce::Decibels::decibelsToGain (get ("output"));
+    const int bankParam = juce::jlimit (1, numBanks, (int) get ("bank")) - 1;
+    if (bankParam != lastBankParam)
+    {
+        lastBankParam = bankParam;
+        midiBank = -1;
+    }
+    if (! host.playing)
+    {
+        currentBank = -1;
+        playingBank.store (midiBank >= 0 ? midiBank : bankParam, std::memory_order_relaxed);
+    }
+    const int gateMode = juce::jlimit (0, 2, (int) get ("gmode"));
+    const float filterK = 2.0f - 1.9f * get ("greso");
+    const float piOverFs = juce::MathConstants<float>::pi / (float) sampleRate;
     const float splitHz = get ("split");
     const bool useSplit = splitHz >= 25.0f;
     if (useSplit)
@@ -146,13 +179,18 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (k != lastStep) // nouveau pas : on tire sa probabilité une fois
             {
                 lastStep = k;
-                const float chance = gate.getChance (index);
+                if (index == 0 || currentBank < 0) // banque : changement au début du motif
+                {
+                    currentBank = midiBank >= 0 ? midiBank : bankParam;
+                    playingBank.store (currentBank, std::memory_order_relaxed);
+                }
+                const float chance = banks[(size_t) currentBank].getChance (index);
                 stepPlays = chance >= 0.999f || rng.next01() < chance;
             }
             // Ratchet : le pas est découpé en 1 à 4 sous-pas, chacun avec le même duty
-            const int ratchet = gate.getRatchet (index);
+            const int ratchet = banks[(size_t) currentBank].getRatchet (index);
             const double sub = local * ratchet - std::floor (local * ratchet);
-            const float level = (stepPlays && sub < duty) ? gate.get (index) : 0.0f;
+            const float level = (stepPlays && sub < duty) ? banks[(size_t) currentBank].get (index) : 0.0f;
 
             if (stereo) // ping-pong : pas pairs à gauche, impairs à droite
             {
@@ -202,13 +240,26 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             gR = bypassR;
             pumpNow = 1.0f;
             lastStep = -1;
+            currentBank = -1;
         }
 
         // Gate seulement au-dessus de SPLIT (le grave reste continu), pump sur tout le signal.
         // Le grave est extrait par un Linkwitz-Riley et l'aigu = signal - grave : gate ouvert => sortie identique.
         const float inL = left[i], inR = right[i];
         float wetL, wetR;
-        if (useSplit)
+        if (gateMode > 0)
+        {
+            // FILTER : le gate ouvre / ferme un filtre (LP : fermé = sourd, HP : fermé = fin), le volume reste
+            const bool hp = gateMode == 2;
+            auto cutoffFor = [hp] (float open) { return hp ? 20.0f * std::exp2 ((1.0f - open) * 7.6f) : 120.0f * std::exp2 (open * 7.2f); };
+            const float gLc = std::tan (piOverFs * juce::jmin (cutoffFor (gL), (float) sampleRate * 0.45f));
+            const float gRc = std::tan (piOverFs * juce::jmin (cutoffFor (gR), (float) sampleRate * 0.45f));
+            const float lowL = useSplit ? crossover.processSample (0, inL) : 0.0f;
+            const float lowR = useSplit ? crossover.processSample (1, inR) : 0.0f;
+            wetL = (lowL + svf[0].process (inL - lowL, gLc, filterK, hp)) * pumpNow;
+            wetR = (lowR + svf[1].process (inR - lowR, gRc, filterK, hp)) * pumpNow;
+        }
+        else if (useSplit)
         {
             const float lowL = crossover.processSample (0, inL);
             const float lowR = crossover.processSample (1, inR);
@@ -240,6 +291,11 @@ void StrobeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     state.setProperty ("gate", gate.toString(), nullptr);
     state.setProperty ("pump", pump.toString(), nullptr);
     state.setProperty ("mods", gate.modifiersToString(), nullptr);
+    for (int b = 1; b < numBanks; ++b) // banques B..H
+    {
+        state.setProperty ("gate" + juce::String (b + 1), banks[(size_t) b].toString(), nullptr);
+        state.setProperty ("mods" + juce::String (b + 1), banks[(size_t) b].modifiersToString(), nullptr);
+    }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -258,6 +314,20 @@ void StrobeAudioProcessor::setStateInformation (const void* data, int sizeInByte
         gate.resetModifiers();
     if (state.hasProperty ("pump"))
         pump.fromString (state.getProperty ("pump").toString());
+    for (int b = 1; b < numBanks; ++b)
+    {
+        const auto gk = "gate" + juce::String (b + 1), mk = "mods" + juce::String (b + 1);
+        if (state.hasProperty (gk))
+            banks[(size_t) b].fromString (state.getProperty (gk).toString());
+        else
+            banks[(size_t) b].loadPreset (0);
+        if (state.hasProperty (mk))
+            banks[(size_t) b].modifiersFromString (state.getProperty (mk).toString());
+        else
+            banks[(size_t) b].resetModifiers();
+        state.removeProperty (gk, nullptr);
+        state.removeProperty (mk, nullptr);
+    }
     apvts.replaceState (state);
 }
 

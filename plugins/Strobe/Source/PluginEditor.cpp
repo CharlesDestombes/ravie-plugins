@@ -6,7 +6,7 @@ using namespace ravie::ui;
 void StepLevelEditor::timerCallback()
 {
     const int ps = processor.playingStep.load();
-    const auto v = processor.gate.getVersion();
+    const auto v = processor.currentGate().getVersion();
     const int len = processor.getPatternLength();
     const bool st = processor.isStereoMode();
     if (ps != lastPlaying || v != lastVersion || len != lastLength || st != lastStereo)
@@ -41,7 +41,7 @@ void StepLevelEditor::paint (juce::Graphics& g)
     {
         const auto col = juce::Rectangle<float> (area.getX() + (float) i * w, area.getY(), w, area.getHeight());
         const bool active = i < length;
-        const float v = processor.gate.get (i);
+        const float v = processor.currentGate().get (i);
 
         if (i % 4 == 0 && i > 0)
         {
@@ -95,8 +95,8 @@ void StepLevelEditor::paint (juce::Graphics& g)
         {
             const auto r = row == 0 ? ratchetRow() : chanceRow();
             auto cell = juce::Rectangle<float> (r.getX() + (float) i * w, r.getY(), w, r.getHeight()).reduced (1.5f, 1.0f);
-            const int ratchet = processor.gate.getRatchet (i);
-            const float chance = processor.gate.getChance (i);
+            const int ratchet = processor.currentGate().getRatchet (i);
+            const float chance = processor.currentGate().getChance (i);
             const bool modified = row == 0 ? ratchet > 1 : chance < 0.999f;
             g.setColour (modified ? (row == 0 ? accent : accentDim.brighter (0.4f)) : panelLight);
             g.fillRect (cell);
@@ -126,12 +126,12 @@ void StepLevelEditor::paintAt (juce::Point<float> p, bool toggle)
     if (toggle)
     {
         if (i != lastToggled)
-            processor.gate.set (i, processor.gate.get (i) > 0.0f ? 0.0f : 1.0f);
+            processor.currentGate().set (i, processor.currentGate().get (i) > 0.0f ? 0.0f : 1.0f);
         lastToggled = i;
         return;
     }
     const float v = juce::jlimit (0.0f, 1.0f, (area.getBottom() - p.y) / area.getHeight());
-    processor.gate.set (i, v < 0.04f ? 0.0f : v);
+    processor.currentGate().set (i, v < 0.04f ? 0.0f : v);
 }
 
 void StepLevelEditor::mouseDown (const juce::MouseEvent& e)
@@ -146,8 +146,8 @@ void StepLevelEditor::mouseDown (const juce::MouseEvent& e)
     {
         // clic : x1 -> x2 -> x3 -> x4 -> x1 (clic droit : à l'envers)
         dragRow = 1;
-        dragValue = (processor.gate.getRatchet (i) - 1 + dir + 4) % 4 + 1;
-        processor.gate.setRatchet (i, dragValue);
+        dragValue = (processor.currentGate().getRatchet (i) - 1 + dir + 4) % 4 + 1;
+        processor.currentGate().setRatchet (i, dragValue);
         lastToggled = i;
         return;
     }
@@ -155,9 +155,9 @@ void StepLevelEditor::mouseDown (const juce::MouseEvent& e)
     {
         // clic : 100 -> 75 -> 50 -> 25 -> 100 %
         dragRow = 2;
-        const int idx = juce::jlimit (0, 3, juce::roundToInt ((1.0f - processor.gate.getChance (i)) * 4.0f));
+        const int idx = juce::jlimit (0, 3, juce::roundToInt ((1.0f - processor.currentGate().getChance (i)) * 4.0f));
         dragValue = (idx + dir + 4) % 4;
-        processor.gate.setChance (i, 1.0f - 0.25f * (float) dragValue);
+        processor.currentGate().setChance (i, 1.0f - 0.25f * (float) dragValue);
         lastToggled = i;
         return;
     }
@@ -178,9 +178,9 @@ void StepLevelEditor::mouseDrag (const juce::MouseEvent& e)
         return;
     lastToggled = i;
     if (dragRow == 1)
-        processor.gate.setRatchet (i, dragValue);
+        processor.currentGate().setRatchet (i, dragValue);
     else
-        processor.gate.setChance (i, 1.0f - 0.25f * (float) dragValue);
+        processor.currentGate().setChance (i, 1.0f - 0.25f * (float) dragValue);
 }
 
 //==============================================================================
@@ -314,12 +314,39 @@ StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
     rateChoice.attach (*this, s, "rate", "GATE RATE");
     pumpRateChoice.attach (*this, s, "prate", "PUMP RATE");
     stereoToggle.attach (*this, s, "stereo", "L / R");
+    gateModeChoice.attach (*this, s, "gmode", "GATE MODE");
+    gateModeChoice.box.setTooltip ("VOLUME = le gate coupe le son. FILTER LP / HP = le gate ouvre et ferme un filtre (le son reste, il se transforme)");
+    resoKnob.attach (*this, s, "greso", "RESO");
+    resoKnob.slider.setTooltip ("Resonance du filtre en mode FILTER");
+    for (int b = 0; b < StrobeAudioProcessor::numBanks; ++b)
+    {
+        auto& btn = bankButtons[(size_t) b];
+        btn.setButtonText (juce::String::charToString ((juce::juce_wchar) ('A' + b)));
+        btn.setTooltip ("Motif " + btn.getButtonText() + " (change au debut du motif suivant). En MIDI : notes C-1 a G-1. Maj+clic : copie le motif affiche ici.");
+        btn.onClick = [this, b]
+        {
+            if (juce::ModifierKeys::currentModifiers.isShiftDown())
+            {
+                auto& src = processor.currentGate();
+                auto& dst = processor.banks[(size_t) b];
+                if (&src != &dst)
+                {
+                    dst.fromString (src.toString());
+                    dst.modifiersFromString (src.modifiersToString());
+                }
+            }
+            auto* prm = processor.apvts.getParameter ("bank");
+            prm->setValueNotifyingHost (prm->convertTo0to1 ((float) (b + 1)));
+        };
+        addAndMakeVisible (btn);
+    }
+    startTimerHz (10);
 
     const auto gateNames = strobe::GatePattern::presetNames();
     for (int i = 0; i < gateNames.size(); ++i)
     {
         auto* b = gatePresetButtons.add (new juce::TextButton (gateNames[i]));
-        b->onClick = [this, i] { processor.gate.loadPreset (i); };
+        b->onClick = [this, i] { processor.currentGate().loadPreset (i); };
         addAndMakeVisible (b);
     }
     const auto curveNames = strobe::PumpCurve::presetNames();
@@ -332,10 +359,29 @@ StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
 
     addAndMakeVisible (steps);
     addAndMakeVisible (curve);
-    setSize (1120, 726);
+    setSize (1220, 726);
 }
 
-StrobeAudioProcessorEditor::~StrobeAudioProcessorEditor() { setLookAndFeel (nullptr); }
+StrobeAudioProcessorEditor::~StrobeAudioProcessorEditor()
+{
+    stopTimer();
+    setLookAndFeel (nullptr);
+}
+
+void StrobeAudioProcessorEditor::timerCallback()
+{
+    const int playingB = processor.playingBank.load();
+    const int selectedB = juce::jlimit (1, StrobeAudioProcessor::numBanks, (int) processor.apvts.getRawParameterValue ("bank")->load()) - 1;
+    resoKnob.setActive (processor.apvts.getRawParameterValue ("gmode")->load() > 0.5f);
+    if (playingB == shownBank && selectedB == shownSelected)
+        return;
+    shownBank = playingB;
+    shownSelected = selectedB;
+    for (int b = 0; b < StrobeAudioProcessor::numBanks; ++b)
+        bankButtons[(size_t) b].setColour (juce::TextButton::buttonColourId,
+                                           b == playingB ? colours::accent : (b == selectedB ? colours::accentDim : colours::panelLight));
+    steps.repaint();
+}
 
 void StrobeAudioProcessorEditor::paint (juce::Graphics& g)
 {
@@ -359,6 +405,8 @@ void StrobeAudioProcessorEditor::resized()
         auto buttons = r.removeFromTop (26);
         for (auto* b : gatePresetButtons)
             b->setBounds (buttons.removeFromLeft (92).reduced (2, 0));
+        for (int b = StrobeAudioProcessor::numBanks; --b >= 0;)
+            bankButtons[(size_t) b].setBounds (buttons.removeFromRight (34).reduced (2, 0));
         r.removeFromTop (6);
         steps.setBounds (r);
     }
@@ -393,6 +441,9 @@ void StrobeAudioProcessorEditor::resized()
         r.removeFromLeft (6);
         layoutKnobs (r.removeFromLeft (3 * kw), pumpKnobs, kw);
         r.removeFromLeft (10);
-        stereoToggle.button.setBounds (r.removeFromTop (60).withTrimmedTop (26).withHeight (28).withWidth (100));
+        stereoToggle.button.setBounds (r.removeFromLeft (100).withTrimmedTop (26).withHeight (28));
+        r.removeFromLeft (10);
+        gateModeChoice.setBounds (r.removeFromLeft (110).withTrimmedTop (16));
+        resoKnob.setBounds (r.removeFromLeft (kw));
     }
 }
