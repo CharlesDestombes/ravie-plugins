@@ -4,6 +4,7 @@
 
 #include <ravie/ui/Controls.h>
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 #include <ravie/KeyLink.h>
 
 namespace
@@ -420,6 +421,7 @@ void HooverAudioProcessor::setStateInformation (const void* data, int sizeInByte
     }
     presetIndex.store ((int) state.getProperty ("presetIndex", -1));
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* HooverAudioProcessor::createEditor() { return new ravie::ui::EditorShell<HooverAudioProcessorEditor> (*this); }

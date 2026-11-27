@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 namespace
 {
@@ -533,6 +534,7 @@ void RiftAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         state.removeProperty (id, nullptr);
     }
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* RiftAudioProcessor::createEditor()

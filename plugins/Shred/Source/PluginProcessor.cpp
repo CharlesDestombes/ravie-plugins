@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -285,6 +286,7 @@ void ShredAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             banks[(size_t) b].set (i, juce::jlimit (0, shred::numStepModes - 1, (int) steps[i] - (int) '0'));
     }
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* ShredAudioProcessor::createEditor() { return new ravie::ui::EditorShell<ShredAudioProcessorEditor> (*this); }
