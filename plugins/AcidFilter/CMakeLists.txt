@@ -5,6 +5,7 @@ juce_add_plugin(AcidFilter
     PLUGIN_CODE AcFl
     FORMATS VST3 Standalone
     PRODUCT_NAME "RAVIE AcidFilter"
+    PLUGIN_NAME "ACIDFILTER - 303 Filter"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE

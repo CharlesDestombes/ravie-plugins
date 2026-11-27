@@ -5,6 +5,7 @@ juce_add_plugin(Rift
     PLUGIN_CODE Rft1
     FORMATS VST3 Standalone
     PRODUCT_NAME "RAVIE Rift"
+    PLUGIN_NAME "RIFT - Granular Glitch FX"
     IS_SYNTH FALSE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
