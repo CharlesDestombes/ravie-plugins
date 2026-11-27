@@ -3,6 +3,7 @@
 
 #include <ravie/ui/Controls.h>
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createParameterLayout()
 {
@@ -260,6 +261,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             }
     const auto previousFolder = getImageFolder();
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
     if (getImageFolder() != previousFolder || folderStatus.load() == FolderStatus::none)
         reloadImages();
 }

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -584,6 +585,7 @@ void VerdictAudioProcessor::setStateInformation (const void* data, int sizeInByt
     if (state.getProperty ("profileFile").toString().isNotEmpty() && profFile.existsAsFile())
         loadProfile (profFile);
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* VerdictAudioProcessor::createEditor() { return new ravie::ui::EditorShell<VerdictAudioProcessorEditor> (*this); }

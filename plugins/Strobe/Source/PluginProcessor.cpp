@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include <ravie/ui/Controls.h>
 
@@ -329,6 +330,7 @@ void StrobeAudioProcessor::setStateInformation (const void* data, int sizeInByte
         state.removeProperty (mk, nullptr);
     }
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* StrobeAudioProcessor::createEditor() { return new ravie::ui::EditorShell<StrobeAudioProcessorEditor> (*this); }

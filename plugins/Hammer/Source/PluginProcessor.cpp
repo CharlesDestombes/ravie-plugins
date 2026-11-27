@@ -2,6 +2,7 @@
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 #include "Presets.h"
 #include <ravie/KeyLink.h>
 #include <ravie/ui/Controls.h>
@@ -338,6 +339,7 @@ void HammerAudioProcessor::setStateInformation (const void* data, int sizeInByte
         clearLayer();
     state.removeProperty ("layerData", nullptr);
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 //==============================================================================

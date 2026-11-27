@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 namespace
 {
@@ -434,6 +435,7 @@ void AcidFilterAudioProcessor::setStateInformation (const void* data, int sizeIn
     }
 
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 //==============================================================================

@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include <ravie/ui/Controls.h>
 #include <ravie/KeyLink.h>
@@ -525,6 +526,7 @@ void AnthemAudioProcessor::setStateInformation (const void* data, int sizeInByte
         customDegrees[(size_t) i].store (juce::jlimit (1, 7, (int) custom[i] - (int) '0'));
     customVersion.fetch_add (1);
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* AnthemAudioProcessor::createEditor() { return new ravie::ui::EditorShell<AnthemAudioProcessorEditor> (*this); }

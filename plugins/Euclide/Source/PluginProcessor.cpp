@@ -4,6 +4,7 @@
 
 #include <ravie/ui/Controls.h>
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 
 using namespace euclide;
 
@@ -656,6 +657,7 @@ void EuclideAudioProcessor::setStateInformation (const void* data, int sizeInByt
     }
     state.removeProperty ("flips", nullptr);
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 juce::AudioProcessorEditor* EuclideAudioProcessor::createEditor() { return new ravie::ui::EditorShell<EuclideAudioProcessorEditor> (*this); }

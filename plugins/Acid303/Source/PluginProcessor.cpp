@@ -1,6 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <ravie/ui/EditorShell.h>
+#include <ravie/ui/FactoryPresets.h>
 #include <ravie/KeyLink.h>
 
 namespace
@@ -677,6 +678,7 @@ void Acid303AudioProcessor::setStateInformation (const void* data, int sizeInByt
     juce::ignoreUnused (anyPattern);
 
     apvts.replaceState (state);
+    ravie::ui::syncParametersToState (apvts);
 }
 
 //==============================================================================
