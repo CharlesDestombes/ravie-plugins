@@ -3,23 +3,27 @@
 Collection de plugins VST3 maison pour Ableton (et tout autre DAW compatible VST3),
 faits avec [JUCE](https://juce.com) en C++.
 
-| Plugin | Type | Description |
-|---|---|---|
-| **Acid303** | Instrument | Synthé basse façon TB-303 (+ mods Devil Fish, delay) + séquenceur 16 pas, 8 patterns enchaînables, ratchets / probabilités, export MIDI |
-| **AcidFilter** | Effet | Filtre diode ladder façon 303 (LP / HP / BP), enveloppe d'accent (séquenceur / MIDI / suiveur / sidechain), LFO, saturation |
-| **Rift** | Effet | Nuage granulaire jouable au clavier + glitch + delay ping-pong + reverb, pad X/Y, gamme, freeze calé, ducking |
-| **Hammer** | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
-| **Shred** | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
-| **Strobe** | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
-| **Anthem** | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
-| **Hoover** | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
-| **Euclide** | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
-| **Verdict** | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
-| **Grind** | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
-| **Stab** | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
-| **Orbit** | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
-| **Surge** | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+| Plugin | Nom dans Ableton | Type | Description |
+|---|---|---|---|
+| **Acid303** | ACID303 - Acid Bass Synth | Instrument | Synthé basse façon TB-303 (+ mods Devil Fish, delay) + séquenceur 16 pas, 8 patterns enchaînables, ratchets / probabilités, export MIDI |
+| **AcidFilter** | ACIDFILTER - 303 Filter | Effet | Filtre diode ladder façon 303 (LP / HP / BP), enveloppe d'accent (séquenceur / MIDI / suiveur / sidechain), LFO, saturation |
+| **Rift** | RIFT - Granular Glitch FX | Effet | Nuage granulaire jouable au clavier + glitch + delay ping-pong + reverb, pad X/Y, gamme, freeze calé, ducking |
+| **Hammer** | HAMMER - Kick Crafter | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
+| **Shred** | SHRED - Vocal Chopper | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
+| **Strobe** | STROBE - Trance Gate | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
+| **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
+| **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
+| **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
+| **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
+| **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
+| **Orbit** | ORBIT - Delay + Reverb | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
+| **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+
+Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
+(colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
+et leur identifiant : les projets existants se rouvrent sans rien changer.
 
 Tous les plugins partagent un bandeau commun : presets en fichiers `.ravie` à échanger,
 comparaison A/B, annuler / rétablir, fenêtre redimensionnable (75 à 200 %), infobulles en français.

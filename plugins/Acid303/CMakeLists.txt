@@ -5,6 +5,7 @@ juce_add_plugin(Acid303
     PLUGIN_CODE Ac33
     FORMATS VST3 Standalone
     PRODUCT_NAME "RAVIE Acid303"
+    PLUGIN_NAME "ACID303 - Acid Bass Synth"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE

@@ -1,10 +1,19 @@
 # Fonctions communes pour déclarer un plugin RΛVIE et son outil de test.
 #
-# ravie_add_plugin(<Cible> CODE <4 car.> PRODUCT "<nom>" CATEGORIES <...>
+# ravie_add_plugin(<Cible> CODE <4 car.> PRODUCT "<nom>" [NAME "<nom affiché>"] CATEGORIES <...>
 #                  [SYNTH] [MIDI_IN] [MIDI_OUT] SOURCES <fichiers .cpp>)
+#
+# PRODUCT donne le nom du fichier .vst3 (à ne pas changer : l'installeur et les
+# dossiers de presets en dépendent). NAME est le nom affiché dans le navigateur
+# d'Ableton, par ex. "HAMMER - Kick Crafter" ; il peut changer sans casser les
+# projets existants, qui retrouvent le plugin par son identifiant VST3
+# (codes fabricant + plugin), indépendant du nom.
 function(ravie_add_plugin target)
-    cmake_parse_arguments(ARG "SYNTH;MIDI_IN;MIDI_OUT" "CODE;PRODUCT" "CATEGORIES;SOURCES" ${ARGN})
+    cmake_parse_arguments(ARG "SYNTH;MIDI_IN;MIDI_OUT" "CODE;PRODUCT;NAME" "CATEGORIES;SOURCES" ${ARGN})
     string(TOLOWER "${target}" lower)
+    if(NOT ARG_NAME)
+        set(ARG_NAME "${ARG_PRODUCT}")
+    endif()
     set(is_synth FALSE)
     set(midi_in FALSE)
     set(midi_out FALSE)
@@ -25,6 +34,7 @@ function(ravie_add_plugin target)
         PLUGIN_CODE ${ARG_CODE}
         FORMATS VST3 Standalone
         PRODUCT_NAME "${ARG_PRODUCT}"
+        PLUGIN_NAME "${ARG_NAME}"
         IS_SYNTH ${is_synth}
         NEEDS_MIDI_INPUT ${midi_in}
         NEEDS_MIDI_OUTPUT ${midi_out}

@@ -5,6 +5,7 @@ juce_add_plugin(Hammer
     PLUGIN_CODE Hmr1
     FORMATS VST3 Standalone
     PRODUCT_NAME "RAVIE Hammer"
+    PLUGIN_NAME "HAMMER - Kick Crafter"
     IS_SYNTH TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT FALSE
