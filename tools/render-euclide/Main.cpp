@@ -283,10 +283,14 @@ int main (int argc, char* argv[])
         check (choked < open * 0.2, "le charley ferme coupe le charley ouvert (" + juce::String (choked / open * 100.0, 1) + " % de la queue)");
     }
     {
-        // Bouton Play / Pause : Euclide joue seul quand l'hôte est à l'arrêt (horloge interne)
-        proc.loadKit (0); // GABBER 4X4 : kick sur chaque temps
-        solo (proc, 0);
-        proc.prepareToPlay (sr, block);
+        // Bouton Play / Pause : Euclide joue seul quand l'hôte est à l'arrêt (horloge interne).
+        // Instance à part : le hasard du séquenceur de « proc » ne doit pas bouger (rendus de référence).
+        EuclideAudioProcessor tproc;
+        tproc.setPlayHead (&ph);
+        tproc.setPlayConfigDetails (0, 2, sr, block);
+        tproc.loadKit (0); // GABBER 4X4 : kick sur chaque temps
+        solo (tproc, 0);
+        tproc.prepareToPlay (sr, block);
         ph.playing = false;
         juce::AudioBuffer<float> buf (2, block);
         auto runBlocks = [&] (int blocks, std::vector<long long>& at, long long& clock, int& offs)
@@ -294,7 +298,7 @@ int main (int argc, char* argv[])
             for (int k = 0; k < blocks; ++k, clock += block)
             {
                 juce::MidiBuffer midi;
-                proc.processBlock (buf, midi);
+                tproc.processBlock (buf, midi);
                 for (const auto meta : midi)
                 {
                     if (meta.getMessage().isNoteOn())
@@ -309,9 +313,9 @@ int main (int argc, char* argv[])
         int offs = 0;
         const int barBlocks = (int) std::ceil (4.0 * 60.0 / ph.bpm * sr / block);
         runBlocks (barBlocks, at, clock, offs);
-        check (at.empty() && proc.transportState.load() == EuclideAudioProcessor::stopped, "hote a l'arret, sans Play : silence");
+        check (at.empty() && tproc.transportState.load() == EuclideAudioProcessor::stopped, "hote a l'arret, sans Play : silence");
 
-        proc.togglePlay();
+        tproc.togglePlay();
         at.clear();
         clock = 0;
         runBlocks (barBlocks, at, clock, offs);
@@ -320,73 +324,74 @@ int main (int argc, char* argv[])
         double err = 0.0;
         for (size_t k = 0; k < at.size(); ++k)
             err = std::max (err, std::abs ((double) at[k] - (double) k * beat));
-        check (at.size() == 4 && err < 1.5 && proc.transportState.load() == EuclideAudioProcessor::internalPlaying,
+        check (at.size() == 4 && err < 1.5 && tproc.transportState.load() == EuclideAudioProcessor::internalPlaying,
                "Play sans hote : " + juce::String ((int) at.size()) + " kicks sur 1 mesure au tempo de l'hote, ecart " + juce::String (err, 2) + " ech.");
 
-        proc.togglePlay(); // Pause : plus rien, notes relâchées, position gardée
+        tproc.togglePlay(); // Pause : plus rien, notes relâchées, position gardée
         at.clear();
         offs = 0;
         runBlocks (barBlocks, at, clock, offs);
-        check (at.empty() && proc.transportState.load() == EuclideAudioProcessor::internalPaused && proc.playStep[0].load() >= 0,
+        check (at.empty() && tproc.transportState.load() == EuclideAudioProcessor::internalPaused && tproc.playStep[0].load() >= 0,
                "Pause : silence, tete de lecture figee");
-        proc.rewind();
+        tproc.rewind();
         runBlocks (1, at, clock, offs);
-        check (proc.transportState.load() == EuclideAudioProcessor::stopped, "clic droit au centre : retour au debut");
+        check (tproc.transportState.load() == EuclideAudioProcessor::stopped, "clic droit au centre : retour au debut");
 
         // Sans tempo de l'hôte (Standalone) : TEMPO
         struct NoTempoHead : juce::AudioPlayHead
         {
             juce::Optional<PositionInfo> getPosition() const override { return PositionInfo(); }
         } noTempo;
-        proc.setPlayHead (&noTempo);
-        setP (proc, "tempo", 120.0f);
-        proc.togglePlay();
+        tproc.setPlayHead (&noTempo);
+        setP (tproc, "tempo", 120.0f);
+        tproc.togglePlay();
         at.clear();
         clock = 0;
         runBlocks ((int) std::ceil (2.0 * sr / block), at, clock, offs); // 2 s à 120 BPM = 4 temps
         check (at.size() == 4 && std::abs ((double) at.back() - 1.5 * sr) < 1.5, "Standalone : horloge interne au TEMPO (120 BPM)");
-        proc.togglePlay();
+        tproc.togglePlay();
         runBlocks (1, at, clock, offs);
-        proc.rewind();
+        tproc.rewind();
         runBlocks (1, at, clock, offs);
-        proc.setPlayHead (&ph);
+        tproc.setPlayHead (&ph);
 
         // Hôte en lecture : Pause rend Euclide muet, Play le recale sur l'hôte
-        auto run = play (proc, ph, 1);
-        check (run.hits.size() == 4 && proc.transportState.load() == EuclideAudioProcessor::stopped, "hote en lecture : Euclide suit l'hote");
-        proc.prepareToPlay (sr, block);
+        auto run = play (tproc, ph, 1);
+        check (run.hits.size() == 4 && tproc.transportState.load() == EuclideAudioProcessor::stopped, "hote en lecture : Euclide suit l'hote");
+        tproc.prepareToPlay (sr, block);
         ph.playing = true;
         ph.ppq = 0.0;
-        proc.togglePlay();
+        tproc.togglePlay();
         at.clear();
         for (int k = 0; k < barBlocks; ++k)
         {
             ph.ppq = k * block / sr * ph.bpm / 60.0;
             juce::MidiBuffer midi;
-            proc.processBlock (buf, midi);
+            tproc.processBlock (buf, midi);
             for (const auto meta : midi)
                 if (meta.getMessage().isNoteOn())
                     at.push_back (k);
         }
-        check (at.empty() && proc.transportState.load() == EuclideAudioProcessor::hostPaused, "hote en lecture + Pause : muet");
-        proc.togglePlay();
+        check (at.empty() && tproc.transportState.load() == EuclideAudioProcessor::hostPaused, "hote en lecture + Pause : muet");
+        tproc.togglePlay();
         ph.playing = false;
         juce::MidiBuffer last;
-        proc.processBlock (buf, last);
-        setP (proc, "tempo", 150.0f);
+        tproc.processBlock (buf, last);
+        setP (tproc, "tempo", 150.0f);
     }
     {
         // Pas posés à la main (clic sur la roue)
-        proc.loadKit (0);
-        proc.clearSteps (0);
-        const auto ts = proc.readTrack (0);
-        const bool before = proc.stepHit (0, ts, 2);
-        proc.setStep (0, 2, ! before);
-        const bool flipped = proc.stepHit (0, ts, 2) != before;
-        proc.setStep (0, 2, ! before); // même valeur : rien ne change
-        const bool stable = proc.stepHit (0, ts, 2) != before;
-        proc.setStep (0, 2, before);
-        check (flipped && stable && proc.flips[0].load() == 0, "pas cliquables : poser / retirer un coup");
+        EuclideAudioProcessor tproc;
+        tproc.loadKit (0);
+        tproc.clearSteps (0);
+        const auto ts = tproc.readTrack (0);
+        const bool before = tproc.stepHit (0, ts, 2);
+        tproc.setStep (0, 2, ! before);
+        const bool flipped = tproc.stepHit (0, ts, 2) != before;
+        tproc.setStep (0, 2, ! before); // même valeur : rien ne change
+        const bool stable = tproc.stepHit (0, ts, 2) != before;
+        tproc.setStep (0, 2, before);
+        check (flipped && stable && tproc.flips[0].load() == 0, "pas cliquables : poser / retirer un coup");
     }
     {
         // Export MIDI : 4 mesures, toutes les notes fermées
