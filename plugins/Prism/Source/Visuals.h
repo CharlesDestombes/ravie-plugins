@@ -21,6 +21,8 @@ enum Scene
     lasers,
     glitch,
     image,
+    retro,
+    text,
     numScenes
 };
 
@@ -29,7 +31,9 @@ struct Palette
 {
     juce::Colour c1, c2, c3;
 };
-const Palette& palette (int index);
+/** Palette n° index ; MULTI (la dernière) tourne sur tout le cercle des couleurs selon hue (en tours). */
+Palette palette (int index, float hue = 0.0f);
+constexpr int multiPalette = 6;
 
 /**
     Ce que les visuels « entendent », mis à jour à chaque image à partir de l'analyse audio :
@@ -49,7 +53,7 @@ struct Drive
 class ParticleField
 {
 public:
-    static constexpr int maxParticles = 3000;
+    static constexpr int maxParticles = 700; // peu nombreuses, mais assez grosses pour qu'on suive chacune
 
     void update (float dt, const Drive& d, float aspect, float speed, ravie::dsp::FastRandom& rng);
     /** Remplit le tableau de sommets (6 sommets par particule) ; renvoie le nombre de sommets. */
@@ -76,8 +80,9 @@ class SpectrumHistory
 public:
     static constexpr int numBins = 96, numRows = 56, fftOrder = 11, fftSize = 1 << fftOrder;
 
-    /** Ajoute une ligne si c'est le moment (40 par seconde). Renvoie la fraction 0..1 écoulée vers la suivante. */
-    float update (const PrismAudioProcessor& p, float dt);
+    /** Ajoute une ligne si c'est le moment (40 par seconde x rate, rate = réglage SPEED).
+        Renvoie la fraction 0..1 écoulée vers la suivante. */
+    float update (const PrismAudioProcessor& p, float dt, float rate = 1.0f);
     const std::vector<std::array<float, numBins>>& rows() const noexcept { return history; }
 
 private:
@@ -92,7 +97,7 @@ private:
     Vue OpenGL : rendu des scènes dans un tampon hors écran avec rémanence (l'image précédente
     est réinjectée, légèrement zoomée), puis post-traitement vers l'écran.
 */
-class VisualView : public juce::Component, private juce::OpenGLRenderer
+class VisualView : public juce::Component, private juce::OpenGLRenderer, private juce::Timer
 {
 public:
     explicit VisualView (PrismAudioProcessor&);
@@ -113,9 +118,14 @@ public:
     std::atomic<int> framesRendered { 0 };
     std::atomic<int> flashCount { 0 }; // flashs de lumière déclenchés (vérification de la limite)
 
-    std::function<void()> onDoubleClick;
+    std::function<void()> onDoubleClick, onClick;
+    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+
+    /** Le titre dessiné en blanc sur fond transparent (le Λ de RΛVIE est tracé à la main). */
+    static juce::Image renderTitle (const juce::String& text);
 
 private:
+    void timerCallback() override; // redessine la texture du texte libre quand il change
     void newOpenGLContextCreated() override;
     void renderOpenGL() override;
     void openGLContextClosing() override;
@@ -151,8 +161,29 @@ private:
     juce::OpenGLTexture logoTexture;
     float glitchAmount = 0.0f, glitchSeed = 0.0f;
 
+    // Texte libre : dessiné sur le fil des messages, envoyé à la carte graphique par le rendu
+    juce::CriticalSection textLock;
+    juce::Image pendingText;   // nouvelle image à envoyer (protégée par textLock)
+    int pendingTextVersion = -1, seenTextVersion = -2, glTextVersion = -1;
+    bool hasText = false;      // faux : la scène TEXT affiche le logo
+    float textAspect = 1.0f;
+    juce::OpenGLTexture textTexture;
+    void drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common);
+
     // LASERS
     float laserSweep = 0.0f, laserCount = 8.0f;
+
+    // RETRO : champ d'étoiles + polyèdre en fil de fer qui rebondit sur les bords de l'écran
+    void buildRetro (float dt, float aspect, float speed, const Palette& pal);
+    struct Star { float x, y, z; };
+    std::vector<Star> stars;
+    ravie::dsp::FastRandom retroRng { 0x5C7EE7u };
+    float shapeX = 0.3f, shapeY = 0.1f, shapeVX = 0.33f, shapeVY = 0.24f, shapeRX = 0.0f, shapeRY = 0.0f, shapeRZ = 0.0f, shapeSpin = 0.0f;
+    int shapeColour = 0, bounces = 0;
+
+    // TUNNEL : vitesse lissée (pas de saccade au kick) ; KALEIDO : densité qui respire
+    float tunnelSpeed = 0.5f, kSegments = 6.0f, rainbowHue = 0.0f;
+    double lastSegmentChange = 0.0;
 
     // IMAGE et calque : seules les images affichées sont envoyées à la carte graphique
     struct GpuImage
@@ -179,7 +210,7 @@ private:
     ParticleField field;
     ravie::dsp::FastRandom rng { 0x9A1A5u };
     double lastFrame = 0.0, freeBeats = 0.0;
-    float travel = 0.0f, twist = 0.0f, ringPhase = 9.0f, hue = 0.0f, kRot = 0.0f, kZoom = 1.0f, segments = 8.0f;
+    float travel = 0.0f, kDetail = 1.0f, twist = 0.0f, ringPhase = 9.0f, hue = 0.0f, kRot = 0.0f, kZoom = 1.0f, segments = 8.0f;
     int lastScene = -1;
     bool paused = false;
 

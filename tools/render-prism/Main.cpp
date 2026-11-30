@@ -209,6 +209,57 @@ int main (int argc, char* argv[])
         const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
         check (value == PrismAudioProcessor::autoScene, "ancienne session en AUTO -> reste en AUTO (" + juce::String (value) + ")");
     }
+    // Session v3 (AUTO = index 8, avant RETRO et TEXT) : doit rester en AUTO ; une session v3 sur IMAGE reste sur IMAGE
+    for (int before : { 8, 7 })
+    {
+        juce::ValueTree old ("PARAMS");
+        old.setProperty ("version", 3, nullptr);
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", before, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        const int expected = before == 8 ? PrismAudioProcessor::autoScene : PrismAudioProcessor::imageScene;
+        check (value == expected, "session v3 scene " + juce::String (before) + " -> " + juce::String (value) + " (" + juce::String (expected) + ")");
+    }
+
+    // Texte libre : gardé dans la session, retours à la ligne retirés, longueur limitée
+    {
+        PrismAudioProcessor a;
+        a.setText ("HARDCORE\nNIGHT 2026 avec un texte beaucoup trop long pour tenir");
+        juce::MemoryBlock mb;
+        a.getStateInformation (mb);
+        PrismAudioProcessor b;
+        const int v0 = b.textVersion.load();
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+        check (b.getText() == a.getText() && b.getText().length() == PrismAudioProcessor::maxTextLength && ! b.getText().containsChar ('\n')
+                   && b.textVersion.load() != v0,
+               "texte libre sauve dans la session : \"" + b.getText() + "\"");
+    }
+
+    // Raccourcis clavier : chiffres (QWERTY et AZERTY), A = AUTO, P = palette, fleches = SPEED / INTENSITY, T = texte
+    {
+        PrismAudioProcessor k;
+        juce::String fb;
+        auto press = [&] (int code, juce::juce_wchar c, int mods = 0) { return handlePrismShortcut (k, juce::KeyPress (code, juce::ModifierKeys (mods), c), fb); };
+        auto value = [&] (const char* id) { return k.apvts.getRawParameterValue (id)->load(); };
+        bool ok = press ('3', '3') && (int) value ("scene") == 2;
+        ok = ok && press (0xe9, 0xe9) && (int) value ("scene") == 1;                // AZERTY : é = 2
+        ok = ok && press ('0', '0') && (int) value ("scene") == PrismAudioProcessor::textScene;
+        ok = ok && press ('A', 'a') && (int) value ("scene") == PrismAudioProcessor::autoScene;
+        ok = ok && press ('P', 'p') && (int) value ("palette") == 1;
+        const float speed0 = value ("speed"), int0 = value ("intensity"), trails0 = value ("trails");
+        ok = ok && press (juce::KeyPress::rightKey, 0) && value ("speed") > speed0;
+        ok = ok && press (juce::KeyPress::downKey, 0) && value ("intensity") < int0;
+        ok = ok && press (juce::KeyPress::upKey, 0, juce::ModifierKeys::shiftModifier) && value ("trails") > trails0;
+        ok = ok && press ('T', 't') && value ("textover") > 0.5f;
+        ok = ok && ! press ('Z', 'z');                                               // touche libre : laissee a Ableton
+        check (ok, "raccourcis clavier (dernier retour : " + fb + ")");
+    }
 
     // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
     auto imageDir = outDir.getChildFile ("images-test");
@@ -309,7 +360,8 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image" };
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text" };
+    proc.setText ("HARDCORE 200");
     for (int s = 0; s < prism::numScenes; ++s)
     {
         setP (proc, "scene", (float) s);
@@ -352,7 +404,27 @@ int main (int argc, char* argv[])
         setP (proc, "imgchange", 1.0f);
     }
 
-    for (int pal = 1; pal < 4; ++pal) // quelques palettes sur le kaléidoscope
+    // Texte par-dessus le tunnel
+    setP (proc, "scene", 0.0f);
+    setP (proc, "textover", 1.0f);
+    pump (1200);
+    view.requestCapture (outDir.getChildFile ("prism-textover.png"));
+    for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+        pump (50);
+    setP (proc, "textover", 0.0f);
+
+    // Lasers à d'autres moments (les figures changent toutes les 2 mesures)
+    setP (proc, "scene", (float) prism::lasers);
+    for (int shot = 1; shot <= 3; ++shot)
+    {
+        pump (2900);
+        view.requestCapture (outDir.getChildFile ("prism-lasers-" + juce::String (shot) + ".png"));
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (50);
+    }
+    setP (proc, "scene", (float) prism::kaleido);
+
+    for (int pal : { 1, 2, 3, 6 }) // quelques palettes sur le kaléidoscope (6 = MULTI)
     {
         setP (proc, "palette", (float) pal);
         pump (1500);
