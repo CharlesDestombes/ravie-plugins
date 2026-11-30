@@ -67,6 +67,18 @@ jobs:
             ./pluginval/pluginval.exe --strictness-level 7 --validate-in-process --skip-gui-tests --validate "$plugin"
           done
 
+      # Export vidéo de PRISM : encode puis relit un MP4 avec le Media Foundation de Windows
+      # (image à l'endroit, nombre d'images, piste son). Sauté si le runner n'a pas Media Foundation.
+      - name: Test export video (Prism)
+        shell: bash
+        run: |
+          cmake --build build --target PrismVideoCheck
+          set +e
+          ./build/plugins/Prism/PrismVideoCheck.exe build/prism-video-check.mp4
+          code=$?
+          if [ $code -eq 77 ]; then echo "::warning::Media Foundation absent sur ce runner : test video saute"; exit 0; fi
+          exit $code
+
       - name: Package
         shell: bash
         run: |
@@ -109,7 +121,7 @@ jobs:
           sudo apt-get install -y -q --no-install-recommends ninja-build xvfb \
             libasound2-dev libfreetype-dev libfontconfig1-dev libx11-dev libxcomposite-dev \
             libxcursor-dev libxext-dev libxinerama-dev libxrandr-dev libxrender-dev \
-            libgl1-mesa-dev libgl1-mesa-dri openbox
+            libgl1-mesa-dev libgl1-mesa-dri openbox ffmpeg
           pip install numpy
 
       - uses: mozilla-actions/sccache-action@v0.0.11

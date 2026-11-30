@@ -5,6 +5,8 @@
 #include <ravie/ui/EditorShell.h>
 #include <ravie/ui/FactoryPresets.h>
 
+#include <cstring>
+
 juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createParameterLayout()
 {
     using namespace juce;
@@ -37,8 +39,28 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 
     // Texte libre (le texte lui-même est gardé dans la session, pas dans un paramètre)
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "textover", 1 }, "Text Overlay", false));
+
+    // Mise en scène (v5) : tout s'automatise dans Ableton
+    number ("hue", "Hue Shift", 0.0f);
+    number ("fade", "Fade", 1.0f);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "textline", 1 }, "Text Line",
+                                                        StringArray { "1", "2", "3", "4", "5", "6", "7", "8" }, 0));
+    StringArray imageChoices { "AUTO" };
+    for (int i = 1; i <= maxImages; ++i)
+        imageChoices.add (String (i));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "image", 1 }, "Image", imageChoices, 0));
+    StringArray lookChoices { "OFF" };
+    for (int i = 1; i <= numLooks; ++i)
+        lookChoices.add ("LOOK " + String (i));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "look", 1 }, "Look", lookChoices, 0));
     return layout;
 }
+
+// Réglages qu'un look mémorise (INTENSITY, FADE, SENS, FLASH SAFE restent toujours manuels)
+const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
+    "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
+    "overlay", "ovsize", "ovopacity", "textover", "textline"
+};
 
 PrismAudioProcessor::PrismAudioProcessor()
     : AudioProcessor (BusesProperties().withInput ("Input", juce::AudioChannelSet::stereo(), true)
@@ -46,9 +68,16 @@ PrismAudioProcessor::PrismAudioProcessor()
       juce::Thread ("Prism images"),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
+    for (size_t i = 0; i < lookParamIds.size(); ++i)
+        lookRaw[i] = apvts.getRawParameterValue (lookParamIds[i]);
+    lookParam = apvts.getRawParameterValue ("look");
 }
 
-PrismAudioProcessor::~PrismAudioProcessor() { stopThread (4000); }
+PrismAudioProcessor::~PrismAudioProcessor()
+{
+    exportWindow.reset();
+    stopThread (4000);
+}
 
 bool PrismAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
@@ -76,6 +105,8 @@ void PrismAudioProcessor::copyRecent (float* left, float* right, int n) const no
 
 double PrismAudioProcessor::currentPpq() const noexcept
 {
+    if (fixedClock)
+        return hostPpqEnd.load();
     const double ppq = hostPpq.load();
     if (! hostPlaying.load())
         return ppq;
@@ -122,7 +153,113 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     hostPpq.store (host.ppq);
     hostBpm.store (host.bpm);
     hostPlaying.store (host.playing);
-    hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
+    hostPpqEnd.store (host.playing ? host.ppq + n / currentSampleRate.load() * host.bpm / 60.0 : host.ppq);
+    if (! fixedClock)
+        hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
+
+    // Prise vidéo : position, paramètres et son de ce bloc
+    if (recorder.wantsBlocks())
+    {
+        prism::video::Snapshot snap;
+        snap.ppq = host.ppq;
+        snap.bpm = (float) host.bpm;
+        snap.playing = host.playing ? 1 : 0;
+        snap.midiScene = (int16_t) midiScene.load();
+        snap.jump = (int16_t) jumpEvent.exchange (-1);
+        const auto& params = getParameters();
+        for (int i = 0; i < juce::jmin (params.size(), prism::video::maxParams); ++i)
+            snap.params[(size_t) i] = params[i]->getValue();
+        recorder.process (left, right, n, currentSampleRate.load(), snap, isNonRealtime());
+    }
+}
+
+juce::StringArray PrismAudioProcessor::getParameterIds() const
+{
+    juce::StringArray ids;
+    for (auto* p : getParameters())
+        if (auto* withId = dynamic_cast<juce::AudioProcessorParameterWithID*> (p))
+            ids.add (withId->getParameterID());
+    return ids;
+}
+
+//==============================================================================
+int PrismAudioProcessor::lookIndex (const char* id) noexcept
+{
+    for (size_t i = 0; i < lookParamIds.size(); ++i)
+        if (std::strcmp (lookParamIds[i], id) == 0)
+            return (int) i;
+    return -1;
+}
+
+float PrismAudioProcessor::value (const char* id) const noexcept
+{
+    if (const int i = lookIndex (id); i >= 0)
+    {
+        const int look = activeLook();
+        return look > 0 ? looks[(size_t) look - 1][(size_t) i].load (std::memory_order_relaxed) : lookRaw[(size_t) i]->load (std::memory_order_relaxed);
+    }
+    return apvts.getRawParameterValue (id)->load (std::memory_order_relaxed);
+}
+
+int PrismAudioProcessor::activeLook() const noexcept
+{
+    const int slot = juce::roundToInt (lookParam->load (std::memory_order_relaxed));
+    return hasLook (slot) ? slot : 0;
+}
+
+void PrismAudioProcessor::storeLook (int slot)
+{
+    if (slot < 1 || slot > numLooks)
+        return;
+    for (size_t i = 0; i < lookParamIds.size(); ++i)
+        looks[(size_t) slot - 1][i].store (value (lookParamIds[i]));
+    lookUsed[(size_t) slot - 1].store (true);
+}
+
+void PrismAudioProcessor::clearLook (int slot)
+{
+    if (slot < 1 || slot > numLooks)
+        return;
+    if (activeLook() == slot)
+        selectLook (0);
+    lookUsed[(size_t) slot - 1].store (false);
+}
+
+void PrismAudioProcessor::selectLook (int slot)
+{
+    auto* p = apvts.getParameter ("look");
+    p->beginChangeGesture();
+    p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, numLooks, slot)));
+    p->endChangeGesture();
+}
+
+void PrismAudioProcessor::leaveLook()
+{
+    const int look = activeLook();
+    if (look == 0)
+        return;
+    for (size_t i = 0; i < lookParamIds.size(); ++i)
+    {
+        auto* p = apvts.getParameter (lookParamIds[i]);
+        const float norm = p->convertTo0to1 (looks[(size_t) look - 1][i].load());
+        if (std::abs (p->getValue() - norm) > 1.0e-6f)
+        {
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (norm);
+            p->endChangeGesture();
+        }
+    }
+    selectLook (0);
+}
+
+void PrismAudioProcessor::copyLooksFrom (const PrismAudioProcessor& other)
+{
+    for (size_t s = 0; s < (size_t) numLooks; ++s)
+    {
+        lookUsed[s].store (other.lookUsed[s].load());
+        for (size_t i = 0; i < lookParamIds.size(); ++i)
+            looks[s][i].store (other.looks[s][i].load());
+    }
 }
 
 //==============================================================================
@@ -244,7 +381,12 @@ std::vector<std::shared_ptr<const PrismImage>> PrismAudioProcessor::getImages() 
 //==============================================================================
 void PrismAudioProcessor::setText (const juce::String& text)
 {
-    const auto clean = text.replaceCharacters ("\r\n\t", "   ").substring (0, maxTextLength);
+    // Chaque texte (séparé par « ; ») est limité à maxTextLength caractères, 8 textes au plus
+    auto lines = juce::StringArray::fromTokens (text.replaceCharacters ("\r\n\t", "   "), ";", {});
+    lines.removeRange (maxTextLines, lines.size());
+    for (auto& line : lines)
+        line = line.substring (0, maxTextLength);
+    const auto clean = lines.joinIntoString (";");
     if (clean == getText())
         return;
     apvts.state.setProperty ("text", clean, nullptr);
@@ -256,11 +398,30 @@ juce::String PrismAudioProcessor::getText() const
     return apvts.state.getProperty ("text").toString();
 }
 
+juce::StringArray PrismAudioProcessor::getTextLines() const
+{
+    auto lines = juce::StringArray::fromTokens (getText(), ";", {});
+    for (auto& line : lines)
+        line = line.trim();
+    return lines;
+}
+
 //==============================================================================
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
-    state.setProperty ("version", 4, nullptr);
+    state.setProperty ("version", 5, nullptr);
+    juce::ValueTree lookTree ("LOOKS");
+    for (int slot = 1; slot <= numLooks; ++slot)
+        if (hasLook (slot))
+        {
+            juce::ValueTree look ("LOOK");
+            look.setProperty ("slot", slot, nullptr);
+            for (size_t i = 0; i < lookParamIds.size(); ++i)
+                look.setProperty (lookParamIds[i], lookValue (slot, (int) i), nullptr);
+            lookTree.appendChild (look, nullptr);
+        }
+    state.appendChild (lookTree, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -281,6 +442,26 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
                 if ((version < 2 && v == 3) || (version == 2 && v == 7) || (version == 3 && v == 8))
                     child.setProperty ("value", autoScene, nullptr);
             }
+    // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
+    for (auto& used : lookUsed)
+        used.store (false);
+    const auto lookTree = state.getChildWithName ("LOOKS");
+    for (const auto& look : lookTree)
+    {
+        const int slot = (int) look.getProperty ("slot", 0);
+        if (slot < 1 || slot > numLooks)
+            continue;
+        for (size_t i = 0; i < lookParamIds.size(); ++i)
+        {
+            // un réglage absent (look d'une version plus ancienne) prend sa valeur par défaut
+            auto* p = apvts.getParameter (lookParamIds[i]);
+            const float def = p->convertFrom0to1 (p->getDefaultValue());
+            looks[(size_t) slot - 1][i].store ((float) look.getProperty (lookParamIds[i], def));
+        }
+        lookUsed[(size_t) slot - 1].store (true);
+    }
+    state.removeChild (lookTree, nullptr);
+
     const auto previousFolder = getImageFolder();
     const auto previousText = getText();
     apvts.replaceState (state);

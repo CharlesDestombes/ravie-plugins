@@ -113,6 +113,24 @@ public:
     void requestCapture (const juce::File& file) { const juce::ScopedLock sl (captureLock); captureFile = file; }
     bool captureDone() const { const juce::ScopedLock sl (captureLock); return captureFile == juce::File(); }
 
+    /**
+        Export vidéo : la vue rend des images de width x height à fps images par seconde, aussi vite
+        que possible, avec une horloge figée (image n = n / fps secondes), et montre un aperçu.
+        prepareFrame (n) avance le son jusqu'à l'image n (faux = arrêter) ; deliver reçoit l'image
+        en RGBA, ligne du bas en premier (faux = arrêter) ; finished est appelé sur le fil des messages.
+    */
+    struct ExportTarget
+    {
+        int width = 1920, height = 1080, fps = 60, totalFrames = 0;
+        std::function<bool (int)> prepareFrame;
+        std::function<bool (const uint8_t*, int frame)> deliver;
+        std::function<void (bool completed)> finished;
+    };
+    void startExport (ExportTarget target);
+    std::atomic<int> exportedFrames { 0 };
+    /** Scène montrée sur chaque image exportée (vérification du calage dans les tests). */
+    std::vector<int> exportScenes;
+
     /** Scène affichée en ce moment (utile en mode AUTO). */
     std::atomic<int> shownScene { 0 };
     std::atomic<int> framesRendered { 0 };
@@ -130,6 +148,8 @@ private:
     void renderOpenGL() override;
     void openGLContextClosing() override;
 
+    void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    void renderExport();
     void updateDrive (double now, float dt);
     int chooseScene();
     void drawQuad (juce::OpenGLShaderProgram& prog);
@@ -161,13 +181,14 @@ private:
     juce::OpenGLTexture logoTexture;
     float glitchAmount = 0.0f, glitchSeed = 0.0f;
 
-    // Texte libre : dessiné sur le fil des messages, envoyé à la carte graphique par le rendu
+    // Textes libres (un par ligne « ; ») : dessinés sur le fil des messages, envoyés à la carte graphique par le rendu
+    void refreshText();
     juce::CriticalSection textLock;
-    juce::Image pendingText;   // nouvelle image à envoyer (protégée par textLock)
+    std::vector<juce::Image> pendingTexts; // nouvelles images à envoyer (protégées par textLock)
     int pendingTextVersion = -1, seenTextVersion = -2, glTextVersion = -1;
-    bool hasText = false;      // faux : la scène TEXT affiche le logo
-    float textAspect = 1.0f;
-    juce::OpenGLTexture textTexture;
+    int numTexts = 0;          // 0 : la scène TEXT affiche le logo
+    std::array<float, PrismAudioProcessor::maxTextLines> textAspects {};
+    std::array<juce::OpenGLTexture, PrismAudioProcessor::maxTextLines> textTextures;
     void drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common);
 
     // LASERS
@@ -216,6 +237,13 @@ private:
 
     juce::CriticalSection captureLock;
     juce::File captureFile;
+
+    // Export vidéo
+    ExportTarget exportTarget;
+    bool exporting = false, exportDone = false;
+    int exportFrame = 0;
+    juce::OpenGLFrameBuffer exportFbo;
+    juce::HeapBlock<uint8_t> exportPixels;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (VisualView)
 };

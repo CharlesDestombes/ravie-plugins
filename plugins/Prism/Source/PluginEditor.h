@@ -34,6 +34,22 @@ private:
     int seenVersion = -1, lastShown = -2;
 };
 
+/** Les 8 looks : clic = rappeler (ou mémoriser si l'emplacement est vide), clic droit = menu. */
+class LookStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit LookStrip (PrismAudioProcessor& p) : processor (p) { startTimerHz (10); }
+    ~LookStrip() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    juce::Rectangle<float> cellBounds (int slot) const;
+    PrismAudioProcessor& processor;
+    juce::String lastSignature;
+};
+
 /** Voyants KICK / HATS et énergie des 5 bandes (ce que PRISM entend). */
 class MeterView : public juce::Component, private juce::Timer
 {
@@ -98,6 +114,9 @@ private:
 
     void chooseFolder();
     void showFeedback (const juce::String& text);
+    void toggleRecording();
+    void chooseVideoFile();
+    void updateVideoPanel();
 
     PrismAudioProcessor& processor;
     PrismLookAndFeel lookAndFeel;
@@ -105,7 +124,7 @@ private:
     MeterView meters;
     ravie::ui::SegmentedChoice sceneSelector;
     ravie::ui::Choice autoChoice, paletteChoice;
-    ravie::ui::Knob sensKnob, speedKnob, trailsKnob, intensityKnob;
+    ravie::ui::Knob sensKnob, speedKnob, trailsKnob, intensityKnob, hueKnob;
     ravie::ui::Toggle safeToggle;
     juce::ComboBox screenBox;
     juce::Label screenLabel, nowLabel;
@@ -116,22 +135,36 @@ private:
     ImageStrip strip;
     juce::TextButton folderButton { "DOSSIER..." }, reloadButton { "RECHARGER" }, clearButton { "RETIRER" };
     juce::Label folderLabel;
-    ravie::ui::Choice fxChoice, changeChoice, fitChoice;
+    ravie::ui::Choice fxChoice, changeChoice, fitChoice, imageChoice;
     ravie::ui::Toggle overlayToggle;
     juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
-    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment;
+    juce::Slider fadeBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment, fadeAttachment;
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
 
     // Texte libre + aide des raccourcis
     juce::TextEditor textBox;
     ravie::ui::Toggle textOverToggle;
+    juce::ComboBox lineBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lineAttachment;
+
+    // Looks
+    LookStrip looks;
+    juce::TextButton lookOffButton { "OFF" }, lookEditButton { "EDITER" };
+    juce::Label lookHelp;
+
+    // Vidéo
+    juce::TextButton recButton { "REC" }, exportButton { "EXPORTER MP4..." };
+    juce::Label videoStatus;
+    juce::ComboBox formatBox, fpsBox;
+    std::unique_ptr<juce::FileChooser> videoChooser;
     juce::Label keysLabel;
     juce::String feedbackText;
     double feedbackUntil = 0.0;
     bool focusTaken = false;
 
-    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel, textPanel, keysPanel;
+    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel, textPanel, keysPanel, looksPanel, videoPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessorEditor)
 };
