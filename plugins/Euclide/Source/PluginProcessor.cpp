@@ -64,6 +64,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout EuclideAudioProcessor::creat
                                                        AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
                                                            return String (v, 1) + " dB"; })));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "sound", 1 }, "Internal Sounds", true));
+    // Tempo de l'horloge interne quand l'hôte n'en donne pas (Standalone) ; dans Ableton, c'est le tempo d'Ableton
+    layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "tempo", 1 }, "Tempo", NormalisableRange<float> { 60.0f, 300.0f, 1.0f }, 150.0f,
+                                                       AudioParameterFloatAttributes().withStringFromValueFunction ([] (float v, int) {
+                                                           return String (roundToInt (v)) + " BPM"; })));
 
     // Fills automatiques et sorties séparées
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "fill", 1 }, "Fill Every", StringArray { "OFF", "4 BARS", "8 BARS", "16 BARS" }, 0));
@@ -231,15 +235,60 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         pendingHits.clear();
     };
 
+    bool hasTempo = false;
+    if (auto* ph = getPlayHead())
+        if (auto pos = ph->getPosition())
+            hasTempo = pos->getBpm().hasValue();
+    const double bpm = hasTempo ? host.bpm : (double) juce::jlimit (60.0f, 300.0f, get ("tempo"));
+    hostHasTempo.store (hasTempo);
+    displayBpm.store ((float) bpm);
+
+    auto stopHeads = [this]
+    {
+        resetSequencer();
+        lastQ = -1.0;
+        for (auto& p : playStep)
+            p.store (-1);
+    };
+    if (host.playing && ! wasPlaying)
+        freeRun = false; // Ableton reprend la main
     if (! host.playing && wasPlaying)
     {
         flushOffs (0);
-        resetSequencer();
-        for (auto& p : playStep)
-            p.store (-1);
+        stopHeads();
+        hostMuted = false;
+        internalQ = 0.0;
     }
     wasPlaying = host.playing;
-    transportPlaying.store (host.playing);
+
+    // Bouton central : Play / Pause
+    if (playToggleRequest.exchange (false))
+    {
+        if (host.playing)
+            hostMuted = ! hostMuted;
+        else
+            freeRun = ! freeRun;
+    }
+    if (rewindRequest.exchange (false) && ! host.playing)
+    {
+        flushOffs (0);
+        stopHeads();
+        internalQ = 0.0;
+    }
+    const bool running = host.playing ? ! hostMuted : freeRun;
+    if (wasRunning && ! running)
+        flushOffs (0); // pause : on relâche les notes MIDI tenues
+    wasRunning = running;
+
+    int state = stopped;
+    if (host.playing)
+        state = hostMuted ? hostPaused : hostPlaying;
+    else if (freeRun)
+        state = internalPlaying;
+    else if (internalQ > 0.0)
+        state = internalPaused;
+    transportState.store (state);
+    transportPlaying.store (state != stopped);
 
     static constexpr int fillBars[] = { 0, 4, 8, 16 };
     static constexpr double fillBeats[] = { 1.0, 2.0, 4.0 };
@@ -247,13 +296,17 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const double fillLen = fillBeats[juce::jlimit (0, 2, (int) get ("filllen"))];
     bool anyFill = false;
 
-    if (host.playing)
+    if (running)
     {
-        const double qps = host.bpm / 60.0 / sampleRate;
-        const double humanMaxQ = 12.0 * host.bpm / 60000.0; // 12 ms maximum de retard
+        // Horloge : celle d'Ableton en lecture, sinon l'horloge interne (lancée par le bouton central)
+        const double qps = bpm / 60.0 / sampleRate;
+        const double humanMaxQ = 12.0 * bpm / 60000.0; // 12 ms maximum de retard
+        const double baseQ = host.playing ? host.ppq : internalQ;
+        if (! host.playing)
+            internalQ += n * qps;
         for (int i = 0; i < n; ++i)
         {
-            const double q = host.ppq + i * qps;
+            const double q = baseQ + i * qps;
             if (q + 1.0e-6 < lastQ) // boucle / saut en arrière : on repart proprement
             {
                 flushOffs (i);
