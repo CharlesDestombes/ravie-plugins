@@ -38,6 +38,7 @@ VerdictAudioProcessor::VerdictAudioProcessor()
 
 VerdictAudioProcessor::~VerdictAudioProcessor()
 {
+    floatingWindow.reset(); // avant les paramètres : ses contrôles y sont attachés
     alive->store (false);
     jobs.removeAllJobs (true, 5000);
     analyzer.stopThread (2000);
