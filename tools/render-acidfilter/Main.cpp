@@ -222,6 +222,29 @@ int main (int argc, char* argv[])
             const double between = lowShare (out, 0, b4 + (int) (0.35 * sr), (int) (0.1 * sr));
             check (ok && onKick < between * 0.8, "sidechain : filtre ouvert sur le kick (grave " + juce::String (onKick, 3) + ") ferme entre (grave " + juce::String (between, 3) + ")");
         }
+        {
+            // Niveau constant : filtre grand ouvert, Drive 0, Output 0 dB → même volume qu'en bypass,
+            // quelle que soit la résonance (bug : -5,5 dB à 70 % de résonance).
+            juce::AudioBuffer<float> tone (2, len);
+            for (int i = 0; i < len; ++i)
+            {
+                const float v = 0.25f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 110.0 * i / sr);
+                tone.setSample (0, i, v);
+                tone.setSample (1, i, v);
+            }
+            const float inRms = tone.getRMSLevel (0, len / 2, len / 2);
+            for (float reso : { 0.0f, 0.4f, 0.7f, 0.9f })
+            {
+                AcidFilterAudioProcessor p;
+                fresh (p, 0);
+                set (p, "cutoff", 16000.0f);
+                set (p, "reso", reso);
+                const auto out = run (p, tone);
+                const float db = juce::Decibels::gainToDecibels (out.getRMSLevel (0, len / 2, len / 2) / inRms);
+                check (std::abs (db) < 1.0f, "niveau constant, reso " + juce::String (juce::roundToInt (reso * 100.0f)) + " % : "
+                                                 + juce::String (db, 2) + " dB");
+            }
+        }
         std::cout << (failures == 0 ? "TESTS ACIDFILTER OK" : "ECHECS ACIDFILTER") << "\n";
         return failures == 0 ? 0 : 3;
     }
