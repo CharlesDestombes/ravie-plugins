@@ -7,8 +7,14 @@ using namespace juce::gl;
 
 namespace prism
 {
-const Palette& palette (int index)
+Palette palette (int index, float hue)
 {
+    if (index >= multiPalette)
+    {
+        // MULTI : trois teintes à 120° qui font le tour du cercle des couleurs
+        auto at = [hue] (float offset, float sat, float bright) { return juce::Colour::fromHSV (std::fmod (hue + offset + 10.0f, 1.0f), sat, bright, 1.0f); };
+        return { at (0.0f, 1.0f, 1.0f), at (0.33f, 1.0f, 1.0f), at (0.66f, 0.35f, 1.0f) };
+    }
     static const Palette palettes[] = {
         { juce::Colour (0xff9000ff), juce::Colour (0xffff2bd6), juce::Colour (0xffe8e8ff) }, // RAVIE
         { juce::Colour (0xffb6ff00), juce::Colour (0xff00ff88), juce::Colour (0xfffff36b) }, // ACID
@@ -39,13 +45,13 @@ void ParticleField::update (float dt, const Drive& d, float aspect, float speed,
     if (d.newKicks > 0)
     {
         const float s = d.kickStrength;
-        const int count = (int) (90.0f + 260.0f * s);
+        const int count = (int) (22.0f + 40.0f * s);
         for (int i = 0; i < count; ++i)
         {
             const float a = rng.next01() * twoPi, r = rng.next01();
             const float v = (0.35f + 1.7f * r * r) * (0.6f + 0.8f * s) * speed;
             spawn (rng.nextBipolar() * 0.02f, rng.nextBipolar() * 0.02f, std::cos (a) * v, std::sin (a) * v,
-                   0.7f + 1.1f * rng.next01(), 0.004f + 0.012f * rng.next01(), rng.next01() < 0.75f ? 0 : 2);
+                   0.8f + 1.2f * rng.next01(), 0.008f + 0.016f * rng.next01(), rng.next01() < 0.75f ? 0 : 2);
         }
         ringRadius[(size_t) nextRing] = 0.02f;
         ringAmp[(size_t) nextRing] = 0.6f + 0.6f * s;
@@ -54,22 +60,22 @@ void ParticleField::update (float dt, const Drive& d, float aspect, float speed,
 
     // Hats : étincelles sur un cercle, qui filent en tournant
     if (d.newHats > 0)
-        for (int i = 0; i < 10; ++i)
+        for (int i = 0; i < 3; ++i)
         {
             const float a = rng.next01() * twoPi, rad = 0.45f + 0.6f * rng.next01();
             const float v = (0.3f + 0.5f * rng.next01()) * speed;
             spawn (std::cos (a) * rad * aspect * 0.8f, std::sin (a) * rad, -std::sin (a) * v, std::cos (a) * v,
-                   0.25f + 0.25f * rng.next01(), 0.003f + 0.004f * rng.next01(), rng.next01() < 0.7f ? 1 : 2);
+                   0.3f + 0.3f * rng.next01(), 0.005f + 0.006f * rng.next01(), rng.next01() < 0.7f ? 1 : 2);
         }
 
     // Médiums : poussière qui arrive des bords et tourbillonne
-    driftAccumulator += dt * (20.0f + 160.0f * midE);
+    driftAccumulator += dt * (4.0f + 22.0f * midE);
     while (driftAccumulator >= 1.0f)
     {
         driftAccumulator -= 1.0f;
         const float a = rng.next01() * twoPi;
         const float x = std::cos (a) * aspect * 1.05f, y = std::sin (a) * 1.05f;
-        spawn (x, y, -x * 0.12f * speed, -y * 0.12f * speed, 2.5f + rng.next01(), 0.003f + 0.005f * rng.next01(), 1);
+        spawn (x, y, -x * 0.12f * speed, -y * 0.12f * speed, 2.5f + rng.next01(), 0.005f + 0.007f * rng.next01(), 1);
     }
 
     const float drag = std::exp (-dt * 1.1f);
@@ -118,9 +124,9 @@ int ParticleField::fillVertices (std::vector<float>& out, const Palette& pal) co
 }
 
 //==============================================================================
-float SpectrumHistory::update (const PrismAudioProcessor& p, float dt)
+float SpectrumHistory::update (const PrismAudioProcessor& p, float dt, float rate)
 {
-    constexpr float period = 1.0f / 40.0f;
+    const float period = 1.0f / (40.0f * juce::jlimit (0.1f, 3.0f, rate));
     if (history.empty())
         history.assign ((size_t) numRows, std::array<float, numBins> {});
     clock += dt;
@@ -313,29 +319,9 @@ VisualView::VisualView (PrismAudioProcessor& p) : processor (p)
 {
     setOpaque (true);
     // Logo pour GLITCH (dessiné ici, sur le fil des messages ; envoyé à la carte graphique plus tard)
-    logoImage = juce::Image (juce::Image::ARGB, 1024, 300, true);
-    {
-        // Lettres une par une (police mono) ; le Λ est tracé à la main : selon les PC, la police
-        // n'a pas toujours ce caractère grec et afficherait un A ou un carré
-        juce::Graphics g (logoImage);
-        g.setColour (juce::Colours::white);
-        const auto font = ravie::ui::monoFont (250.0f, true);
-        g.setFont (font);
-        const float cw = (float) juce::GlyphArrangement::getStringWidthInt (font, "R");
-        const float capH = font.getAscent() * 0.72f;
-        const float x0 = ((float) logoImage.getWidth() - 5.0f * cw) * 0.5f;
-        const float baseline = (float) logoImage.getHeight() * 0.5f + capH * 0.5f;
-        const char* letters[] = { "R", "", "V", "I", "E" };
-        for (int i = 0; i < 5; ++i)
-            if (*letters[i] != 0)
-                g.drawSingleLineText (letters[i], juce::roundToInt (x0 + (float) i * cw), juce::roundToInt (baseline));
-        juce::Path lambda;
-        const float lx = x0 + cw;
-        lambda.startNewSubPath (lx + cw * 0.12f, baseline);
-        lambda.lineTo (lx + cw * 0.5f, baseline - capH);
-        lambda.lineTo (lx + cw * 0.88f, baseline);
-        g.strokePath (lambda, juce::PathStrokeType (cw * 0.19f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
-    }
+    logoImage = renderTitle (juce::String (juce::CharPointer_UTF8 ("R\xce\x9bVIE")));
+    timerCallback();
+    startTimerHz (10);
     context.setRenderer (this);
     context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
     context.setComponentPaintingEnabled (false);
@@ -343,7 +329,65 @@ VisualView::VisualView (PrismAudioProcessor& p) : processor (p)
     context.attachTo (*this);
 }
 
-VisualView::~VisualView() { context.detach(); }
+VisualView::~VisualView()
+{
+    stopTimer();
+    context.detach();
+}
+
+juce::Image VisualView::renderTitle (const juce::String& text)
+{
+    // Lettres une par une (police mono) ; le Λ est tracé à la main : selon les PC, la police
+    // n'a pas toujours ce caractère grec et afficherait un A ou un carré
+    constexpr int height = 300, maxWidth = 2048;
+    const int count = juce::jmax (1, text.length());
+    float fontH = 250.0f;
+    auto font = ravie::ui::monoFont (fontH, true);
+    float cw = (float) juce::GlyphArrangement::getStringWidthInt (font, "R");
+    if (cw * ((float) count + 0.6f) > (float) maxWidth) // texte long : lettres plus petites
+    {
+        fontH *= (float) maxWidth / (cw * ((float) count + 0.6f));
+        font = ravie::ui::monoFont (fontH, true);
+        cw = (float) juce::GlyphArrangement::getStringWidthInt (font, "R");
+    }
+    const int width = juce::jlimit (height, maxWidth, juce::roundToInt (cw * ((float) count + 0.6f)));
+    juce::Image img (juce::Image::ARGB, width, height, true);
+    juce::Graphics g (img);
+    g.setColour (juce::Colours::white);
+    g.setFont (font);
+    const float capH = font.getAscent() * 0.72f;
+    const float x0 = ((float) width - (float) count * cw) * 0.5f;
+    const float baseline = (float) height * 0.5f + capH * 0.5f;
+    for (int i = 0; i < text.length(); ++i)
+    {
+        const auto ch = text[i];
+        const float lx = x0 + (float) i * cw;
+        if (ch == 0x039b) // Λ
+        {
+            juce::Path lambda;
+            lambda.startNewSubPath (lx + cw * 0.12f, baseline);
+            lambda.lineTo (lx + cw * 0.5f, baseline - capH);
+            lambda.lineTo (lx + cw * 0.88f, baseline);
+            g.strokePath (lambda, juce::PathStrokeType (cw * 0.19f, juce::PathStrokeType::mitered, juce::PathStrokeType::butt));
+        }
+        else if (ch != ' ')
+            g.drawSingleLineText (juce::String::charToString (ch), juce::roundToInt (lx), juce::roundToInt (baseline));
+    }
+    return img;
+}
+
+void VisualView::timerCallback()
+{
+    const int version = processor.textVersion.load();
+    if (version == seenTextVersion)
+        return;
+    seenTextVersion = version;
+    const auto title = processor.getText().trim();
+    auto img = title.isEmpty() ? juce::Image() : renderTitle (title);
+    const juce::ScopedLock sl (textLock);
+    pendingText = img;
+    pendingTextVersion = version;
+}
 
 void VisualView::setPaused (bool shouldPause)
 {
@@ -405,6 +449,7 @@ void VisualView::newOpenGLContextCreated()
     imageProg = makeProgram (shaders::quadVertex, shaders::imageFragment);
     overlayProg = makeProgram (shaders::quadVertex, shaders::overlayFragment);
     logoTexture.loadImage (logoImage);
+    glTextVersion = -1;
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
     glGenBuffers (1, &quadBuffer);
@@ -432,6 +477,7 @@ void VisualView::openGLContextClosing()
     gpuImages.clear();
     seenImageVersion = -1;
     logoTexture.release();
+    textTexture.release();
     for (auto& f : fbo)
         f.release();
     if (quadBuffer != 0)
@@ -586,6 +632,98 @@ int VisualView::chooseScene()
     return (int) (((block % count) + count) % count);
 }
 
+void VisualView::drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common)
+{
+    glitchProg->use();
+    common (*glitchProg);
+    glActiveTexture (GL_TEXTURE0);
+    tex.bind();
+    juce::OpenGLShaderProgram::Uniform (*glitchProg, "uLogo").set (0);
+    juce::OpenGLShaderProgram::Uniform (*glitchProg, "uGlitch").set (glitchAmount);
+    juce::OpenGLShaderProgram::Uniform (*glitchProg, "uSeed").set (glitchSeed);
+    juce::OpenGLShaderProgram::Uniform (*glitchProg, "uLogoAspect").set (texAspect);
+    juce::OpenGLShaderProgram::Uniform (*glitchProg, "uBg").set (background ? 1.0f : 0.0f);
+    drawQuad (*glitchProg);
+}
+
+void VisualView::buildRetro (float dt, float aspect, float speed, const Palette& pal)
+{
+    // Champ d'étoiles : chaque étoile laisse une traînée entre sa position d'avant et la nouvelle
+    if (stars.empty())
+        for (int i = 0; i < 220; ++i)
+            stars.push_back ({ retroRng.nextBipolar() * 1.6f, retroRng.nextBipolar() * 1.0f, 0.2f + 2.8f * retroRng.next01() });
+    const float starSpeed = (0.35f + 0.9f * drive.bands[bass] + 2.4f * drive.move) * speed;
+    std::vector<juce::Point<float>> seg (2);
+    for (auto& st : stars)
+    {
+        const float f = 0.9f;
+        seg[0] = { st.x * f / st.z * aspect * 0.6f, st.y * f / st.z };
+        st.z -= dt * starSpeed;
+        if (st.z < 0.12f || std::abs (seg[0].x) > aspect * 1.2f || std::abs (seg[0].y) > 1.2f)
+        {
+            st = { retroRng.nextBipolar() * 1.6f, retroRng.nextBipolar() * 1.0f, 2.6f + 0.4f * retroRng.next01() };
+            continue;
+        }
+        seg[1] = { st.x * f / st.z * aspect * 0.6f, st.y * f / st.z };
+        const float near = juce::jlimit (0.0f, 1.0f, 1.0f - st.z / 3.0f);
+        addLine (seg, 0.0025f + 0.005f * near, pal.c3, 0.35f + 0.65f * near, false);
+    }
+
+    // Polyèdre en fil de fer (cube + octaèdre imbriqués) qui rebondit sur les bords, change de couleur à chaque rebond
+    const float radius = 0.4f + 0.06f * drive.bands[bass] + 0.05f * drive.move;
+    const float step = dt * speed * (1.0f + 1.5f * drive.move);
+    shapeX += shapeVX * step;
+    shapeY += shapeVY * step;
+    auto bounce = [this] (float& pos, float& vel, float limit)
+    {
+        if (std::abs (pos) > limit)
+        {
+            pos = juce::jlimit (-limit, limit, pos);
+            vel = -vel;
+            ++shapeColour;
+            ++bounces;
+        }
+    };
+    bounce (shapeX, shapeVX, aspect - radius * 1.1f);
+    bounce (shapeY, shapeVY, 1.0f - radius * 1.1f);
+    if (drive.newKicks > 0)
+        shapeSpin = std::max (shapeSpin, 2.5f * drive.kickStrength + 1.0f);
+    shapeSpin *= std::exp (-dt * 3.0f);
+    shapeRX += dt * (0.5f + shapeSpin) * speed;
+    shapeRY += dt * (0.8f + 0.6f * drive.bands[mid] + shapeSpin) * speed;
+    shapeRZ += dt * 0.25f * speed;
+
+    static const float cube[8][3] = { { -1, -1, -1 }, { 1, -1, -1 }, { 1, 1, -1 }, { -1, 1, -1 }, { -1, -1, 1 }, { 1, -1, 1 }, { 1, 1, 1 }, { -1, 1, 1 } };
+    static const int cubeEdges[12][2] = { { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 }, { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 }, { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 } };
+    static const float octa[6][3] = { { 1.7f, 0, 0 }, { -1.7f, 0, 0 }, { 0, 1.7f, 0 }, { 0, -1.7f, 0 }, { 0, 0, 1.7f }, { 0, 0, -1.7f } };
+    static const int octaEdges[12][2] = { { 0, 2 }, { 0, 3 }, { 0, 4 }, { 0, 5 }, { 1, 2 }, { 1, 3 }, { 1, 4 }, { 1, 5 }, { 2, 4 }, { 2, 5 }, { 3, 4 }, { 3, 5 } };
+    const float cx = std::cos (shapeRX), sx = std::sin (shapeRX), cy = std::cos (shapeRY), sy = std::sin (shapeRY), cz = std::cos (shapeRZ), sz = std::sin (shapeRZ);
+    auto project = [&] (const float* v, float scale)
+    {
+        float x = v[0] * scale, y = v[1] * scale, z = v[2] * scale;
+        float y1 = y * cx - z * sx, z1 = y * sx + z * cx;
+        float x2 = x * cy + z1 * sy, z2 = -x * sy + z1 * cy;
+        float x3 = x2 * cz - y1 * sz, y3 = x2 * sz + y1 * cz;
+        const float persp = 3.5f / (3.5f + z2);
+        return juce::Point<float> (shapeX + x3 * persp * radius * 0.62f, shapeY + y3 * persp * radius * 0.62f);
+    };
+    const juce::Colour cols[3] = { pal.c1, pal.c2, pal.c3 };
+    const auto mainCol = cols[shapeColour % 3], second = cols[(shapeColour + 1) % 3];
+    for (auto& e : cubeEdges)
+    {
+        seg[0] = project (cube[e[0]], 1.0f);
+        seg[1] = project (cube[e[1]], 1.0f);
+        addLine (seg, 0.02f, mainCol, 0.22f, false);   // halo
+        addLine (seg, 0.0055f, mainCol.interpolatedWith (juce::Colours::white, 0.2f), 1.0f, false);
+    }
+    for (auto& e : octaEdges)
+    {
+        seg[0] = project (octa[e[0]], 1.0f);
+        seg[1] = project (octa[e[1]], 1.0f);
+        addLine (seg, 0.004f, second, 0.8f, false);
+    }
+}
+
 void VisualView::renderOpenGL()
 {
     if (feedbackProg == nullptr || postProg == nullptr)
@@ -618,18 +756,39 @@ void VisualView::renderOpenGL()
         fboH = h;
     }
 
+    // Nouveau texte libre : envoyé à la carte graphique
+    {
+        const juce::ScopedLock sl (textLock);
+        if (pendingTextVersion != glTextVersion)
+        {
+            glTextVersion = pendingTextVersion;
+            hasText = pendingText.isValid();
+            if (hasText)
+            {
+                textTexture.loadImage (pendingText);
+                textAspect = (float) pendingText.getWidth() / (float) pendingText.getHeight();
+            }
+            else
+                textTexture.release();
+        }
+    }
+
     auto get = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
     const int scene = chooseScene();
     shownScene.store (scene);
     const float speed = 0.25f + 1.5f * get ("speed");
     const float trails = get ("trails");
     const float gain = 0.35f + 0.9f * get ("intensity");
-    const auto& pal = palette ((int) get ("palette"));
+    const int paletteIndex = (int) get ("palette");
+    rainbowHue = std::fmod (rainbowHue + dt * (0.04f + 0.05f * drive.move) * speed, 1.0f);
+    const auto pal = palette (paletteIndex, rainbowHue);
     const float aspect = (float) w / (float) h;
     const auto& b = drive.bands;
 
     // Animation commune
-    travel += dt * (0.35f + 1.6f * b[bass] + 2.2f * drive.move) * speed;
+    // Tunnel : la vitesse suit les graves et le kick, mais lissée (sinon le couloir tremble à chaque coup)
+    tunnelSpeed += ((0.45f + 1.3f * b[bass] + 1.0f * drive.move) - tunnelSpeed) * std::min (1.0f, dt * 2.5f);
+    travel += dt * tunnelSpeed * speed;
     twist = 0.06f * (float) std::sin (drive.beats * juce::MathConstants<double>::pi / 8.0) + 0.02f * (float) drive.time * speed;
     if (drive.newKicks > 0)
         ringPhase = 0.45f;
@@ -638,8 +797,21 @@ void VisualView::renderOpenGL()
     kRot += dt * (0.06f + 0.3f * b[mid]) * speed;
     kZoom = 1.0f + 0.12f * (float) std::sin (drive.beats * juce::MathConstants<double>::pi / 8.0);
     segments = 6.0f + 2.0f * (float) (((long long) std::floor (drive.beats / 16.0)) % 4);
+    // Kaléidoscope : alterne lentement (16 mesures) entre une version chargée et une version épurée
+    kDetail = 0.5f + 0.5f * (float) std::cos (drive.beats * juce::MathConstants<double>::pi / 32.0);
+    {
+        const float wanted = kDetail > 0.66f ? 8.0f : (kDetail > 0.33f ? 6.0f : 4.0f);
+        // nombre de miroirs changé sur un kick (ou après 2 s sans kick) : le saut passe inaperçu
+        if (wanted != kSegments && (drive.newKicks > 0 || now - lastSegmentChange > 2.0))
+        {
+            kSegments = wanted;
+            lastSegmentChange = now;
+        }
+        if (drive.newKicks > 0)
+            lastSegmentChange = now;
+    }
     field.update (dt, drive, aspect, speed, rng);
-    spectrumFrac = spectrum.update (processor, dt);
+    spectrumFrac = spectrum.update (processor, dt, speed); // SPEED règle le défilement du terrain
     scopeSpin += dt * (0.05f + 0.25f * b[mid]) * speed;
     laserSweep += dt * (0.6f + 2.0f * b[bass] + 1.5f * drive.move) * speed;
     laserCount += ((6.0f + 9.0f * b[mid]) - laserCount) * std::min (1.0f, dt * 2.0f);
@@ -676,13 +848,14 @@ void VisualView::renderOpenGL()
         float fade = 0.0f, zoom = 1.0f, rot = 0.0f;
         switch (scene)
         {
-            case tunnel: fade = 0.6f * trails; zoom = 1.012f + 0.02f * drive.move; break;
+            case tunnel: fade = 0.6f * trails; zoom = 1.012f; break;
             case particles: fade = 0.55f + 0.38f * trails; zoom = 1.004f; break;
             case kaleido: fade = 0.6f * trails; zoom = 1.01f + 0.03f * drive.move; rot = 0.003f; break;
             case scope: fade = 0.45f + 0.45f * trails; zoom = 1.006f + 0.02f * drive.move; rot = 0.002f; break;
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
             case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
             case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
+            case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
         }
         feedbackProg->use();
@@ -716,7 +889,8 @@ void VisualView::renderOpenGL()
         common (*kaleidoProg);
         f1 (*kaleidoProg, "uRot", kRot);
         f1 (*kaleidoProg, "uZoom", kZoom);
-        f1 (*kaleidoProg, "uSegments", segments);
+        f1 (*kaleidoProg, "uSegments", kSegments);
+        f1 (*kaleidoProg, "uDetail", kDetail);
         f1 (*kaleidoProg, "uHue", hue);
         drawQuad (*kaleidoProg);
     }
@@ -775,8 +949,10 @@ void VisualView::renderOpenGL()
         glBlendEquation (GL_MAX);
         lasersProg->use();
         common (*lasersProg);
-        f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats, 1000.0));
-        f1 (*lasersProg, "uMode", (float) (((long long) std::floor (drive.beats / 8.0)) % 3));
+        // Balayages calés sur le tempo : SPEED choisit demi-vitesse, normal ou double
+        const float rate = get ("speed") < 0.34f ? 0.5f : (get ("speed") < 0.67f ? 1.0f : 2.0f);
+        f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
+        f1 (*lasersProg, "uMode", (float) (((long long) std::floor (drive.beats / 8.0)) % 4));
         f1 (*lasersProg, "uCount", laserCount);
         f1 (*lasersProg, "uSweep", laserSweep);
         drawQuad (*lasersProg);
@@ -784,15 +960,21 @@ void VisualView::renderOpenGL()
     else if (scene == glitch && glitchProg != nullptr)
     {
         glBlendEquation (GL_MAX);
-        glitchProg->use();
-        common (*glitchProg);
-        glActiveTexture (GL_TEXTURE0);
-        logoTexture.bind();
-        juce::OpenGLShaderProgram::Uniform (*glitchProg, "uLogo").set (0);
-        f1 (*glitchProg, "uGlitch", glitchAmount);
-        f1 (*glitchProg, "uSeed", glitchSeed);
-        f1 (*glitchProg, "uLogoAspect", (float) logoImage.getWidth() / (float) logoImage.getHeight());
-        drawQuad (*glitchProg);
+        drawTitle (logoTexture, (float) logoImage.getWidth() / (float) logoImage.getHeight(), true, common);
+    }
+    else if (scene == text && glitchProg != nullptr)
+    {
+        glBlendEquation (GL_MAX);
+        if (hasText)
+            drawTitle (textTexture, textAspect, true, common);
+        else
+            drawTitle (logoTexture, (float) logoImage.getWidth() / (float) logoImage.getHeight(), true, common);
+    }
+    else if (scene == retro)
+    {
+        glBlendEquation (GL_FUNC_ADD);
+        buildRetro (dt, aspect, speed, pal);
+        drawLines (aspect, gain);
     }
     else if (scene == image && imageProg != nullptr)
     {
@@ -847,6 +1029,14 @@ void VisualView::renderOpenGL()
         c3 (*overlayProg, "uCol3", pal.c3.interpolatedWith (pal.c1, 0.35f));
         drawQuad (*overlayProg);
     }
+    // Texte libre par-dessus les autres scènes (mêmes effets que le logo de GLITCH)
+    if (get ("textover") > 0.5f && hasText && scene != text && glitchProg != nullptr)
+    {
+        glEnable (GL_BLEND);
+        glBlendEquation (GL_FUNC_ADD);
+        glBlendFunc (GL_ONE, GL_ONE);
+        drawTitle (textTexture, textAspect, false, common);
+    }
     glBlendEquation (GL_FUNC_ADD);
     glDisable (GL_BLEND);
 
@@ -862,6 +1052,8 @@ void VisualView::renderOpenGL()
     f1 (*postProg, "uAberr", 0.004f + 0.012f * drive.move);
     f1 (*postProg, "uFlash", drive.flash);
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
+    f1 (*postProg, "uRainbow", paletteIndex >= multiPalette ? 1.0f : 0.0f);
+    f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
     drawQuad (*postProg);
 
     // Capture (outil de test) : lecture de l'image finale
