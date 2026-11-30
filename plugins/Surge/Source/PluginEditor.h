@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/ui/Controls.h>
 #include <ravie/ui/FactoryPresets.h>
+#include <ravie/ui/SegmentedChoice.h>
 
 #include "PluginProcessor.h"
 
@@ -52,8 +53,17 @@ private:
     std::array<ravie::ui::Knob, 2> impactKnobs; // level decay
     std::array<ravie::ui::Knob, 4> noiseKnobs;  // level from to reso
     std::array<ravie::ui::Knob, 3> toneKnobs;   // level rise detune
-    std::array<ravie::ui::Knob, 3> motionKnobs; // roll accel width
+    std::array<ravie::ui::Knob, 2> motionKnobs; // tremolo width
+    std::array<ravie::ui::Knob, 4> rollKnobs;   // level pitch decay build
     ravie::ui::FactoryPresetPicker presetPicker;
+
+    // Roulement : RAMP / GRID, grille de 16 pas, motifs tout faits
+    std::unique_ptr<ravie::ui::SegmentedChoice> rollMode;
+    std::unique_ptr<ravie::ui::StepStateRow> rollGrid;
+    juce::ComboBox patternBox;
+    juce::Label rollModeLabel;
+    juce::Rectangle<int> rollPanel, rollHelpArea;
+    juce::String rollHelp;
 
     RiseDisplay display;
     juce::Rectangle<int> displayPanel, triggerPanel, impactPanel, noisePanel, tonePanel, motionPanel, outPanel;

@@ -24,6 +24,14 @@ struct Settings
     float toneLevel = 0.5f, toneRange = 24.0f, detune = 0.5f;
     float rollLevel = 0.4f, accel = 0.3f, width = 0.8f;
     float impactLevel = 0.6f, impactDecay = 1.5f;
+
+    // Roulement : RAMP (accélère tout seul) ou GRID (16 pas répartis sur la montée)
+    bool rollGrid = false;
+    std::array<int, 16> rollSteps {}; // 0 = rien, n = 2^(n-1) coups dans le pas (1, 2, 4, 8, 16)
+    double riseBeats = 16.0;          // durée de la montée en temps (pour la grille)
+    float rollPitch = 0.0f;           // demi-tons
+    float rollDecay = 0.05f;          // secondes
+    float rollBuild = 1.0f;           // 1 = le roulement suit le volume de la montée, 0 = fort dès le début
 };
 
 /** Progression façonnée : CURVE 0 = linéaire, 1 = départ lent et fin qui s'emballe. */
@@ -36,6 +44,35 @@ inline float shapeProgress (float p, float curve) noexcept
 
 /** Division du roulement (en temps) selon la progression. */
 inline double rollDivision (float p) noexcept { return p < 0.5f ? 1.0 : (p < 0.75f ? 0.5 : (p < 0.875f ? 0.25 : 0.125)); }
+
+constexpr int numRollSteps = 16;
+
+/** Nombre de coups d'un pas de la grille (état 0..5 -> 0, 1, 2, 4, 8, 16). */
+inline int hitsForState (int state) noexcept { return state <= 0 ? 0 : 1 << (std::min (state, 5) - 1); }
+
+/** Grille par défaut = la rampe classique sur 4 mesures (8 noires, 4 croches, 2 doubles, 2 triples). */
+inline std::array<int, numRollSteps> defaultRollGrid() noexcept { return { 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 4, 4 }; }
+
+/**
+    Numéro du coup de roulement en cours, à `beats` temps du début d'une montée de `riseBeats` temps
+    (-1 = pas de coup ici). Un nouveau numéro = un nouveau coup.
+*/
+inline long long rollHitIndex (const Settings& s, float p, double beats) noexcept
+{
+    if (! s.rollGrid)
+    {
+        const double div = rollDivision (p);
+        return (long long) std::floor (beats / div + 1.0e-6);
+    }
+    const double stepLen = std::max (1.0e-3, s.riseBeats / numRollSteps);
+    const int step = std::clamp ((int) std::floor (beats / stepLen + 1.0e-6), 0, numRollSteps - 1);
+    const int hits = hitsForState (s.rollSteps[(size_t) step]);
+    if (hits == 0)
+        return -1;
+    const double inStep = std::max (0.0, beats - step * stepLen);
+    const int hit = std::clamp ((int) std::floor (inStep / (stepLen / hits) + 1.0e-6), 0, hits - 1);
+    return (long long) step * 32 + hit;
+}
 
 /** Filtre d'état variable (Simper) : passe-bas et passe-haut. */
 struct Svf
@@ -149,6 +186,8 @@ private:
             toneL.set (std::min (fs * 0.45f, cutoff * 1.5f + 400.0f), 0.1f, fs);
             toneR.set (std::min (fs * 0.45f, cutoff * 1.5f + 400.0f), 0.1f, fs);
             snareHp.set (900.0f, 0.0f, fs);
+            snareHz = 190.0f * std::exp2 (s.rollPitch / 12.0f);
+            snareDecayCoef = std::exp (-1.0f / (std::max (0.005f, s.rollDecay) * fs));
             const float semis = s.toneRange * sp;
             for (int i = 0; i < numSaws; ++i)
             {
@@ -192,29 +231,35 @@ private:
         l *= trem;
         r *= trem;
 
-        // 4. Roulement de caisse claire : un coup à chaque division, la division se resserre
-        const double div = rollDivision (p);
-        const auto index = (long long) std::floor (beats / div + 1.0e-6);
+        l *= volume;
+        r *= volume;
+
+        // 4. Roulement de caisse claire : RAMP = un coup à chaque division, qui se resserre ;
+        //    GRID = les coups dessinés dans les 16 pas. ROLL BUILD règle s'il grandit avec la montée.
+        const auto index = rollHitIndex (s, p, beats);
         if (rising && index != lastRollIndex)
         {
             lastRollIndex = index;
-            snareEnv = 1.0f;
-            snarePhase = 0.0f;
+            if (index >= 0)
+            {
+                snareEnv = 1.0f;
+                snarePhase = 0.0f;
+            }
         }
         if (snareEnv > 1.0e-4f && s.rollLevel > 0.0f)
         {
             float shp, slp;
             snareHp.process (rng.nextBipolar(), slp, shp);
-            snarePhase += 190.0f * std::exp2 (sp) / fs;
+            snarePhase += snareHz * std::exp2 (sp) / fs;
             snarePhase -= std::floor (snarePhase);
             const float body = std::sin (twoPi * snarePhase) * snareEnv * snareEnv;
-            const float hit = (shp * 0.8f + body * 0.6f) * snareEnv * s.rollLevel * (0.35f + 0.65f * sp);
+            const float built = (0.35f + 0.65f * sp) * (0.06f + 0.94f * sp);
+            const float gain = fade * (s.rollBuild * built + (1.0f - s.rollBuild) * 0.8f);
+            const float hit = (shp * 0.8f + body * 0.6f) * snareEnv * s.rollLevel * gain;
             l += hit;
             r += hit;
-            snareEnv *= std::exp (-1.0f / (0.05f * fs));
+            snareEnv *= snareDecayCoef;
         }
-        l *= volume;
-        r *= volume;
     }
 
     void renderImpact (float& l, float& r) noexcept
@@ -251,6 +296,7 @@ private:
     Svf noiseL, noiseR, toneL, toneR, snareHp, crashL, crashR;
     int base = 57, coefCountdown = 0;
     bool rising = false;
+    float snareHz = 190.0f, snareDecayCoef = 0.9996f;
     float fade = 0.0f, snareEnv = 0.0f, snarePhase = 0.0f, impactAge = -1.0f, boomPhase = 0.0f;
     long long lastRollIndex = -1;
     double lastBeats = 0.0, tremPhase = 0.0;

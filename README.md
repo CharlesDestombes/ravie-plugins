@@ -19,7 +19,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
 | **Orbit** | ORBIT - Delay + Reverb | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
-| **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+| **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère ou dessiné sur une grille de 16 pas, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -979,9 +979,10 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
                                                                                 │ CURVE
    ┌───────────────────────────┬─────────────────────────────┬─────────────────┤
  SOUFFLE                     SUPERSAW                      ROULEMENT          VOLUME, WIDTH
- bruit blanc, passe-bas      5 dents de scie, monte        1/4 → 1/8 → 1/16    qui grandissent
- FROM → TO, RESO             de RISE demi-tons             → 1/32
-   └──────────── ACCEL (tremolo qui accélère) ────────────┘
+ bruit blanc, passe-bas      5 dents de scie, monte        RAMP : 1/4 → 1/8    qui grandissent
+ START → END HZ, RESO        de PITCH UP demi-tons         → 1/16 → 1/32
+                                                           GRID : 16 pas, x1 à x16
+   └─────────── TREMOLO (qui accélère) ───────────────────┘
                                    │
                       fin de la montée ─► IMPACT (grave qui tombe + crash) ─► OUTPUT ─► limiteur
 ```
@@ -997,21 +998,27 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
   cette note ; la relâcher avant la fin la coupe, sans impact.
 - **CURVE** façonne la progression : 0 = régulière, à fond = lente au début puis tout
   s'emballe sur la fin. Le volume part de -24 dB, la largeur stéréo s'ouvre avec la montée.
-- **Le roulement** frappe à la noire sur la première moitié, puis à la croche, à la
-  double-croche et à la triple-croche sur le dernier huitième (40 coups sur 4 mesures, comptés
-  par les tests), de plus en plus fort et de plus en plus aigu.
-- **ACCEL** hache souffle et supersaw avec un tremolo qui accélère de la noire à la
+- **Le roulement**, en **RAMP**, frappe à la noire sur la première moitié, puis à la croche,
+  à la double-croche et à la triple-croche sur le dernier huitième (40 coups sur 4 mesures,
+  comptés par les tests), de plus en plus fort et de plus en plus aigu.
+- En **GRID**, c'est toi qui places les coups : 16 pas étalés sur la montée (sur 4 mesures,
+  1 pas = 1 temps), chacun OFF ou 1, 2, 4, 8, 16 coups. Un seul pas en x16 = un roulement
+  intense sur ce seul temps. Le menu **PATTERNS...** remplit la grille d'un coup.
+  **BUILD** à 100 % fait grandir le roulement avec la montée ; à 0 %, il est fort dès le
+  début. **PITCH** et **DECAY** règlent la caisse claire.
+- **TREMOLO** hache souffle et supersaw avec un tremolo qui accélère de la noire à la
   triple-croche.
 - **KEY** donne la note de départ de la supersaw en AUTO ; **KEY LINK** prend la tonalité
   envoyée par Anthem.
 
 ### Astuces
 
-- Trance : **TRANCE UPLIFTER** (8 mesures, supersaw large), PHRASE 16.
-- Hardcore : **HARDCORE 16** (16 mesures, phrase de 32, montée de 4 octaves).
-- Juste l'impact sur chaque drop : **IMPACT ONLY**.
-- Ta phrase ne commence pas sur la mesure 1 ? Passe en MIDI et pose une note longue de
-  LENGTH mesures dans le clip, finie pile sur le drop.
+- Trance : **TRANCE UPLIFTER - 8 BARS** (supersaw large), DROP EVERY 16.
+- Hardcore : **HARDCORE BUILD - 16 BARS** (phrase de 32, montée de 4 octaves).
+- Un seul roulement serré juste avant le drop : **GRID - BIG ROLL ON LAST BEAT**.
+- Juste l'impact sur chaque drop : **IMPACT ONLY (NO RISE)**.
+- Ta phrase ne commence pas sur la mesure 1 ? Passe en MIDI NOTE et pose une note longue de
+  RISE LENGTH mesures dans le clip, finie pile sur le drop.
 
 ---
 
@@ -1138,7 +1145,7 @@ EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, p
 GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse plate, AUTO GAIN, LISTEN, harmoniques, extrêmes + chaque réglage d'usine
 StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
 OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité
-SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, hauteur, relâchement, saut de boucle
+SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, grille GRID (pas 16 seul = 8 coups dans le dernier temps, BUILD, PITCH), hauteur, relâchement, saut de boucle
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, limite de flashs, plein écran + captures des scènes, des effets d'image et du calque
 ```
 

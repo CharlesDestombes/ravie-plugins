@@ -48,12 +48,24 @@ public:
     static int lengthBars (int index) noexcept;
     static int phraseBars (int index) noexcept;
 
+    // --- Grille du roulement (mode GRID) : 16 pas répartis sur la montée ---
+    static const char* stepParamId (int step) noexcept;
+    struct RollPattern
+    {
+        const char* name;
+        std::array<int, surge::numRollSteps> steps;
+    };
+    static const std::vector<RollPattern>& rollPatterns();
+    void applyRollPattern (int index);       // remplit la grille et passe en GRID
+    void setRollStep (int step, int state);  // depuis l'interface (passe en GRID)
+    int getRollStep (int step) const;
+
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<int> presetIndex { -1 };
 
     // --- Affichage ---
     std::atomic<float> progress { -1.0f }, phrasePosition { -1.0f }; // -1 = pas de montée / transport arrêté
-    std::atomic<int> impacts { 0 }, baseNote { 57 };
+    std::atomic<int> impacts { 0 }, baseNote { 57 }, rollStep { -1 };
 
 private:
     void handleMidi (const juce::MidiMessage& m);

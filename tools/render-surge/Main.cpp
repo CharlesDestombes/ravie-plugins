@@ -1,7 +1,7 @@
 // SurgeRender <sortie.wav> [--ui capture.png]
 // Chaque réglage d'usine de SURGE en mode AUTO à 140 BPM : de la demi-mesure avant la montée jusqu'à
 // 2 mesures après le drop, à la suite. Puis auto-tests : calage de la montée et de l'impact sur la phrase,
-// roulement qui accélère, montée au clavier (hauteur), relâchement, transport arrêté, saut de boucle,
+// roulement qui accélère, grille de roulement (GRID), montée au clavier (hauteur), relâchement, transport arrêté, saut de boucle,
 // tonalité, stabilité.
 
 #include "PluginProcessor.h"
@@ -91,8 +91,8 @@ int main (int argc, char* argv[])
     if (uiFile.isNotEmpty())
     {
         SurgeAudioProcessor p;
-        p.loadFactoryPreset (1);
-        renderBars (p, bpm, 10.0, 3.2); // EPIC 8 BARS : aux 2/3 de la montée
+        p.loadFactoryPreset (12);
+        renderBars (p, bpm, 12.0, 2.75); // GRID - STOP THEN ROLL : aux 3/4 de la montée
         captureEditor (p, cwd.getChildFile (uiFile));
     }
 
@@ -226,6 +226,80 @@ int main (int argc, char* argv[])
             ok = ok && allFinite (r) && m <= 1.0f;
         }
         t.check (ok, "stabilite : crete max " + juce::String (db (worst), 1) + " dBFS");
+    }
+    // 9. GRID : un seul pas allumé (pas 16 en x8) sur 4 mesures à 100 BPM = 8 coups, tous dans le dernier temps
+    auto countHits = [] (const juce::AudioBuffer<float>& r, int from, int to)
+    {
+        const int w = (int) (0.004 * sr);
+        int hits = 0, lastHit = -100000;
+        for (int i = juce::jmax (4 * w, from); i + w < to; i += w / 2)
+        {
+            const float now = rms (r, i, w), before = rms (r, i - 3 * w, w);
+            if (now > 1.0e-4f && now > 2.5f * before && i - lastHit > (int) (0.04 * sr))
+            {
+                ++hits;
+                lastHit = i;
+            }
+        }
+        return hits;
+    };
+    auto gridOnly = [] (SurgeAudioProcessor& p, std::array<int, 16> grid)
+    {
+        only (p, "rlevel");
+        setParam (p.apvts, "phrase", 0.0f);
+        setParam (p.apvts, "rollmode", 1.0f);
+        for (int i = 0; i < 16; ++i)
+            setParam (p.apvts, SurgeAudioProcessor::stepParamId (i), (float) grid[(size_t) i]);
+    };
+    {
+        SurgeAudioProcessor p;
+        gridOnly (p, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4 });
+        setParam (p.apvts, "rbuild", 0.0f);
+        const int bar = barSamples (100.0);
+        const auto r = renderBars (p, 100.0, 4.0, 4.0); // la montée occupe les mesures 5 à 8
+        const int lastBeat = 4 * bar - bar / 4;
+        const float before = r.getMagnitude (0, 0, lastBeat - 10);
+        const int hits = countHits (r, lastBeat - 200, r.getNumSamples());
+        t.check (hits == 8 && before < 1.0e-4f, "GRID pas 16 en x8 : " + juce::String (hits) + " coups dans le dernier temps (attendu 8), avant "
+                                                    + juce::String (db (before), 1) + " dBFS");
+    }
+    // 10. GRID par défaut = la rampe classique : même nombre de coups que RAMP (test 2)
+    {
+        SurgeAudioProcessor p;
+        gridOnly (p, surge::defaultRollGrid());
+        const auto r = renderBars (p, 100.0, 3.9, 4.05);
+        const int hits = countHits (r, 0, r.getNumSamples());
+        t.check (std::abs (hits - 40) <= 1, "GRID par defaut : " + juce::String (hits) + " coups sur 4 mesures (attendu 40)");
+    }
+    // 11. ROLL BUILD à 0 : un coup au début de la montée sonne aussi fort qu'à la fin (à 100 %, -20 dB et plus)
+    for (const float build : { 0.0f, 1.0f })
+    {
+        SurgeAudioProcessor p;
+        gridOnly (p, { 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1 });
+        setParam (p.apvts, "rbuild", build);
+        const int bar = barSamples (100.0);
+        const auto r = renderBars (p, 100.0, 4.0, 4.0);
+        const float first = r.getMagnitude (0, 0, bar / 4), last = r.getMagnitude (0, 4 * bar - bar / 4, bar / 4);
+        const float gap = db (last) - db (first);
+        t.check (build < 0.5f ? std::abs (gap) < 3.0f : gap > 20.0f,
+                 "ROLL BUILD " + juce::String (juce::roundToInt (build * 100.0f)) + " % : 1er coup " + juce::String (db (first), 1) + " dB, dernier "
+                     + juce::String (db (last), 1) + " dB");
+    }
+    // 12. ROLL PITCH : +12 demi-tons double la fréquence du corps de la caisse claire
+    {
+        float found[2] {};
+        for (int k = 0; k < 2; ++k)
+        {
+            SurgeAudioProcessor p;
+            gridOnly (p, { 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 });
+            setParam (p.apvts, SurgeAudioProcessor::stepParamId (0), 1.0f);
+            setParam (p.apvts, "rbuild", 0.0f);
+            setParam (p.apvts, "rdecay", 0.3f);
+            setParam (p.apvts, "rpitch", k == 0 ? 0.0f : 12.0f);
+            const auto r = renderBars (p, 100.0, 4.0, 0.25);
+            found[k] = (float) dominant (r, 150.0, 500.0, 200, 4800);
+        }
+        t.check (std::abs (found[1] / found[0] - 2.0f) < 0.08f, "ROLL PITCH +12 : " + juce::String (found[0], 1) + " -> " + juce::String (found[1], 1) + " Hz");
     }
     std::cout << (t.failures == 0 ? "TESTS SURGE OK" : "ECHECS SURGE") << "\n";
     return std::isfinite (peak) && peak < 4.0f && t.failures == 0 ? 0 : 2;

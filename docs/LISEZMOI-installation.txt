@@ -945,8 +945,12 @@ Instrument : mets-le sur une piste MIDI. En AUTO, il n'a besoin d'aucune note : 
 montées arrivent toutes seules pendant la lecture.
 
 EN-TETE
-  < USINE... >    EPIC 8 BARS, SNARE BUILD, WHITE NOISE SWEEP, GABBER ALARM, SHORT FILL,
-                  HARDCORE 16, TRANCE UPLIFTER, IMPACT ONLY.
+  < USINE... >    Le nom dit le style et la durée de la montée : INIT - 4 BARS, EPIC BUILD -
+                  8 BARS, SNARE BUILD, NOISE SWEEP ONLY, GABBER ALARM - 2 BARS, SHORT FILL -
+                  1 BAR, HARDCORE BUILD - 16 BARS, TRANCE UPLIFTER - 8 BARS, IMPACT ONLY.
+                  Ceux qui commencent par GRID utilisent la grille du roulement : BIG ROLL ON
+                  LAST BEAT (un seul roulement serré sur le dernier temps), ROLLS ON BEAT 8 +
+                  16, LOW PULSE + FILL, STOP THEN ROLL, OFFBEAT STUTTER - 2 BARS.
 
 RISE
   Les courbes de la montée : volume (fond violet), filtre du souffle (violet), hauteur de la
@@ -954,36 +958,53 @@ RISE
   s'allume à l'impact. En AUTO, la ligne du haut dit à quelle mesure de la phrase on est et
   dans combien de mesures tombe le drop.
 
+SNARE ROLL (le roulement de caisse claire)
+  ROLL MODE       RAMP (défaut) : le roulement accélère tout seul (noires, croches, doubles
+                  puis triples-croches sur la fin).
+                  GRID : tu choisis où tombent les coups, dans 16 pas étalés sur la montée.
+  STEPS           La grille de 16 pas. Sur une montée de 4 mesures, 1 pas = 1 temps (1 mesure
+                  = 1 croche... voir la ligne d'aide sous la grille). Clic sur un pas :
+                  x1 (un coup) > x2 > x4 > x8 > x16 (roulement très serré) > OFF. Glisser
+                  recopie le même réglage sur les pas voisins. Cliquer la grille en RAMP passe
+                  en GRID. Exemple : tout en OFF sauf le pas 16 en x16 = un roulement intense
+                  sur le seul dernier temps avant le drop.
+  PATTERNS...     Motifs tout faits pour la grille : CRESCENDO (la rampe classique), ONE BIG
+                  ROLL ON STEP 16, ROLLS ON STEPS 15 + 16, ROLLS ON STEPS 8 + 16, ONE HIT PER
+                  BAR + FILL, OFFBEAT STUTTER, STEADY 16THS, STOP THEN ROLL, CLEAR.
+  LEVEL           Volume du roulement (0 = pas de roulement).
+  PITCH           Hauteur de la caisse claire, -12 à +12 demi-tons.
+  DECAY           Durée de chaque coup : court = sec et serré, long = plus de corps.
+  BUILD           100 % (défaut) : le roulement grandit avec la montée, discret au début.
+                  0 % : fort tout de suite, pour qu'un roulement placé tôt s'entende.
+
 TRIGGER
   TRIGGER         AUTO (défaut) : la montée remplit les dernières mesures de chaque phrase,
                   l'impact tombe sur la mesure 1 de la phrase suivante.
-                  MIDI : une note lance la montée (elle donne la note de départ de la
+                  MIDI NOTE : une note lance la montée (elle donne la note de départ de la
                   supersaw) ; la relâcher avant la fin la coupe, sans impact.
-  LENGTH          Durée de la montée : 1, 2, 4, 8 ou 16 mesures (défaut 4).
-  PHRASE          (AUTO) Longueur d'une phrase : 8, 16 ou 32 mesures (défaut 16). Les phrases
-                  partent de la mesure 1 du projet. Sinon, passe en MIDI.
-  KEY             (AUTO) Note de départ de la supersaw (défaut A).
+  RISE LENGTH     Durée de la montée : 1, 2, 4, 8 ou 16 mesures (défaut 4).
+  DROP EVERY      (AUTO) Un drop toutes les 8, 16 ou 32 mesures (défaut 16). Les phrases
+                  partent de la mesure 1 du projet. Sinon, passe en MIDI NOTE.
+  START NOTE      (AUTO) Note de départ de la supersaw (défaut A).
   KEY LINK        (AUTO) Prend la tonalité envoyée par Anthem.
-  CURVE           0 = montée régulière ; à fond = lente puis tout s'emballe à la fin.
+  BUILD CURVE     0 = montée régulière ; à fond = lente puis tout s'emballe à la fin.
 
-IMPACT
-  LEVEL / DECAY   Volume et durée de l'impact (grave qui tombe + crash). LEVEL à 0 = pas
+IMPACT ON THE DROP
+  LEVEL / LENGTH  Volume et durée de l'impact (grave qui tombe + crash). LEVEL à 0 = pas
                   d'impact.
 
-NOISE
+NOISE SWEEP
   LEVEL           Volume du souffle (bruit blanc filtré).
-  FROM / TO       Fréquence du filtre au début et à la fin de la montée.
+  START / END HZ  Fréquence du filtre au début et à la fin de la montée.
   RESO            Résonance : le sifflement qui monte.
 
-SUPERSAW
+SUPERSAW RISE
   LEVEL           Volume de la supersaw (5 dents de scie).
-  RISE            De combien elle monte, 0 à 48 demi-tons (défaut 24 = deux octaves).
+  PITCH UP        De combien elle monte, 0 à 48 demi-tons (défaut 24 = deux octaves).
   DETUNE          Désaccord des dents de scie.
 
 MOTION
-  ROLL            Roulement de caisse claire : noires, puis croches, doubles et
-                  triples-croches sur la fin.
-  ACCEL           Tremolo qui accélère sur toute la montée.
+  TREMOLO         Tremolo qui accélère sur toute la montée (hache souffle et supersaw).
   WIDTH           Largeur stéréo atteinte à la fin.
 
 OUT
