@@ -1,5 +1,7 @@
 #include "PluginEditor.h"
 
+#include <ravie/ui/EditorShell.h>
+
 using namespace ravie::ui;
 
 namespace verdict::ui
@@ -58,6 +60,63 @@ void drawRemarks (juce::Graphics& g, juce::Rectangle<float> r, const std::vector
 }
 
 //==============================================================================
+// Titres et légendes : chaque graphique dit clairement quelle musique il montre.
+
+/** Le mix analysé : le son de la piste où VERDICT est inséré (en général le Master). */
+juce::String mixLabel (const VerdictAudioProcessor& p)
+{
+    const auto name = p.trackName.trim();
+    return name.isEmpty() || name == "MA TRACK" ? juce::String ("TON MIX") : "TON MIX (" + name.toUpperCase() + ")";
+}
+
+/** Nom court de la cible de comparaison : la référence active (avec sa région) ou le profil. */
+juce::String targetLabel (VerdictAudioProcessor& p)
+{
+    if (p.apvts.getRawParameterValue ("target")->load() > 0.5f)
+        return "PROFIL " + p.getProfileName().toUpperCase();
+    const int slot = p.getActiveSlot();
+    auto name = p.getSlotName (slot).toUpperCase();
+    if (name.isEmpty())
+        return "REF " + juce::String (slot + 1) + " (VIDE)";
+    if (name.length() > 30)
+        name = name.substring (0, 28) + "..";
+    juce::String s = "REF " + juce::String (slot + 1) + " : " + name;
+    const float rs = p.regionStart.load(), re = p.regionEnd.load();
+    if (rs > 0.002f || re < 0.998f)
+        s << " (REGION " << juce::roundToInt (rs * 100.0f) << "-" << juce::roundToInt (re * 100.0f) << " %)";
+    return s;
+}
+
+struct LegendItem
+{
+    juce::Colour colour;
+    juce::String label;
+};
+
+/** Titre du graphique en haut à gauche, légende (pastilles de couleur) en haut à droite. */
+void drawChartHeader (juce::Graphics& g, juce::Rectangle<float> area, const juce::String& title, const std::vector<LegendItem>& legend = {})
+{
+    auto row = area.reduced (8.0f, 4.0f).removeFromTop (13.0f);
+    g.setColour (background.withAlpha (0.8f)); // lisible même sur un spectrogramme très lumineux
+    g.fillRect (area.reduced (1.0f).removeFromTop (20.0f));
+    g.setFont (monoFont (9.0f));
+    for (auto it = legend.rbegin(); it != legend.rend(); ++it)
+    {
+        const float w = juce::GlyphArrangement::getStringWidth (g.getCurrentFont(), it->label) + 4.0f;
+        auto item = row.removeFromRight (w);
+        g.setColour (textDim);
+        g.drawText (it->label, item, juce::Justification::centredLeft, false);
+        auto chip = row.removeFromRight (14.0f).withSizeKeepingCentre (9.0f, 9.0f);
+        g.setColour (it->colour);
+        g.fillRect (chip);
+        row.removeFromRight (10.0f);
+    }
+    g.setColour (highlight);
+    g.setFont (monoFont (10.0f, true));
+    g.drawText (title, row, juce::Justification::centredLeft, true);
+}
+
+//==============================================================================
 /** Forme d'onde de la référence + région de comparaison (glisser pour la choisir). */
 class RefWaveform : public juce::Component
 {
@@ -104,9 +163,8 @@ public:
                 g.setColour (accent);
                 g.fillRect (juce::Rectangle<float> (r.getX() + pos * r.getWidth() - 1.0f, r.getY(), 2.0f, r.getHeight()));
             }
-            g.setColour (textDim);
-            g.setFont (monoFont (9.0f));
-            g.drawText ("GLISSE POUR CHOISIR LA REGION (EX. LE DROP)", r.reduced (6, 3), juce::Justification::topRight);
+            drawChartHeader (g, r, "FORME D'ONDE DE LA REFERENCE " + juce::String (processor.getActiveSlot() + 1) + " : " + ref->name.toUpperCase(),
+                             { { accent.withAlpha (0.5f), "GLISSE POUR CHOISIR LA REGION (EX. LE DROP)" } });
         }
         g.setColour (outlineStrong);
         g.drawRect (r, 1.0f);
@@ -141,7 +199,7 @@ class ComparePage : public Page
 {
 public:
     explicit ComparePage (VerdictAudioProcessor& p)
-        : Page (p), waveform (p), targetSelector (*p.apvts.getParameter ("target"), 2)
+        : Page (p, 30.0), waveform (p), targetSelector (*p.apvts.getParameter ("target"), 2)
     {
         loadButton.onClick = [this] { chooseReference(); };
         buildButton.onClick = [this] { buildProfile(); };
@@ -198,7 +256,7 @@ public:
         gainArea = r.removeFromTop (20);
         r.removeFromTop (8);
         auto targetRow = r.removeFromTop (30);
-        targetLabel = targetRow.removeFromLeft (70);
+        targetArea = targetRow.removeFromLeft (70);
         targetSelector.setBounds (targetRow.removeFromLeft (240));
         targetRow.removeFromLeft (12);
         buildButton.setBounds (targetRow.removeFromLeft (200));
@@ -220,7 +278,7 @@ public:
         g.setColour (text);
         g.drawText (processor.getStatus(), statusArea, juce::Justification::centredLeft);
         g.setColour (textDim);
-        g.drawText ("CIBLE", targetLabel, juce::Justification::centredLeft);
+        g.drawText ("CIBLE", targetArea, juce::Justification::centredLeft);
         g.drawText ("PROFIL : " + processor.getProfileName() + "  (DOCUMENTS/RAVIE/VERDICT PROFILES)", profileArea, juce::Justification::centredLeft);
 
         // Alignement de volume
@@ -253,13 +311,22 @@ public:
             g.drawText ((db > 0 ? "+" : "") + juce::String ((int) db), juce::Rectangle<float> (chart.getX(), yFor (db) - 6, 30, 12),
                         juce::Justification::centredRight);
         }
+        smoother.nextFrame();
         if (mix.valid && target.valid)
         {
+            // les barres rejoignent la nouvelle mesure en douceur
+            const float k = smoother.coefficient (0.15f);
+            for (int i = 0; i < numThirds; ++i)
+            {
+                const float d = mix.thirdsDb[(size_t) i] - target.thirdsDb[(size_t) i];
+                shownDiff[(size_t) i] = primed ? shownDiff[(size_t) i] + (d - shownDiff[(size_t) i]) * k : d;
+            }
+            primed = true;
             const float w = plot.getWidth() / (float) numThirds;
             for (int i = 0; i < numThirds; ++i)
             {
                 const float tol = std::max (2.5f, target.thirdsStd[(size_t) i]);
-                const float d = mix.thirdsDb[(size_t) i] - target.thirdsDb[(size_t) i];
+                const float d = shownDiff[(size_t) i];
                 auto col = juce::Rectangle<float> (plot.getX() + (float) i * w, plot.getY(), w, plot.getHeight()).reduced (2.0f, 0.0f);
                 g.setColour (juce::Colour (0xff3ddc84).withAlpha (0.12f)); // zone de tolérance
                 g.fillRect (col.withTop (yFor (tol)).withBottom (yFor (-tol)));
@@ -277,6 +344,7 @@ public:
         }
         else
         {
+            primed = false;
             g.setColour (textDim);
             g.setFont (monoFont (12.0f, true));
             g.drawText (target.valid ? "LANCE LA LECTURE POUR ANALYSER TON MIX" : "CHOISIS UNE CIBLE : REFERENCE CHARGEE OU PROFIL DE GENRE",
@@ -307,10 +375,9 @@ public:
                 g.fillEllipse (x - 4.0f, yFor (eqMoveResponse (m, m.centreIndex)) - 4.0f, 8.0f, 8.0f);
             }
         }
-        g.setColour (textDim);
-        g.setFont (monoFont (9.0f));
-        g.drawText ("ECART MIX - CIBLE PAR TIERS D'OCTAVE (APRES ALIGNEMENT DE LOUDNESS), ZONE VERTE = TOLERANCE, LIGNE BLANCHE = EQ SUGGEREE",
-                    chart.reduced (6, 3), juce::Justification::topLeft);
+        drawChartHeader (g, chart, "ECART " + mixLabel (processor) + " - " + targetLabel (processor) + " (TIERS D'OCTAVE, MEME VOLUME)",
+                         { { accent, "AU-DESSUS = TON MIX A PLUS" }, { juce::Colour (0xff3ddc84).withAlpha (0.5f), "TOLERANCE" },
+                           { highlight, "EQ SUGGEREE" } });
         g.setColour (outlineStrong);
         g.drawRect (chart, 1.0f);
 
@@ -404,8 +471,11 @@ private:
         snapshotButton { "PHOTO DU MIX" };
     std::array<juce::TextButton, VerdictAudioProcessor::numRefSlots> slotButtons;
     std::unique_ptr<juce::FileChooser> chooser, saver;
-    juce::Rectangle<int> statusArea, gainArea, targetLabel, profileArea, chartArea, remarksArea, eqArea;
+    juce::Rectangle<int> statusArea, gainArea, targetArea, profileArea, chartArea, remarksArea, eqArea;
     juce::String snapshotInfo;
+    DisplaySmoother smoother;
+    std::array<float, numThirds> shownDiff {};
+    bool primed = false;
 };
 
 //==============================================================================
@@ -426,6 +496,23 @@ public:
         const auto snap = processor.analyzer.getSnapshot();
         const auto target = processor.getTarget();
         const float lufs = processor.integrated.load() > -70.0f ? processor.integrated.load() : -14.0f;
+
+        // Lissage d'affichage : le spectre suit l'analyse sans à-coups
+        smoother.nextFrame();
+        {
+            const float kFast = smoother.coefficient (0.045f), kSlow = smoother.coefficient (0.3f);
+            for (int i = 0; i < numDisplayBins; ++i)
+            {
+                auto& f = shownFast[(size_t) i];
+                f += (snap.fastDb[(size_t) i] - f) * kFast;
+                if (snap.average.valid)
+                    shownAverage[(size_t) i] += (snap.average.curveDb[(size_t) i] - shownAverage[(size_t) i]) * (averagePrimed ? kSlow : 1.0f);
+            }
+            if (snap.average.valid)
+                for (int b = 0; b < numBands; ++b)
+                    shownBands[(size_t) b] += (snap.average.bandsDb[(size_t) b] - shownBands[(size_t) b]) * (averagePrimed ? kSlow : 1.0f);
+            averagePrimed = snap.average.valid;
+        }
 
         // --- Spectre ---
         g.setColour (background);
@@ -449,6 +536,7 @@ public:
                 const float x = xForHz (plot, displayBinHz (i)), y = yFor (valueAt (i));
                 if (i == 0) p.startNewSubPath (x, y); else p.lineTo (x, y);
             }
+            p = p.createPathWithRoundedCorners (3.0f);
             if (filled)
             {
                 auto f = p;
@@ -459,15 +547,17 @@ public:
                 g.fillPath (f);
             }
             g.setColour (c);
-            g.strokePath (p, juce::PathStrokeType (thickness));
+            g.strokePath (p, juce::PathStrokeType (thickness, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         };
         if (target.valid)
             curve ([&] (int i) { return target.curveDb[(size_t) i] + lufs; }, highlight.withAlpha (0.7f), 1.5f, false);
         if (snap.average.valid)
-            curve ([&] (int i) { return snap.average.curveDb[(size_t) i] + lufs; }, accentBright.withAlpha (0.8f), 1.2f, false);
-        curve ([&] (int i) { return snap.fastDb[(size_t) i]; }, accent, 1.8f, true);
-        g.setColour (textDim);
-        g.drawText ("VIOLET = TEMPS REEL   VIOLET CLAIR = MOYENNE DU MIX   BLANC = CIBLE", specArea.reduced (6, 3), juce::Justification::topLeft);
+            curve ([&] (int i) { return shownAverage[(size_t) i] + lufs; }, accentBright.withAlpha (0.8f), 1.2f, false);
+        curve ([&] (int i) { return shownFast[(size_t) i]; }, accent, 1.8f, true);
+        std::vector<LegendItem> legend { { accent, "TEMPS REEL" }, { accentBright, "MOYENNE" } };
+        if (target.valid)
+            legend.push_back ({ highlight, targetLabel (processor) });
+        drawChartHeader (g, specArea, "SPECTRE DE " + mixLabel (processor), legend);
         g.setColour (outlineStrong);
         g.drawRect (specArea, 1.0f);
 
@@ -488,7 +578,7 @@ public:
             }
             if (snap.average.valid)
             {
-                const float v = snap.average.bandsDb[(size_t) b];
+                const float v = shownBands[(size_t) b];
                 const bool inZone = ! target.valid || std::abs (v - target.bandsDb[(size_t) b]) <= 2.0f;
                 g.setColour (inZone ? accent : severityColour (Severity::warning));
                 g.fillRect (col.withTop (yRel (v)).withBottom (inner.getBottom()).reduced (4.0f, 0.0f));
@@ -497,29 +587,53 @@ public:
             g.drawText (bands()[(size_t) b].shortName, juce::Rectangle<float> (col.getX() - 6, inner.getBottom() + 4, col.getWidth() + 12, 12),
                         juce::Justification::centred);
         }
-        g.drawText ("ENERGIE PAR BANDE (ZONE VERTE = CIBLE +/- 2 DB)", bandsArea.reduced (6, 3), juce::Justification::topLeft);
+        drawChartHeader (g, bandsArea, "BANDES : " + mixLabel (processor), { { juce::Colour (0xff3ddc84).withAlpha (0.6f), "CIBLE +/-2 DB" } });
         g.setColour (outlineStrong);
         g.drawRect (bandsArea, 1.0f);
 
-        // --- Spectrogramme ---
-        processor.analyzer.copySpectrogram (spectro);
-        const int w = (int) spectroArea.getWidth(), h = (int) spectroArea.getHeight();
-        if (w > 0 && h > 0)
+        // --- Spectrogramme : défile en continu (la colonne la plus récente glisse depuis la droite) ---
+        const auto written = processor.analyzer.copySpectrogram (spectro);
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (image.getWidth() != spectrogramColumns || image.getHeight() != spectrogramRows)
         {
-            if (image.getWidth() != spectrogramColumns || image.getHeight() != spectrogramRows)
-                image = juce::Image (juce::Image::RGB, spectrogramColumns, spectrogramRows, true);
+            image = juce::Image (juce::Image::RGB, spectrogramColumns, spectrogramRows, true);
+            for (int v = 0; v < 256; ++v)
+            {
+                const float x = (float) v / 255.0f;
+                palette[(size_t) v] = x < 0.5f ? background.interpolatedWith (accent, x * 2.0f) : accent.interpolatedWith (highlight, (x - 0.5f) * 2.0f);
+            }
+            lastWritten = -1;
+        }
+        if (written != lastWritten)
+        {
+            lastWritten = written;
+            lastColumnMs = now;
+            juce::Image::BitmapData px (image, juce::Image::BitmapData::writeOnly);
             for (int c = 0; c < spectrogramColumns; ++c)
                 for (int row = 0; row < spectrogramRows; ++row)
-                {
-                    const float v = spectro[(size_t) (c * spectrogramRows + row)] / 255.0f;
-                    const auto colr = v < 0.5f ? background.interpolatedWith (accent, v * 2.0f) : accent.interpolatedWith (highlight, (v - 0.5f) * 2.0f);
-                    image.setPixelAt (c, spectrogramRows - 1 - row, colr);
-                }
-            g.drawImage (image, spectroArea, juce::RectanglePlacement::stretchToFit);
+                    px.setPixelColour (c, spectrogramRows - 1 - row, palette[spectro[(size_t) (c * spectrogramRows + row)]]);
         }
-        g.setColour (textDim);
-        g.drawText ("SPECTROGRAMME (20 HZ EN BAS, 20 KHZ EN HAUT) : UNE RESONANCE QUI REVIENT = UNE LIGNE QUI CLIGNOTE",
-                    spectroArea.reduced (6, 3), juce::Justification::topLeft);
+        if (spectroArea.getWidth() > 1.0f && spectroArea.getHeight() > 1.0f)
+        {
+            const float colW = spectroArea.getWidth() / (float) (spectrogramColumns - 1);
+            const float frac = (float) juce::jlimit (0.0, 1.0, (now - lastColumnMs) / 1000.0 / processor.analyzer.getDisplayPeriod());
+            juce::Graphics::ScopedSaveState save (g);
+            g.reduceClipRegion (spectroArea.toNearestInt());
+            g.setImageResamplingQuality (juce::Graphics::lowResamplingQuality);
+            g.drawImage (image, juce::Rectangle<float> (spectroArea.getRight() - frac * colW - (float) (spectrogramColumns - 1) * colW, spectroArea.getY(),
+                                                        (float) spectrogramColumns * colW, spectroArea.getHeight()),
+                         juce::RectanglePlacement::stretchToFit);
+        }
+        drawChartHeader (g, spectroArea, "SPECTROGRAMME DE " + mixLabel (processor) + " (~30 S, GRAVE EN BAS)",
+                         { { highlight, "FORT" }, { accent, "MOYEN" } });
+        {
+            auto noteRow = spectroArea.reduced (1.0f).removeFromBottom (16.0f).withWidth (360.0f);
+            g.setColour (background.withAlpha (0.8f));
+            g.fillRect (noteRow);
+            g.setColour (textDim);
+            g.setFont (monoFont (9.0f));
+            g.drawText ("UNE RESONANCE QUI REVIENT = UNE LIGNE QUI CLIGNOTE", noteRow.withTrimmedLeft (7.0f), juce::Justification::centredLeft);
+        }
         g.setColour (outlineStrong);
         g.drawRect (spectroArea, 1.0f);
     }
@@ -527,6 +641,14 @@ public:
 private:
     std::vector<uint8_t> spectro;
     juce::Image image;
+    std::array<juce::Colour, 256> palette;
+    long long lastWritten = -1;
+    double lastColumnMs = 0.0;
+    DisplaySmoother smoother;
+    std::array<float, numDisplayBins> shownFast = [] { std::array<float, numDisplayBins> a {}; a.fill (-120.0f); return a; }();
+    std::array<float, numDisplayBins> shownAverage {};
+    std::array<float, numBands> shownBands {};
+    bool averagePrimed = false;
 };
 
 //==============================================================================
@@ -560,7 +682,8 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (16);
-        metersArea = r.removeFromTop (150);
+        metersTitle = r.removeFromTop (18);
+        metersArea = r.removeFromTop (138);
         r.removeFromTop (12);
         auto bottom = r;
         platformArea = bottom.removeFromRight (520);
@@ -589,6 +712,10 @@ public:
         // Valeurs de la cible (référence ou profil) pour PLR, à titre de comparaison
         const auto target = processor.getTarget();
         const float targetPlr = target.valid && target.lufs > -70.0f ? target.truePeak - target.lufs : -1000.0f;
+        g.setColour (highlight);
+        g.setFont (monoFont (10.0f, true));
+        g.drawText ("LOUDNESS DE " + mixLabel (processor) + " (LA REFERENCE N'EST PAS MESUREE ICI)", metersTitle.withTrimmedLeft (4),
+                    juce::Justification::centredLeft, true);
         auto r = metersArea.toFloat();
         const float w = r.getWidth() / 8.0f;
         for (int i = 0; i < 8; ++i)
@@ -656,7 +783,7 @@ public:
             if (! started) { p.startNewSubPath (x, yFor (v)); started = true; } else p.lineTo (x, yFor (v));
         }
         g.setColour (accentBright);
-        g.strokePath (p, juce::PathStrokeType (2.0f));
+        g.strokePath (p, juce::PathStrokeType (2.0f, juce::PathStrokeType::curved, juce::PathStrokeType::rounded));
         g.setColour (textDim);
         if (song)
         {
@@ -684,7 +811,7 @@ public:
                 if (m > loud) { loud = m; loudAt = i; }
                 if (m < quiet) { quiet = m; quietAt = i; }
             }
-            juce::String info = "CARTE DU MORCEAU (SHORT TERM PAR SECONDE DE LECTURE)";
+            juce::String info = "CARTE DU MORCEAU : " + mixLabel (processor) + " (SHORT TERM PAR SECONDE)";
             if (loud > -100.0f && quiet < 100.0f)
             {
                 auto mmss = [] (int t) { return juce::String (t / 60) + ":" + juce::String (t % 60).paddedLeft ('0', 2); };
@@ -698,12 +825,11 @@ public:
                     g.fillRect (juce::Rectangle<float> (x0, plot.getY(), x1 - x0, plot.getHeight()));
                 }
             }
-            g.setColour (textDim);
-            g.drawText (info, h.reduced (6, 4), juce::Justification::topLeft);
+            drawChartHeader (g, h, info);
         }
         else
-            g.drawText (songView ? "CARTE DU MORCEAU : LANCE LA LECTURE DANS ABLETON" : "SHORT TERM SUR 60 S (POINTILLES = CIBLE SPOTIFY)",
-                        h.reduced (6, 4), juce::Justification::topLeft);
+            drawChartHeader (g, h, songView ? "CARTE DU MORCEAU : LANCE LA LECTURE DANS ABLETON" : "SHORT TERM DE " + mixLabel (processor) + " SUR 60 S",
+                             { { accentBright, mixLabel (processor) }, { juce::Colour (0xff3ddc84).withAlpha (0.6f), "CIBLE SPOTIFY" } });
         g.setColour (outlineStrong);
         g.drawRect (h, 1.0f);
 
@@ -769,7 +895,7 @@ private:
     }
 
     juce::OwnedArray<juce::Label> editors;
-    juce::Rectangle<int> metersArea, historyArea, platformArea;
+    juce::Rectangle<int> metersTitle, metersArea, historyArea, platformArea;
 };
 
 //==============================================================================
@@ -813,31 +939,50 @@ public:
                 writePoint = (writePoint + 1) % (int) points.size();
             }
         }
-        g.setColour (accentBright.withAlpha (0.55f));
-        for (auto& pt : points)
-            g.fillRect (juce::Rectangle<float> (1.6f, 1.6f).withCentre ({ c.x + juce::jlimit (-1.0f, 1.0f, pt.x) * rad, c.y - juce::jlimit (-1.0f, 1.0f, pt.y) * rad }));
+        // Persistance : les points les plus récents sont les plus lumineux, les anciens s'effacent
+        constexpr int groups = 8;
+        const int total = (int) points.size(), perGroup = total / groups;
+        for (int grp = 0; grp < groups; ++grp)
+        {
+            g.setColour (accentBright.withAlpha (0.08f + 0.62f * (float) (grp + 1) / (float) groups));
+            for (int k = 0; k < perGroup; ++k)
+            {
+                const auto& pt = points[(size_t) ((writePoint + grp * perGroup + k) % total)];
+                g.fillRect (juce::Rectangle<float> (1.6f, 1.6f).withCentre ({ c.x + juce::jlimit (-1.0f, 1.0f, pt.x) * rad, c.y - juce::jlimit (-1.0f, 1.0f, pt.y) * rad }));
+            }
+        }
+        drawChartHeader (g, scope, "VECTORSCOPE : " + mixLabel (processor));
         g.setColour (outlineStrong);
         g.drawRect (scope, 1.0f);
 
         // --- Corrélation ---
         const auto snap = processor.analyzer.getSnapshot();
-        auto corr = r.removeFromTop (70.0f);
+        auto corr = r.removeFromTop (76.0f);
         g.setColour (panelLight);
         g.fillRect (corr);
-        auto bar = corr.reduced (16.0f, 28.0f).withTrimmedTop (6.0f);
+        drawChartHeader (g, corr.reduced (8.0f, 4.0f), "CORRELATION DE PHASE DE " + mixLabel (processor) + " : " + juce::String (snap.correlation, 2)
+                                                          + "  (MIN " + juce::String (snap.correlationMin, 2) + ")",
+                         { { highlight, "MINIMUM" } });
+        auto bar = juce::Rectangle<float> (corr.getX() + 16.0f, corr.getY() + 32.0f, corr.getWidth() - 32.0f, 16.0f);
         g.setColour (background);
         g.fillRect (bar);
-        const float x0 = bar.getCentreX(), xv = bar.getX() + (snap.correlation + 1.0f) * 0.5f * bar.getWidth();
-        g.setColour (snap.correlation < 0.0f ? severityColour (Severity::problem) : accent);
-        g.fillRect (juce::Rectangle<float> (juce::jmin (x0, xv), bar.getY(), std::abs (xv - x0), bar.getHeight()));
+        const float x0 = bar.getCentreX();
+        smoother.nextFrame();
+        shownCorrelation += (snap.correlation - shownCorrelation) * smoother.coefficient (0.08f);
+        const float xs = bar.getX() + (shownCorrelation + 1.0f) * 0.5f * bar.getWidth();
+        g.setColour (shownCorrelation < 0.0f ? severityColour (Severity::problem) : accent);
+        g.fillRect (juce::Rectangle<float> (juce::jmin (x0, xs), bar.getY(), std::abs (xs - x0), bar.getHeight()));
         const float xm = bar.getX() + (snap.correlationMin + 1.0f) * 0.5f * bar.getWidth();
         g.setColour (highlight);
         g.fillRect (juce::Rectangle<float> (xm - 1.0f, bar.getY() - 3.0f, 2.0f, bar.getHeight() + 6.0f));
-        g.setColour (textDim);
-        g.setFont (monoFont (10.0f, true));
-        g.drawText ("CORRELATION DE PHASE : " + juce::String (snap.correlation, 2) + "   (MIN " + juce::String (snap.correlationMin, 2)
-                        + ")    -1 = OPPOSITION    0 = TRES LARGE    +1 = MONO",
-                    corr.reduced (16.0f, 8.0f).removeFromTop (14.0f), juce::Justification::topLeft);
+        {
+            auto scale = juce::Rectangle<float> (bar.getX(), bar.getBottom() + 4.0f, bar.getWidth(), 12.0f);
+            g.setColour (textDim);
+            g.setFont (monoFont (9.0f));
+            g.drawText ("-1 OPPOSITION DE PHASE", scale, juce::Justification::centredLeft);
+            g.drawText ("0 TRES LARGE", scale, juce::Justification::centred);
+            g.drawText ("+1 MONO", scale, juce::Justification::centredRight);
+        }
         r.removeFromTop (12.0f);
 
         // --- Largeur et compatibilité mono par bande ---
@@ -845,7 +990,13 @@ public:
         g.setColour (panelLight);
         g.fillRect (widthArea);
         g.setColour (textDim);
-        g.drawText ("LARGEUR STEREO PAR BANDE (SIDE / MID) ET PERTE EN MONO", widthArea.reduced (16.0f, 8.0f).removeFromTop (14.0f), juce::Justification::topLeft);
+        {
+            const auto tgt = processor.getTarget();
+            std::vector<LegendItem> legend { { accent, mixLabel (processor) } };
+            if (tgt.valid)
+                legend.push_back ({ highlight, targetLabel (processor) });
+            drawChartHeader (g, widthArea.reduced (8.0f, 4.0f), "LARGEUR STEREO PAR BANDE ET PERTE EN MONO", legend);
+        }
         auto rows = widthArea.reduced (16.0f, 34.0f);
         const float rowH = rows.getHeight() / (float) numBands;
         const auto target = processor.getTarget();
@@ -877,26 +1028,29 @@ public:
         }
         g.setColour (textDim);
         g.setFont (monoFont (9.0f));
-        g.drawText ("TRAIT BLANC = LARGEUR DE LA CIBLE. EN CLUB, LE GRAVE EST SOUVENT EN MONO : SUB ET BASSES DOIVENT RESTER ETROITS.",
+        g.drawText ("EN CLUB, LE GRAVE EST SOUVENT EN MONO : SUB ET BASSES DOIVENT RESTER ETROITS.",
                     widthArea.reduced (16.0f, 6.0f), juce::Justification::bottomLeft);
     }
 
 private:
     std::array<juce::Point<float>, 2048> points {};
     int writePoint = 0;
+    DisplaySmoother smoother;
+    float shownCorrelation = 1.0f;
 };
 
 //==============================================================================
 class SystemsPage : public Page
 {
 public:
-    using Page::Page;
+    explicit SystemsPage (VerdictAudioProcessor& p) : Page (p, 15.0) {}
 
     void paint (juce::Graphics& g) override
     {
         const int selected = (int) processor.apvts.getRawParameterValue ("system")->load();
         auto r = getLocalBounds().reduced (16).toFloat();
         auto note = r.removeFromBottom (54.0f);
+
         const float w = r.getWidth() / 3.0f, h = r.getHeight() / 3.0f;
         for (int i = 0; i < 9; ++i)
         {
@@ -918,8 +1072,13 @@ public:
             if (i > 0)
             {
                 g.setColour (on ? highlight : accentBright);
-                g.drawFittedText ("> " + juce::String (s.reveals).toUpperCase(), inner.toNearestInt(), juce::Justification::topLeft, 3);
+                g.setFont (monoFont (11.0f, true));
+                g.drawFittedText ("> " + juce::String (s.reveals).toUpperCase(), inner.removeFromTop (30.0f).toNearestInt(), juce::Justification::topLeft, 2);
             }
+            // Sur quoi se concentrer dans le mix avec ce système
+            g.setColour (on ? highlight : text);
+            g.setFont (monoFont (11.0f));
+            g.drawFittedText (s.focus, inner.toNearestInt(), juce::Justification::topLeft, 4, 1.0f);
         }
         g.setColour (textDim);
         g.setFont (monoFont (10.0f));
@@ -1026,7 +1185,7 @@ private:
 class ReportPage : public Page
 {
 public:
-    explicit ReportPage (VerdictAudioProcessor& p) : Page (p), card (p)
+    explicit ReportPage (VerdictAudioProcessor& p) : Page (p, 10.0), card (p)
     {
         addAndMakeVisible (card);
         nameEditor.setText (processor.trackName, juce::dontSendNotification);
@@ -1094,6 +1253,59 @@ public:
 } // namespace verdict::ui
 
 //==============================================================================
+namespace
+{
+/**
+    Fenêtre flottante : une vraie fenêtre Windows, indépendante de celle qu'Ableton gère pour le plug-in.
+    Quand on sélectionne une autre piste, Ableton cache la fenêtre du plug-in (option "Auto-Hide Plug-In Windows"),
+    mais pas celle-ci. Elle contient une interface VERDICT complète (barre de presets, zoom compris).
+*/
+class FloatingVerdictWindow : public juce::DocumentWindow
+{
+public:
+    explicit FloatingVerdictWindow (VerdictAudioProcessor& p)
+        : juce::DocumentWindow ("RAVIE VERDICT", ravie::ui::colours::background, juce::DocumentWindow::minimiseButton | juce::DocumentWindow::closeButton),
+          processor (p)
+    {
+        auto* shell = new ravie::ui::EditorShell<VerdictAudioProcessorEditor> (p);
+        shell->getInner().setFloating (true);
+        setUsingNativeTitleBar (true);
+        setContentOwned (shell, true); // la fenêtre suit la taille de l'interface (coin de zoom compris)
+        setResizable (false, false);
+        setAlwaysOnTop (true);         // sinon Ableton la recouvre dès qu'on clique dans le Live Set
+        centreWithSize (getWidth(), getHeight());
+        setVisible (true);
+        toFront (true);
+    }
+
+    void closeButtonPressed() override { VerdictAudioProcessorEditor::closeFloatingWindow (processor); }
+
+private:
+    VerdictAudioProcessor& processor;
+};
+} // namespace
+
+void VerdictAudioProcessorEditor::openFloatingWindow (VerdictAudioProcessor& p)
+{
+    if (auto* w = p.floatingWindow.get())
+    {
+        w->toFront (true);
+        return;
+    }
+    p.floatingWindow = std::make_unique<FloatingVerdictWindow> (p);
+}
+
+void VerdictAudioProcessorEditor::closeFloatingWindow (VerdictAudioProcessor& p)
+{
+    // Détruite au prochain passage de la boucle : on peut être appelé depuis un bouton de la fenêtre elle-même
+    auto* window = p.floatingWindow.release();
+    if (window == nullptr)
+        return;
+    window->setVisible (false);
+    juce::MessageManager::callAsync ([window] { delete window; });
+}
+
+//==============================================================================
 VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p), listenSelector (*p.apvts.getParameter ("listen"), 2)
 {
@@ -1110,6 +1322,19 @@ VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor&
     soloChoice.attach (*this, s, "solo", "SOLO BANDE");
     resetButton.onClick = [this] { processor.resetAnalysis(); };
     addAndMakeVisible (resetButton);
+
+    floatButton.setTooltip ("Ouvre VERDICT dans sa propre fenetre, toujours au premier plan : elle reste affichee "
+                            "quand tu selectionnes une autre piste dans Ableton");
+    floatButton.onClick = [this]
+    {
+        if (isFloating)
+            closeFloatingWindow (processor);
+        else
+            openFloatingWindow (processor);
+    };
+    addAndMakeVisible (floatButton);
+    bringBackButton.onClick = [this] { closeFloatingWindow (processor); };
+    addChildComponent (bringBackButton);
 
     const char* names[] = { "COMPARE", "SPECTRUM", "LOUDNESS", "STEREO", "SYSTEMS", "REPORT" };
     for (int i = 0; i < 6; ++i)
@@ -1130,7 +1355,33 @@ VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor&
 
     setSize (1240, 820);
     showPage (0);
+    updateDetachedState();
     startTimerHz (4);
+}
+
+void VerdictAudioProcessorEditor::setFloating (bool shouldBeFloating)
+{
+    isFloating = shouldBeFloating;
+    floatButton.setButtonText (isFloating ? "FERMER LA FENETRE" : "FENETRE FLOTTANTE");
+    floatButton.setTooltip (isFloating ? "Ferme cette fenetre : VERDICT revient dans la fenetre du plug-in d'Ableton"
+                                       : floatButton.getTooltip());
+    updateDetachedState();
+}
+
+void VerdictAudioProcessorEditor::updateDetachedState()
+{
+    // La vue d'Ableton se met en veille quand la fenêtre flottante est ouverte (une seule vue lit le vectorscope).
+    const bool shouldDetach = ! isFloating && processor.floatingWindow != nullptr;
+    if (shouldDetach == detached && bringBackButton.isVisible() == detached)
+        return;
+    detached = shouldDetach;
+    for (auto* c : getChildren())
+        if (c != &bringBackButton)
+            c->setVisible (! detached);
+    if (! detached)
+        showPage (currentPage);
+    bringBackButton.setVisible (detached);
+    repaint();
 }
 
 VerdictAudioProcessorEditor::~VerdictAudioProcessorEditor()
@@ -1151,6 +1402,17 @@ void VerdictAudioProcessorEditor::showPage (int index)
 
 void VerdictAudioProcessorEditor::timerCallback()
 {
+    updateDetachedState();
+    if (isFloating || ! detached)
+    {
+        // la ligne "ce que montrent les graphiques" suit le bouton MIX / REF
+        const bool ref = processor.apvts.getRawParameterValue ("listen")->load() > 0.5f;
+        if (ref != listeningRefShown)
+        {
+            listeningRefShown = ref;
+            repaint();
+        }
+    }
     const bool exp = processor.exporting.load();
     if (exp != exportingShown)
     {
@@ -1164,13 +1426,41 @@ void VerdictAudioProcessorEditor::paint (juce::Graphics& g)
     using namespace ravie::ui::colours;
     g.fillAll (background);
     drawPluginHeader (g, getWidth(), "VERDICT", "MIX ANALYSIS // REFERENCE // TRANSLATION");
+    if (detached)
+    {
+        auto r = getLocalBounds().reduced (40).withTrimmedTop (60).toFloat();
+        drawPanel (g, r, "");
+        auto t = r.reduced (40.0f).withTrimmedTop (r.getHeight() * 0.22f);
+        g.setColour (accent);
+        g.setFont (monoFont (22.0f, true));
+        g.drawText ("VERDICT EST OUVERT DANS SA FENETRE FLOTTANTE", t.removeFromTop (34.0f), juce::Justification::centred);
+        g.setColour (text);
+        g.setFont (monoFont (12.0f));
+        g.drawText ("Elle reste affichee meme quand tu selectionnes une autre piste dans Ableton.", t.removeFromTop (22.0f), juce::Justification::centred);
+        g.drawText ("Ferme-la ou clique ci-dessous pour retrouver VERDICT ici.", t.removeFromTop (22.0f), juce::Justification::centred);
+        t.removeFromTop (110.0f);
+        g.setColour (textDim);
+        g.setFont (monoFont (10.0f));
+        g.drawText ("Astuce Ableton : Options > Settings > Plug-Ins, desactive \"Auto-Hide Plug-In Windows\"", t.removeFromTop (18.0f), juce::Justification::centred);
+        g.drawText ("pour que toutes les fenetres de plug-ins restent ouvertes quand tu changes de piste.", t.removeFromTop (18.0f), juce::Justification::centred);
+        drawSerialPlate (g, getLocalBounds(), "RVE-VD01 / V" + juce::String (JucePlugin_VersionString));
+        return;
+    }
     drawPanel (g, monitorBar.toFloat(), "MONITOR");
+    {
+        // Ce que montrent les graphiques, rappelé à droite des onglets
+        g.setFont (monoFont (10.0f, true));
+        g.setColour (listeningRefShown ? accentBright : textDim);
+        g.drawFittedText (listeningRefShown ? "TU ECOUTES LA REF, MAIS LES GRAPHIQUES MESURENT TON MIX\n(LA PISTE OU VERDICT EST INSERE)"
+                                            : "GRAPHIQUES : TON MIX = LE SON DE LA PISTE\nOU VERDICT EST INSERE (EN GENERAL LE MASTER)",
+                          sourceArea, juce::Justification::centredRight, 2);
+    }
     drawPanel (g, contentArea.toFloat().expanded (0.0f, 0.0f), "");
     if (exportingShown)
     {
         g.setColour (accent);
         g.setFont (monoFont (12.0f, true));
-        g.drawText ("EXPORT EN COURS : ECOUTE COUPEE", getLocalBounds().removeFromTop (56).withTrimmedRight (24), juce::Justification::centredRight);
+        g.drawText ("EXPORT EN COURS : ECOUTE COUPEE", getLocalBounds().removeFromTop (56).withTrimmedRight (24 + 200), juce::Justification::centredRight);
     }
     drawSerialPlate (g, getLocalBounds(), "RVE-VD01 / V" + juce::String (JucePlugin_VersionString));
 }
@@ -1178,6 +1468,8 @@ void VerdictAudioProcessorEditor::paint (juce::Graphics& g)
 void VerdictAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
+    floatButton.setBounds (area.getRight() - 190, area.getY() + 6, 190, 28);
+    bringBackButton.setBounds (getLocalBounds().withSizeKeepingCentre (260, 36).translated (0, 80));
     area.removeFromTop (56);
 
     monitorBar = area.removeFromTop (78);
@@ -1202,6 +1494,7 @@ void VerdictAudioProcessorEditor::resized()
     auto tabRow = area.removeFromTop (32);
     for (auto* t : tabs)
         t->setBounds (tabRow.removeFromLeft (150).reduced (2, 0));
+    sourceArea = tabRow.withTrimmedLeft (8).withTrimmedRight (4);
     area.removeFromTop (6);
     contentArea = area;
     for (auto* page : pages)

@@ -267,6 +267,27 @@ int main (int argc, char* argv[])
 
     p.trackName = "TEST MIX";
     snapshotPages (p, dir);
+
+    // 7. Fenêtre flottante : s'ouvre, met la vue d'Ableton en veille, se referme proprement
+    {
+        std::unique_ptr<juce::AudioProcessorEditor> ed (p.createEditor());
+        VerdictAudioProcessorEditor::openFloatingWindow (p);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        const bool opened = p.floatingWindow != nullptr && p.floatingWindow->isVisible();
+        {
+            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            auto f = dir.getChildFile ("verdict_floating_placeholder.png");
+            f.deleteFile();
+            juce::FileOutputStream os (f);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        VerdictAudioProcessorEditor::closeFloatingWindow (p);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
+        const bool ok = opened && p.floatingWindow == nullptr;
+        failures += ok ? 0 : 1;
+        std::cout << "7. fenetre flottante : " << (opened ? "ouverte" : "PAS OUVERTE") << ", "
+                  << (p.floatingWindow == nullptr ? "refermee" : "PAS REFERMEE") << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
     std::cout << (failures == 0 ? "TOUS LES TESTS PASSENT" : "ECHECS : " + std::to_string (failures)) << "\n";
     return failures == 0 ? 0 : 3;
 }
