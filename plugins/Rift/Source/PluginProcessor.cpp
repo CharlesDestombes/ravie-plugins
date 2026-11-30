@@ -18,7 +18,8 @@ inline float boundCapture (float x) noexcept
 
 const char* const RiftAudioProcessor::morphIds[numMorphParams] = { "size", "density", "spray", "pitch", "spread", "reverse",
                                                                     "width", "shape", "stutter", "chaos", "dfb", "dmix",
-                                                                    "rsize", "rmix", "tone", "feedback", "cloud", "mix" };
+                                                                    "rsize", "rmix", "tone", "feedback", "cloud", "mix",
+                                                                    "bloom", "haze", "drift" };
 
 const juce::StringArray RiftAudioProcessor::rateChoices { "1/4", "1/8", "1/16", "1/32" };
 const juce::StringArray RiftAudioProcessor::delayChoices { "1/16", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
@@ -89,6 +90,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createPa
     floatParam ("morph", "Morph", { 0.0f, 1.0f }, 0.0f, [] (float v) { return "A " + String (roundToInt ((1.0f - v) * 100.0f)) + " / B " + String (roundToInt (v * 100.0f)); });
     floatParam ("duck", "Duck", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
 
+    // --- ATMOSPHERE (à 0 : le son d'avant, à l'identique) ---
+    auto offOr = [] (float v, String text) { return v < 0.005f ? String ("OFF") : text; };
+    floatParam ("bloom", "Bloom", { 0.0f, 1.0f }, 0.0f, [offOr] (float v) {
+        return offOr (v, String (2.0f * std::pow (20.0f, v), 1) + " s"); // durée de la queue (RT60)
+    });
+    floatParam ("haze", "Haze", { 0.0f, 1.0f }, 0.0f, [offOr] (float v) { return offOr (v, String (roundToInt (v * 100.0f)) + " %"); });
+    floatParam ("drift", "Drift", { 0.0f, 1.0f }, 0.0f, [offOr] (float v) { return offOr (v, String (roundToInt (v * 100.0f)) + " %"); });
+
     return layout;
 }
 
@@ -111,6 +120,7 @@ RiftAudioProcessor::RiftAudioProcessor()
     pKeys = get ("keys");         pScale = get ("scale");
     pFreezeSync = get ("fsync");  pMacroX = get ("macrox");
     pMacroY = get ("macroy");     pDuck = get ("duck");
+    pBloom = get ("bloom");       pHaze = get ("haze");         pDrift = get ("drift");
 
     pMorph = get ("morph");       pMorphOn = get ("morphon");
     for (int i = 0; i < numMorphParams; ++i)
@@ -118,6 +128,60 @@ RiftAudioProcessor::RiftAudioProcessor()
 
     for (auto& p : peaks)
         p.store (0.0f);
+}
+
+const std::vector<ravie::ui::FactoryPreset>& RiftAudioProcessor::factoryPresets()
+{
+    // Ambiances planantes : grains longs et doux, pas de stutter, longues queues (BLOOM),
+    // texture feutrée (HAZE) et lente respiration (DRIFT).
+    // dtime : 0 1/16, 1 1/8, 2 1/8D, 3 1/4, 4 1/4D, 5 1/2
+    // scale : 0 FREE, 1 MAJOR, 2 MINOR, 3 PENTA MAJ, 4 PENTA MIN, 5 OCT + 5TH
+    static const std::vector<ravie::ui::FactoryPreset> presets {
+        { "INIT", {} },
+        { "NUAGE LENT", { { "size", 600 }, { "density", 8 }, { "spray", 0.7f }, { "shape", 0.0f }, { "reverse", 0.4f }, { "width", 1.0f },
+                          { "stutter", 0.0f }, { "chaos", 0.25f }, { "dmix", 0.2f }, { "dfb", 0.5f }, { "dtime", 3 }, { "rsize", 0.9f },
+                          { "rmix", 0.45f }, { "tone", -0.15f }, { "bloom", 0.6f }, { "haze", 0.5f }, { "drift", 0.5f }, { "mix", 0.5f } } },
+        { "BRUME", { { "size", 900 }, { "density", 6 }, { "spray", 1.0f }, { "shape", 0.0f }, { "spread", 0.1f }, { "reverse", 0.5f },
+                     { "width", 1.0f }, { "stutter", 0.0f }, { "chaos", 0.15f }, { "dmix", 0.1f }, { "rsize", 1.0f }, { "rmix", 0.5f },
+                     { "tone", -0.3f }, { "bloom", 0.75f }, { "haze", 0.85f }, { "drift", 0.4f }, { "mix", 0.5f } } },
+        { "CATHEDRALE", { { "size", 400 }, { "density", 14 }, { "spread", 0.5f }, { "scale", 5 }, { "shape", 0.05f }, { "stutter", 0.0f },
+                          { "chaos", 0.1f }, { "dmix", 0.15f }, { "rsize", 1.0f }, { "rmix", 0.5f }, { "bloom", 0.9f }, { "haze", 0.3f },
+                          { "drift", 0.3f }, { "mix", 0.5f } } },
+        { "SHIMMER LENT", { { "size", 500 }, { "density", 10 }, { "spray", 0.5f }, { "pitch", 12 }, { "spread", 0.35f }, { "scale", 5 },
+                            { "shape", 0.0f }, { "reverse", 0.2f }, { "stutter", 0.0f }, { "chaos", 0.2f }, { "rmix", 0.5f }, { "rsize", 0.9f },
+                            { "bloom", 0.7f }, { "haze", 0.4f }, { "drift", 0.6f }, { "mix", 0.5f } } },
+        { "DERIVE", { { "size", 300 }, { "density", 18 }, { "spray", 0.6f }, { "shape", 0.1f }, { "chaos", 0.5f }, { "stutter", 0.0f },
+                      { "dtime", 4 }, { "dfb", 0.6f }, { "dmix", 0.35f }, { "rmix", 0.5f }, { "bloom", 0.5f }, { "haze", 0.4f },
+                      { "drift", 1.0f }, { "mix", 0.5f } } },
+        { "NAPPE INFINIE", { { "size", 1000 }, { "density", 20 }, { "spray", 0.9f }, { "shape", 0.0f }, { "reverse", 0.5f }, { "width", 1.0f },
+                             { "stutter", 0.0f }, { "feedback", 0.25f }, { "dmix", 0.1f }, { "rsize", 1.0f }, { "rmix", 0.5f },
+                             { "bloom", 1.0f }, { "haze", 0.6f }, { "drift", 0.5f }, { "mix", 0.55f } } },
+        { "AUBE", { { "size", 250 }, { "density", 16 }, { "spray", 0.5f }, { "spread", 0.3f }, { "scale", 4 }, { "shape", 0.1f }, { "stutter", 0.0f },
+                    { "chaos", 0.2f }, { "tone", 0.25f }, { "dmix", 0.25f }, { "rmix", 0.5f }, { "bloom", 0.55f }, { "haze", 0.2f },
+                    { "drift", 0.35f }, { "mix", 0.45f } } },
+        { "SOUS L'EAU", { { "size", 700 }, { "density", 9 }, { "spray", 0.6f }, { "shape", 0.0f }, { "reverse", 0.6f }, { "stutter", 0.0f },
+                          { "tone", -0.5f }, { "dmix", 0.2f }, { "rmix", 0.5f }, { "bloom", 0.6f }, { "haze", 1.0f }, { "drift", 0.8f },
+                          { "mix", 0.6f } } },
+        { "BREAK PLANANT", { { "size", 450 }, { "density", 12 }, { "spray", 0.6f }, { "shape", 0.1f }, { "stutter", 0.05f }, { "dtime", 3 },
+                             { "dfb", 0.55f }, { "dmix", 0.3f }, { "rmix", 0.55f }, { "bloom", 0.65f }, { "haze", 0.45f }, { "drift", 0.4f },
+                             { "duck", 0.6f }, { "mix", 0.5f } } },
+    };
+    return presets;
+}
+
+const juce::String RiftAudioProcessor::getProgramName (int index)
+{
+    const auto& p = factoryPresets();
+    return index >= 0 && index < (int) p.size() ? juce::String (p[(size_t) index].name) : juce::String();
+}
+
+void RiftAudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& p = factoryPresets();
+    if (index < 0 || index >= (int) p.size())
+        return;
+    ravie::ui::applyFactoryPreset (apvts, p[(size_t) index]);
+    presetIndex.store (index);
 }
 
 void RiftAudioProcessor::storeSnapshot (int slot)
@@ -158,11 +222,12 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
     delay.setDamping (5500.0f);
     reverb.setSampleRate (sampleRate);
     reverb.reset();
+    bloomVerb.prepare (sampleRate);
     wetLimiter.prepare (sampleRate, 0.89f, 200.0f);
     for (auto& d : drift)
         d.prepare (sampleRate);
 
-    for (auto* s : { &mixSmooth, &outputSmooth, &cloudSmooth, &delayMixSmooth, &reverbMixSmooth, &feedbackSmooth })
+    for (auto* s : { &mixSmooth, &outputSmooth, &cloudSmooth, &delayMixSmooth, &reverbMixSmooth, &feedbackSmooth, &bloomSmooth })
         s->reset (sampleRate, 0.05);
     mixSmooth.setCurrentAndTargetValue (pMix->load());
     outputSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (pOutput->load()));
@@ -170,6 +235,7 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
     delayMixSmooth.setCurrentAndTargetValue (pDelayMix->load());
     reverbMixSmooth.setCurrentAndTargetValue (pReverbMix->load());
     feedbackSmooth.setCurrentAndTargetValue (pFeedback->load());
+    bloomSmooth.setCurrentAndTargetValue (pBloom->load());
 
     grainCountdown = 0.0f;
     grainNorm = 1.0f;
@@ -180,6 +246,8 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
     lastTick = LLONG_MIN;
     fbL = fbR = stutterGain = 0.0f;
     toneLpL = toneLpR = toneHpL = toneHpR = 0.0f;
+    hazeL1 = hazeL2 = hazeR1 = hazeR2 = 0.0f;
+    driftPhase = { 0.0, 0.33, 0.71 };
     peakBin = 0;
     peakAccum = 0.0f;
     visBufferSize.store (capture.getSize());
@@ -257,6 +325,34 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     base.shape = eff (pShape);
     base.scale = juce::jlimit (0, 5, (int) pScale->load());
 
+    // ATMOSPHERE
+    //  HAZE  : grains plus longs et plus doux, moins de stutter, filtre feutré sur le nuage
+    //  DRIFT : trois LFO très lents (périodes de 9 à 21 s), indépendants du hasard des grains
+    //  BLOOM : grande réverbe à longue queue (2 à 40 s) qui s'ajoute à celle de SPACE
+    const float haze = juce::jlimit (0.0f, 1.0f, eff (pHaze));
+    const float driftAmt = juce::jlimit (0.0f, 1.0f, eff (pDrift));
+    const float bloom = juce::jlimit (0.0f, 1.0f, eff (pBloom));
+    float lfo[3] = { 0.0f, 0.0f, 0.0f };
+    {
+        static constexpr double rates[3] = { 0.071, 0.047, 0.109 }; // Hz
+        for (size_t k = 0; k < 3; ++k)
+        {
+            lfo[k] = (float) std::sin (6.283185307179586 * driftPhase[k]);
+            driftPhase[k] += rates[k] * (double) numSamples / sampleRate;
+            driftPhase[k] -= std::floor (driftPhase[k]);
+        }
+    }
+    if (haze > 0.0f)
+    {
+        base.shape *= 1.0f - haze;
+        base.sizeMs *= 1.0f + 1.5f * haze;
+    }
+    if (driftAmt > 0.0f)
+    {
+        base.panOffset = driftAmt * 0.55f * lfo[1];                                  // le nuage tourne dans la stéréo
+        base.spray = juce::jlimit (0.0f, 1.0f, base.spray + driftAmt * 0.2f * lfo[2]); // il respire entre près et loin
+    }
+
     // Pad X/Y : X = grains fins et serrés <-> larges et espacés, Y = calme <-> chaos
     const float mx = (pMacroX->load() - 0.5f) * 2.0f, my = (pMacroY->load() - 0.5f) * 2.0f;
     base.sizeMs = juce::jlimit (10.0f, 2000.0f, base.sizeMs * std::exp2 (mx * 1.6f));
@@ -270,7 +366,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const float duck = pDuck->load();
     const float duckAttack = 1.0f - std::exp (-1.0f / (0.005f * (float) sampleRate));
     const float duckRelease = 1.0f - std::exp (-1.0f / (0.25f * (float) sampleRate));
-    const float stutterChance = eff (pStutter);
+    const float stutterChance = eff (pStutter) * (1.0f - 0.85f * haze);
     const bool sync = pSync->load() > 0.5f;
     // FREEZE (bouton ou pédale de sustain) ; en BEAT / BAR il ne bascule que sur le prochain temps / la prochaine mesure
     const bool freezeRequest = pFreeze->load() > 0.5f || pedalFreeze;
@@ -284,6 +380,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     delayMixSmooth.setTargetValue (eff (pDelayMix));
     reverbMixSmooth.setTargetValue (eff (pReverbMix));
     feedbackSmooth.setTargetValue (eff (pFeedback));
+    bloomSmooth.setTargetValue (bloom);
 
     // Position de l'hôte
     bool playing = false;
@@ -321,17 +418,26 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const int divisionSamples = (int) (sampleRate * 60.0 / bpm / tpq);
 
     // Delay et reverb
-    delay.setDelaySamples ((float) (delayBeats[juce::jlimit (0, 5, (int) pDelayTime->load())] * 60.0 / bpm * sampleRate));
+    // DRIFT : le temps de l'écho ondule doucement (effet bande, lissé par le delay)
+    const double delayWow = driftAmt > 0.0f ? 1.0 + 0.006 * driftAmt * lfo[0] : 1.0;
+    delay.setDelaySamples ((float) (delayBeats[juce::jlimit (0, 5, (int) pDelayTime->load())] * 60.0 / bpm * sampleRate * delayWow));
     delay.setFeedback (eff (pDelayFb));
 
     juce::Reverb::Parameters rp;
-    rp.roomSize = 0.55f + 0.44f * eff (pReverbSize);
-    rp.damping = 0.45f;
+    rp.roomSize = juce::jmin (0.995f, 0.55f + 0.44f * eff (pReverbSize) + 0.04f * bloom);
+    rp.damping = 0.45f + 0.35f * haze; // HAZE : queue plus sombre et plus douce
     rp.wetLevel = 1.0f;
     rp.dryLevel = 0.0f;
     rp.width = 1.0f;
     rp.freezeMode = freeze ? 1.0f : 0.0f;
     reverb.setParameters (rp);
+
+    // BLOOM : RT60 de 2 s à 40 s ; HAZE l'assombrit, DRIFT anime ses lignes (chorus dans la queue)
+    bloomVerb.set (0.55f + 0.45f * bloom, 2.0f * std::pow (20.0f, bloom), 0.3f + 0.45f * haze, 0.25f + 0.75f * driftAmt, freeze);
+
+    // HAZE : passe-bas 2 pôles de 20 kHz (0 %) à ~2 kHz (100 %), qui respire avec DRIFT
+    const float hazeHz = 20000.0f * std::exp2 (-haze * (3.3f + 0.6f * driftAmt * lfo[2]));
+    const float hazeA = 1.0f - std::exp (-6.2831853f * juce::jmin (hazeHz, (float) sampleRate * 0.45f) / (float) sampleRate);
 
     // Tonalité : sombre (passe-bas) ↔ brillant (passe-haut)
     const float tone = eff (pTone);
@@ -361,7 +467,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         rift::GrainSettings s = base;
         s.sizeMs *= std::exp2 (d0 * 1.2f);
         s.spray = juce::jlimit (0.0f, 1.0f, s.spray + d1 * 0.35f);
-        s.detuneCents = d2 * 40.0f;
+        s.detuneCents = d2 * 40.0f + driftAmt * 14.0f * lfo[0]; // DRIFT : léger flottement d'accordage
         s.density *= std::exp2 (d3);
 
         // --- Grille de tempo : stutter + grains synchronisés ---
@@ -451,6 +557,22 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         float wL = xL + (gL - xL) * cloud;
         float wR = xR + (gR - xR) * cloud;
 
+        // --- HAZE : texture feutrée ---
+        if (haze > 0.0f)
+        {
+            hazeL1 += (wL - hazeL1) * hazeA;
+            hazeL2 += (hazeL1 - hazeL2) * hazeA;
+            hazeR1 += (wR - hazeR1) * hazeA;
+            hazeR2 += (hazeR1 - hazeR2) * hazeA;
+            wL = hazeL2;
+            wR = hazeR2;
+        }
+        else
+        {
+            hazeL1 = hazeL2 = wL; // suit le signal : pas de clic quand HAZE s'allume
+            hazeR1 = hazeR2 = wR;
+        }
+
         // --- Delay ping-pong ---
         float dL, dR;
         delay.process (wL, wR, dL, dR);
@@ -462,10 +584,22 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
         // --- Réverbération ---
         float rL = std::tanh (wL), rR = std::tanh (wR); // entrée de la reverb bornée
+        const float bloomInL = rL, bloomInR = rR;
         reverb.processStereo (&rL, &rR, 1);
         const float rm = reverbMixSmooth.getNextValue();
         wL = wL * (1.0f - 0.5f * rm) + rL * rm;
         wR = wR * (1.0f - 0.5f * rm) + rR * rm;
+
+        // --- BLOOM : longue queue ---
+        const float bl = bloomSmooth.getNextValue();
+        if (bl > 0.0f || bloomSmooth.isSmoothing())
+        {
+            float bL, bR;
+            bloomVerb.process (bloomInL, bloomInR, bL, bR);
+            const float level = 0.55f * std::sqrt (bl);
+            wL += bL * level;
+            wR += bR * level;
+        }
 
         // --- Tonalité ---
         toneLpL += (wL - toneLpL) * lpA;
@@ -504,6 +638,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 void RiftAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty ("preset", presetIndex.load(), nullptr);
     for (int slot = 0; slot < 2; ++slot)
     {
         if (! snapValid[(size_t) slot].load())
@@ -527,12 +662,15 @@ void RiftAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
     {
         const juce::Identifier id (slot == 0 ? "snapA" : "snapB");
         const auto values = juce::StringArray::fromTokens (state.getProperty (id).toString(), " ", "");
-        const bool valid = values.size() == numMorphParams;
+        // Les snapshots d'avant l'ATMOSPHERE ont 18 valeurs : BLOOM / HAZE / DRIFT y valent 0 (le son d'alors)
+        const bool valid = values.size() == numMorphParams || values.size() == numMorphParamsV1;
         for (int i = 0; valid && i < numMorphParams; ++i)
-            snapshots[(size_t) slot][(size_t) i].store (values[i].getFloatValue());
+            snapshots[(size_t) slot][(size_t) i].store (i < values.size() ? values[i].getFloatValue() : 0.0f);
         snapValid[(size_t) slot].store (valid);
         state.removeProperty (id, nullptr);
     }
+    presetIndex.store ((int) state.getProperty ("preset", -1));
+    state.removeProperty ("preset", nullptr);
     apvts.replaceState (state);
     ravie::ui::syncParametersToState (apvts);
 }

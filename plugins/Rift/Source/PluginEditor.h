@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/ui/FactoryPresets.h>
 #include <ravie/ui/RavieLookAndFeel.h>
 
 #include "CloudDisplay.h"
@@ -84,6 +85,7 @@ private:
     std::array<Knob, 2> glitchKnobs;  // stutter chaos
     std::array<Knob, 4> spaceKnobs;   // dfb dmix rsize rmix
     std::array<Knob, 3> masterKnobs;  // tone mix output
+    std::array<Knob, 3> atmosKnobs;   // bloom haze drift
 
     juce::ComboBox rateBox, delayBox, scaleBox, freezeSyncBox;
     juce::Label rateLabel, delayLabel, scaleLabel, freezeSyncLabel;
@@ -103,10 +105,11 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> syncAttachment, freezeAttachment;
 
     juce::TextButton diceButton { "DICE" }, initButton { "INIT" };
+    ravie::ui::FactoryPresetPicker presetPicker;
 
     CloudDisplay cloud;
 
-    juce::Rectangle<int> cloudPanel, grainPanel, glitchPanel, spacePanel, masterPanel;
+    juce::Rectangle<int> cloudPanel, grainPanel, atmosPanel, glitchPanel, spacePanel, masterPanel;
     float grainDividerX = 0.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (RiftAudioProcessorEditor)

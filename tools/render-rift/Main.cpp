@@ -1,5 +1,6 @@
 // Fait passer une boucle de test dans RIFT et écrit le résultat en WAV.
 // Usage : RiftRender <sortie.wav> [bpm] [mesures] [--dry dry.wav] [--ui capture.png] [--mix 0..1]
+//         [--preset N] : réglage d'usine N (0 = INIT), sans le scénario, avec 8 s de silence à la fin pour la queue
 
 #include "PluginProcessor.h"
 
@@ -206,6 +207,48 @@ int main (int argc, char* argv[])
                 }
             check (ok, "pad X/Y aux 4 coins : signal fini et borne");
         }
+        // 6. BLOOM : la queue dure bien plus longtemps ; ATMOSPHERE à fond reste bornée
+        {
+            float tails[2];
+            bool ok = true;
+            for (int k = 0; k < 2; ++k)
+            {
+                RiftAudioProcessor p;
+                prepare (p);
+                set (p, "rmix", 0.4f);
+                set (p, "bloom", k == 0 ? 0.0f : 1.0f);
+                set (p, "haze", k == 0 ? 0.0f : 1.0f);
+                set (p, "drift", k == 0 ? 0.0f : 1.0f);
+                set (p, "cloud", 0.0f);
+                auto io = sine (330.0, 12.0);
+                for (int i = (int) (1.0 * sr); i < io.getNumSamples(); ++i)
+                    for (int c = 0; c < 2; ++c) io.setSample (c, i, 0.0f);
+                run (p, io);
+                tails[k] = io.getRMSLevel (0, (int) (8.0 * sr), (int) (2.0 * sr));
+                for (int i = 0; i < io.getNumSamples(); ++i)
+                    ok = ok && std::isfinite (io.getSample (0, i)) && std::abs (io.getSample (0, i)) < 1.5f;
+            }
+            check (ok && tails[1] > 0.003f && tails[1] > tails[0] * 20.0f,
+                   "bloom : queue 7 a 9 s apres la fin du son " + juce::String (tails[0], 5) + " sans, " + juce::String (tails[1], 4) + " avec");
+        }
+        // 7. Réglages d'usine : chacun se charge et sonne (fini, borné, audible)
+        {
+            bool ok = true;
+            for (int i = 0; i < (int) RiftAudioProcessor::factoryPresets().size(); ++i)
+            {
+                RiftAudioProcessor p;
+                prepare (p);
+                p.loadFactoryPreset (i);
+                auto io = sine (262.0, 3.0);
+                run (p, io);
+                const float rms = io.getRMSLevel (0, (int) (1.5 * sr), (int) (1.5 * sr));
+                for (int n = 0; n < io.getNumSamples(); ++n)
+                    ok = ok && std::isfinite (io.getSample (0, n)) && std::abs (io.getSample (0, n)) < 1.5f;
+                ok = ok && rms > 0.02f && p.presetIndex.load() == i;
+                std::cout << "  " << RiftAudioProcessor::factoryPresets()[(size_t) i].name << " : rms " << rms << "\n";
+            }
+            check (ok, "reglages d'usine : tous finis, bornes et audibles");
+        }
         std::cout << (failures == 0 ? "TESTS RIFT OK" : "ECHECS RIFT") << "\n";
         return failures == 0 ? 0 : 3;
     }
@@ -222,10 +265,19 @@ int main (int argc, char* argv[])
     const int bars = argc > 3 ? std::atoi (argv[3]) : 8;
     juce::String uiFile;
     float forcedMix = -1.0f;
+    int presetArg = -1;
     constexpr double sr = 48000.0;
     constexpr int blockSize = 512;
 
+    for (int a = 1; a + 1 < argc; ++a)
+        if (juce::String (argv[a]) == "--preset")
+            presetArg = std::atoi (argv[a + 1]);
     auto input = makeTestLoop (sr, bpm, bars);
+    if (presetArg >= 0)
+    {
+        const int loopLength = input.getNumSamples();
+        input.setSize (2, loopLength + (int) (8.0 * sr), true, true);
+    }
     for (int a = 1; a + 1 < argc; ++a)
     {
         if (juce::String (argv[a]) == "--dry")
@@ -245,6 +297,12 @@ int main (int argc, char* argv[])
     auto& apvts = proc.apvts;
     setParam (apvts, "stutter", 0.3f);
     setParam (apvts, "spread", 0.4f);
+
+    if (presetArg >= 0)
+    {
+        proc.loadFactoryPreset (presetArg);
+        std::cout << "Reglage d'usine : " << RiftAudioProcessor::factoryPresets()[(size_t) juce::jlimit (0, (int) RiftAudioProcessor::factoryPresets().size() - 1, presetArg)].name << "\n";
+    }
 
     bool stress = false;
     for (int a = 1; a < argc; ++a)
@@ -270,10 +328,13 @@ int main (int argc, char* argv[])
         const double bar = pos / (sr * 240.0 / bpm);
 
         // Scénario : texture douce → grains plus durs et pitchés → FREEZE → retour
+        if (presetArg < 0)
+        {
         setParam (apvts, "freeze", (bar >= 5.0 && bar < 6.5) ? 1.0f : 0.0f);
         setParam (apvts, "pitch", stress ? 24.0f : (bar >= 3.0 && bar < 5.0 ? 12.0f : 0.0f));
         setParam (apvts, "shape", bar >= 3.0 ? 0.8f : 0.2f);
         setParam (apvts, "mix", forcedMix >= 0.0f ? forcedMix : (bar >= 5.0 && bar < 6.5 ? 0.85f : 0.5f));
+        }
 
         playHead.ppq = pos / sr * bpm / 60.0;
         block.setSize (2, n, false, false, true);

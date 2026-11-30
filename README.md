@@ -7,7 +7,7 @@ faits avec [JUCE](https://juce.com) en C++.
 |---|---|---|---|
 | **Acid303** | ACID303 - Acid Bass Synth | Instrument | Synthé basse façon TB-303 (+ mods Devil Fish, delay) + séquenceur 16 pas, 8 patterns enchaînables, ratchets / probabilités, export MIDI |
 | **AcidFilter** | ACIDFILTER - 303 Filter | Effet | Filtre diode ladder façon 303 (LP / HP / BP), enveloppe d'accent (séquenceur / MIDI / suiveur / sidechain), LFO, saturation |
-| **Rift** | RIFT - Granular Glitch FX | Effet | Nuage granulaire jouable au clavier + glitch + delay ping-pong + reverb, pad X/Y, gamme, freeze calé, ducking |
+| **Rift** | RIFT - Granular Glitch FX | Effet | Nuage granulaire jouable au clavier + glitch + delay ping-pong + reverb, ATMOSPHERE (queues jusqu'à 40 s, textures feutrées, modulation lente), 10 réglages d'usine d'ambiance, pad X/Y, gamme, freeze calé, ducking |
 | **Hammer** | HAMMER - Kick Crafter | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
 | **Shred** | SHRED - Vocal Chopper | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | STROBE - Trance Gate | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
@@ -88,7 +88,9 @@ rien ne change dans tes anciens projets.
   **KEY TRACK** : le cutoff suit les notes MIDI jouées.
 - **Rift** : **SNAP A / SNAP B** mémorisent deux états, **MORPH** glisse de l'un à l'autre (à
   automatiser sur une montée). La boucle de capture est maintenant bornée : avec tous les
-  feedbacks et le stutter à fond, le niveau ne s'emballe plus.
+  feedbacks et le stutter à fond, le niveau ne s'emballe plus. Nouveau panneau
+  **[ATMOSPHERE](#atmosphere--le-côté-planant)** : **BLOOM** (queues jusqu'à 40 s), **HAZE**
+  (texture feutrée), **DRIFT** (modulation lente), et 9 réglages d'usine d'ambiance.
 - **Hammer** : une basse calée sur le kick (**BASS** : OFFBEAT, ROLLING, GALLOP, TRIPLET), avec
   son niveau, son accord, son decay et son punch ; le rumble se creuse quand la basse joue
   (RMB DUCK) ; pitch bend ±12, molette = plus de distorsion ; KEY LINK.
@@ -294,7 +296,7 @@ entrée ──► STUTTER (répétitions calées sur le tempo, insérées dans l
    jusqu'à 64 grains simultanés (position dans le passé, hauteur, sens, panoramique)
               │
               ▼
-     CLOUD (sec <> grains) ──► delay ping-pong ──► réverbe ──► TONE ──► limiteur de sécurité
+     CLOUD (sec <> grains) ──► HAZE ──► delay ping-pong ──► réverbe + BLOOM ──► TONE ──► limiteur de sécurité
                                                                           │
                                          DUCK (l'effet se retire quand le sec joue)
                                                                           ▼
@@ -335,11 +337,37 @@ entrée ──► STUTTER (répétitions calées sur le tempo, insérées dans l
 - **DUCK** suit le niveau du son sec : quand il joue, l'effet baisse ; dans les silences,
   il remonte. La voix ou le synthé restent lisibles, les fins de phrases s'envolent.
 
+### ATMOSPHERE : le côté planant
+
+Trois potards pour passer du glitch à la nappe. À 0 (OFF, par défaut), Rift sonne
+exactement comme avant.
+
+- **BLOOM** ajoute une grande réverbe à 8 lignes bouclées (la même famille que celle
+  d'Orbit) derrière la réverbe de SPACE. Sa queue dure de 2 s à 40 s (la valeur affichée).
+  Ses lignes sont modulées en permanence : la queue chorusse doucement au lieu de sonner
+  métallique. En FREEZE, elle tient à l'infini elle aussi.
+- **HAZE** adoucit la texture : grains plus longs (jusqu'à 2,5 fois) aux fondus plus doux,
+  stutter beaucoup plus rare, nuage filtré par un passe-bas doux (de 20 kHz à environ 2 kHz)
+  et réverbes plus sombres.
+- **DRIFT** fait bouger le son très lentement, avec trois oscillateurs de 9 à 21 s de
+  période : le nuage tourne dans la stéréo, va chercher plus ou moins loin dans le passé,
+  flotte de quelques centièmes de ton, l'écho ondule comme une bande, le filtre de HAZE
+  respire et la queue de BLOOM chorusse davantage. Contrairement à CHAOS, ce mouvement est
+  régulier et lent : une respiration plutôt qu'un désordre.
+
+Les **réglages d'usine** (menu USINE… en haut, ou flèches < >) partent de là : NUAGE LENT,
+BRUME, CATHEDRALE, SHIMMER LENT, DERIVE, NAPPE INFINIE, AUBE, SOUS L'EAU, BREAK PLANANT
+(avec ducking, pour les breaks trance). INIT revient au son de départ. Ils ne touchent pas
+au volume de sortie. BLOOM, HAZE et DRIFT suivent aussi SNAP A / SNAP B et MORPH : mémorise
+un glitch sec en A et une nappe en B, puis automatise MORPH pendant le break.
+
 ### Astuces
 
 - Nappe à partir de rien : FREEZE sur un accord, SIZE long, SPRAY haut, CLOUD 100 %, puis
   KEYS + un clavier : tu joues la nappe.
 - Glitch rythmique : SYNC, RATE 1/16, STUTTER 40 %, SHAPE dur, réverbe basse.
+- Nappe planante à partir d'un accord tenu : réglage NAPPE INFINIE, puis FREEZE sur la
+  dernière mesure de l'accord. BLOOM fait le reste pendant que tu enchaînes.
 
 ---
 

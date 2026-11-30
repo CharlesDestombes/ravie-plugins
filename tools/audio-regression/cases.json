@@ -11,6 +11,7 @@
     { "name": "rift-tests",        "tool": "RiftRender",       "args": ["--tests"] },
     { "name": "rift-render",       "tool": "RiftRender",       "args": ["rift.wav", "120", "8"], "wavs": ["rift.wav"] },
     { "name": "rift-stress",       "tool": "RiftRender",       "args": ["rift-stress.wav", "120", "4", "--stress"], "wavs": ["rift-stress.wav"] },
+    { "name": "rift-atmos",        "tool": "RiftRender",       "args": ["rift-atmos.wav", "120", "4", "--preset", "6"], "wavs": ["rift-atmos.wav"] },
 
     { "name": "hammer-tests",      "tool": "HammerRender",     "args": ["tests"] },
     { "name": "hammer-stress",     "tool": "HammerRender",     "args": ["stress"] },

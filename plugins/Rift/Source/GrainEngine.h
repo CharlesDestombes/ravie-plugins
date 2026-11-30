@@ -75,6 +75,7 @@ struct GrainSettings
     float shape = 0.3f;        // 0 = grains doux (Hann), 1 = grains durs (glitch)
     float detuneCents = 0.0f;  // dérive (chaos)
     int scale = 0;             // 0 = libre, sinon hauteur ramenée sur la gamme (voir quantise)
+    float panOffset = 0.0f;    // -1..1 : le nuage tourne lentement dans la stéréo (DRIFT)
 };
 
 /** Ramène une hauteur (demi-tons par rapport à la fondamentale) sur la note la plus proche de la gamme. */
@@ -155,7 +156,9 @@ public:
         g->pos = (double) buffer.getWritePos() - age + (reverse ? ratio * length : 0.0);
         g->pitch = st;
 
-        const float pan = rng.nextBipolar() * s.width;              // -1..1
+        float pan = rng.nextBipolar() * s.width;                    // -1..1
+        if (s.panOffset != 0.0f)
+            pan = pan * (1.0f - std::abs (s.panOffset)) + s.panOffset; // reste dans -1..1
         const float angle = (pan + 1.0f) * 0.25f * 3.14159265f;      // 0..pi/2
         g->gainL = std::cos (angle);
         g->gainR = std::sin (angle);

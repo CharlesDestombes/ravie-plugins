@@ -4,6 +4,9 @@
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/dsp/SafetyLimiter.h>
+#include <ravie/ui/FactoryPresets.h>
+
+#include "AtmosDsp.h"
 
 #include "GrainEngine.h"
 
@@ -28,13 +31,18 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 8.0; }
+    double getTailLengthSeconds() const override { return 30.0; } // BLOOM : queues jusqu'à 40 s
 
-    int getNumPrograms() override { return 1; }
-    int getCurrentProgram() override { return 0; }
-    void setCurrentProgram (int) override {}
-    const juce::String getProgramName (int) override { return {}; }
+    // Réglages d'usine (ambiances) : aussi visibles comme « programmes » dans l'hôte
+    int getNumPrograms() override { return (int) factoryPresets().size(); }
+    int getCurrentProgram() override { return juce::jmax (0, presetIndex.load()); }
+    void setCurrentProgram (int index) override { loadFactoryPreset (index); }
+    const juce::String getProgramName (int index) override;
     void changeProgramName (int, const juce::String&) override {}
+
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetIndex { -1 };
 
     void getStateInformation (juce::MemoryBlock& destData) override;
     void setStateInformation (const void* data, int sizeInBytes) override;
@@ -54,7 +62,8 @@ public:
     std::atomic<int> visStutter { 0 }; // compteur incrémenté à chaque stutter
 
     // --- Snapshots A / B et MORPH ---
-    static constexpr int numMorphParams = 18;
+    static constexpr int numMorphParams = 21;
+    static constexpr int numMorphParamsV1 = 18; // snapshots enregistrés avant BLOOM / HAZE / DRIFT
     static const char* const morphIds[numMorphParams];
     /** Mémorise les réglages actuels dans le snapshot 0 (A) ou 1 (B). */
     void storeSnapshot (int slot);
@@ -78,6 +87,7 @@ private:
     rift::Stutter stutter;
     ravie::dsp::PingPongDelay delay;
     juce::Reverb reverb;
+    rift::atmos::Fdn bloomVerb;
     ravie::dsp::SafetyLimiter wetLimiter;
     ravie::dsp::FastRandom rng { 0xC0FFEEu };
     std::array<ravie::dsp::SmoothRandom, 4> drift;
@@ -114,6 +124,9 @@ private:
     std::atomic<float>* pMacroX = nullptr;
     std::atomic<float>* pMacroY = nullptr;
     std::atomic<float>* pDuck = nullptr;
+    std::atomic<float>* pBloom = nullptr;
+    std::atomic<float>* pHaze = nullptr;
+    std::atomic<float>* pDrift = nullptr;
 
     void handleMidi (const juce::MidiMessage& m) noexcept;
     std::array<int, 8> held {};
@@ -122,7 +135,7 @@ private:
     double lastFreezeGrid = -1.0e9;
     float duckEnv = 0.0f;
 
-    juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth;
+    juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth, bloomSmooth;
 
     // État
     float grainCountdown = 0.0f;
@@ -131,6 +144,9 @@ private:
     float fbL = 0.0f, fbR = 0.0f;
     float stutterGain = 0.0f;
     float toneLpL = 0.0f, toneLpR = 0.0f, toneHpL = 0.0f, toneHpR = 0.0f;
+    // ATMOSPHERE : filtre doux (HAZE, 2 pôles) et modulations lentes (DRIFT)
+    float hazeL1 = 0.0f, hazeL2 = 0.0f, hazeR1 = 0.0f, hazeR2 = 0.0f;
+    std::array<double, 3> driftPhase {};
     int peakBin = 0;
     float peakAccum = 0.0f;
 
