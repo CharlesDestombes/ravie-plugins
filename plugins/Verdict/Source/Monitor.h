@@ -15,22 +15,31 @@ struct SystemInfo
     const char* name;
     const char* simulates;
     const char* reveals;
+    const char* focus; // la phrase "sur quoi te concentrer" affichee pour le systeme choisi
 };
 
 /** Les systèmes d'écoute simulés (index 0 = aucun). */
 inline const std::array<SystemInfo, 9>& systems()
 {
     static const std::array<SystemInfo, 9> s { {
-        { "OFF", "Ecoute normale", "" },
+        { "OFF", "Ecoute normale", "", "Ton mix tel quel. Choisis un systeme : chaque case te dit sur quoi te concentrer en l'ecoutant." },
         { "TELEPHONE", "Mono, plus rien sous ~300 Hz, resonances, petit ampli qui sature",
-          "Ton kick et ta basse s'entendent-ils encore ? (leurs harmoniques)" },
-        { "LAPTOP", "Grave leger, mediums en avant, stereo etroite", "L'equilibre des mediums" },
-        { "ECOUTEURS", "Grave gonfle, aigus adoucis", "Les basses qui debordent" },
-        { "VOITURE", "Grave amplifie par l'habitacle, creux vers 150 Hz", "Le sub qui sature ou qui bave" },
-        { "BLUETOOTH", "Mono, grave compresse, limiteur", "La saturation desagreable" },
-        { "SONO CLUB", "Sub tres etendu, grave en mono, salle", "La translation du low-end : le vrai test hardcore" },
-        { "CUBE", "Mediums seuls (type Auratone), mono", "La voix et le lead" },
-        { "FAIBLE VOLUME", "Courbes de sensibilite de l'oreille a bas niveau", "Le mix tient-il a bas volume ?" },
+          "Ton kick et ta basse s'entendent-ils encore ? (leurs harmoniques)",
+          "Concentre-toi sur le kick et la basse : s'ils disparaissent, ajoute-leur des harmoniques (saturation, distorsion) au-dessus de 300 Hz." },
+        { "LAPTOP", "Grave leger, mediums en avant, stereo etroite", "L'equilibre des mediums",
+          "Concentre-toi sur les mediums : lead, snare et voix doivent rester lisibles ; si tout se melange en une bouillie, creuse un element pour l'autre." },
+        { "ECOUTEURS", "Grave gonfle, aigus adoucis", "Les basses qui debordent",
+          "Concentre-toi sur le grave : s'il gonfle au point de masquer le kick, ta basse est trop forte vers 60-150 Hz." },
+        { "VOITURE", "Grave amplifie par l'habitacle, creux vers 150 Hz", "Le sub qui sature ou qui bave",
+          "Concentre-toi sur le sub : s'il bave ou fait trembler le reste, coupe sous 30 Hz et calme 40-60 Hz ; le kick doit garder son impact." },
+        { "BLUETOOTH", "Mono, grave compresse, limiteur", "La saturation desagreable",
+          "Concentre-toi sur la saturation : si le mix gresille ou pompe, il y a trop de sub ou de crete ; allege le grave avant le limiteur." },
+        { "SONO CLUB", "Sub tres etendu, grave en mono, salle", "La translation du low-end : le vrai test hardcore",
+          "Concentre-toi sur le duo kick / basse : ils doivent cogner ensemble sans se masquer, et rester solides en mono." },
+        { "CUBE", "Mediums seuls (type Auratone), mono", "La voix et le lead",
+          "Concentre-toi sur le lead et la voix : ils doivent rester devant et intelligibles avec seulement les mediums." },
+        { "FAIBLE VOLUME", "Courbes de sensibilite de l'oreille a bas niveau", "Le mix tient-il a bas volume ?",
+          "Concentre-toi sur l'equilibre : kick, lead et voix doivent encore s'entendre ; ce qui disparait est trop bas ou masque." },
     } };
     return s;
 }

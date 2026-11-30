@@ -11,7 +11,7 @@
 
 namespace verdict
 {
-constexpr int spectrogramColumns = 360;
+constexpr int spectrogramColumns = 720; // 1 colonne par trame affichee (~43 ms a 48 kHz) : environ 30 s
 constexpr int spectrogramRows = numDisplayBins / 2;
 
 /** Ce que l'interface lit de l'analyse (copie protégée par un verrou). */
@@ -26,6 +26,7 @@ struct Snapshot
     float rumbleDb = -100.0f;                        // énergie < 25 Hz par rapport aux basses
     float clippedSamples = 0.0f;
     int frames = 0;
+    long long displayFrames = 0;                     // compteur de trames affichees (pour un defilement fluide)
 };
 
 /**
@@ -80,8 +81,9 @@ public:
         return snapshot;
     }
 
-    /** Copie le spectrogramme (colonnes les plus anciennes d'abord). Valeurs 0..255. */
-    void copySpectrogram (std::vector<uint8_t>& out) const
+    /** Copie le spectrogramme (colonnes les plus anciennes d'abord). Valeurs 0..255.
+        Renvoie le nombre total de colonnes écrites depuis le début (pour faire défiler l'image en douceur). */
+    long long copySpectrogram (std::vector<uint8_t>& out) const
     {
         const juce::ScopedLock sl (lock);
         out.resize ((size_t) spectrogramColumns * spectrogramRows);
@@ -90,10 +92,16 @@ public:
             const int src = (spectroWrite + c) % spectrogramColumns;
             std::copy_n (spectro.begin() + (long) src * spectrogramRows, spectrogramRows, out.begin() + (long) c * spectrogramRows);
         }
+        return snapshot.displayFrames;
     }
+
+    /** Durée entre deux trames affichées, en secondes. */
+    double getDisplayPeriod() const noexcept { return (double) displayHop / requestedRate.load(); }
 
 private:
     static constexpr int fifoSize = 1 << 17;
+    static constexpr int displayHop = fftSize / 4;
+    unsigned frameCounter = 0;
 
     void run() override
     {
@@ -131,8 +139,10 @@ private:
                 acc.prepare (fs);
             }
             acc.reset();
+            const auto shown = snapshot.displayFrames;
             snapshot = {};
             snapshot.fastDb.fill (-120.0f);
+            snapshot.displayFrames = shown;
             corrMin = 1.0f;
             dcL = dcR = 0.0;
             sibilanceHistory.clear();
@@ -149,16 +159,18 @@ private:
                 ++clipped;
         }
 
-        constexpr int hop = fftSize / 2;
+        // L'affichage avance d'un quart de trame (4x plus de mises à jour qu'avant pour l'image),
+        // mais la moyenne à long terme n'accumule qu'une trame sur deux : exactement les mêmes trames
+        // (recouvrement de 50 %) qu'auparavant, donc les mêmes profils et les mêmes conseils.
         while ((int) pending[0].size() >= fftSize)
         {
-            processFrame (pending[0].data(), pending[1].data(), hop);
+            processFrame (pending[0].data(), pending[1].data(), displayHop, (frameCounter++ % 2) == 0);
             for (auto& p : pending)
-                p.erase (p.begin(), p.begin() + hop);
+                p.erase (p.begin(), p.begin() + displayHop);
         }
     }
 
-    void processFrame (const float* l, const float* r, int hop)
+    void processFrame (const float* l, const float* r, int hop, bool averageFrame)
     {
         // Corrélation de phase sur le dernier "hop"
         double lr = 0, ll = 0, rr = 0, peak = 0;
@@ -173,7 +185,7 @@ private:
         const float corr = ll > 1e-9 && rr > 1e-9 ? (float) (lr / std::sqrt (ll * rr)) : 1.0f;
 
         // On n'accumule la moyenne que pendant la lecture et quand il y a du son
-        const bool accumulate = audible && hostPlaying.load (std::memory_order_relaxed);
+        const bool accumulate = averageFrame && audible && hostPlaying.load (std::memory_order_relaxed);
         acc.addFrame (l, r, accumulate);
         const auto& power = acc.getLastPower();
         const double binHz = acc.binHz();
@@ -187,7 +199,7 @@ private:
         };
 
         // Sifflantes : rapport 5-9 kHz / 1-4 kHz trame par trame
-        if (audible)
+        if (audible && averageFrame)
         {
             sibilanceHistory.push_back (SpectrumAccumulator::toDb (bandPower (5000, 9000)) - SpectrumAccumulator::toDb (bandPower (1000, 4000)));
             if (sibilanceHistory.size() > 400)
@@ -202,13 +214,13 @@ private:
             const double p = bandPower (hz / 1.03f, hz * 1.03f) / std::max (1.0, 0.06 * hz / binHz);
             const float db = SpectrumAccumulator::toDb (p);
             auto& f = snapshot.fastDb[(size_t) i];
-            f = db > f ? db : f + (db - f) * 0.25f;
+            f = db > f ? db : f + (db - f) * 0.134f; // même temps de retombée qu'avec 0.25 à 2x moins de trames
         }
         for (int b = 0; b < numBands; ++b)
         {
             const float db = SpectrumAccumulator::toDb (bandPower (bands()[(size_t) b].lo, bands()[(size_t) b].hi));
             auto& f = snapshot.bandFastDb[(size_t) b];
-            f = f + (db - f) * 0.3f;
+            f = f + (db - f) * 0.163f;
         }
 
         // Spectrogramme
@@ -218,10 +230,11 @@ private:
             spectro[(size_t) (spectroWrite * spectrogramRows + row)] = (uint8_t) juce::jlimit (0, 255, (int) ((db + 105.0f) * 2.6f));
         }
         spectroWrite = (spectroWrite + 1) % spectrogramColumns;
+        ++snapshot.displayFrames;
 
         if (audible)
         {
-            snapshot.correlation += (corr - snapshot.correlation) * 0.3f;
+            snapshot.correlation += (corr - snapshot.correlation) * 0.163f;
             corrMin = std::min (corrMin, snapshot.correlation);
         }
         snapshot.correlationMin = corrMin;
