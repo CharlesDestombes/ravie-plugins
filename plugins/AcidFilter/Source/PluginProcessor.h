@@ -49,7 +49,10 @@ public:
     // --- Modèle du filtre, partagé avec l'affichage de la courbe ---
     static float resonanceToK (float reso) noexcept { return 17.3f * reso; }
     static float cutoffCompensation (float k) noexcept { return 1.0f + 0.42f * k / 17.0f; }
-    static float makeupGain (float k) noexcept { return std::pow (1.0f + k, 0.75f); }
+    /** Compensation de la résonance : la contre-réaction du diode ladder divise le gain
+        dans la bande passante par (1 + k). On le remultiplie d'autant pour que le niveau
+        reste le même quand la résonance monte (avant : (1 + k)^0.75, soit -5,5 dB à 70 %). */
+    static float makeupGain (float k) noexcept { return 1.0f + k; }
 
     juce::AudioProcessorValueTreeState apvts;
     static constexpr int numBanks = 8;
