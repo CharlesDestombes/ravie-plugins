@@ -12,6 +12,7 @@ constexpr int editorHeight = 752;
 RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
       pad (*p.apvts.getParameter ("macrox"), *p.apvts.getParameter ("macroy")),
+      presetPicker (RiftAudioProcessor::factoryPresets(), [&p] (int i) { p.loadFactoryPreset (i); }, [&p] { return p.presetIndex.load(); }),
       cloud (p)
 {
     setLookAndFeel (&lookAndFeel);
@@ -35,6 +36,11 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     setupKnob (masterKnobs[0], "tone", "TONE");
     setupKnob (masterKnobs[1], "mix", "MIX");
     setupKnob (masterKnobs[2], "output", "OUTPUT");
+
+    setupKnob (atmosKnobs[0], "bloom", "BLOOM");
+    setupKnob (atmosKnobs[1], "haze", "HAZE");
+    setupKnob (atmosKnobs[2], "drift", "DRIFT");
+    addAndMakeVisible (presetPicker);
 
     rateBox.addItemList (RiftAudioProcessor::rateChoices, 1);
     delayBox.addItemList (RiftAudioProcessor::delayChoices, 1);
@@ -147,7 +153,7 @@ void RiftAudioProcessorEditor::rollDice()
         { "reverse", 0.0f, 0.8f }, { "width", 0.4f, 1.0f },   { "shape", 0.0f, 1.0f },   { "stutter", 0.0f, 0.55f },
         { "chaos", 0.1f, 0.8f },   { "dfb", 0.15f, 0.8f },    { "dmix", 0.1f, 0.6f },    { "rsize", 0.4f, 1.0f },
         { "rmix", 0.2f, 0.8f },    { "tone", 0.3f, 0.7f },    { "feedback", 0.0f, 0.5f }, { "rate", 0.0f, 1.0f },
-        { "dtime", 0.0f, 1.0f },
+        { "dtime", 0.0f, 1.0f },   { "bloom", 0.0f, 0.7f },   { "haze", 0.0f, 0.6f },    { "drift", 0.0f, 0.7f },
     };
 
     std::mt19937 rng (std::random_device {}());
@@ -191,6 +197,7 @@ void RiftAudioProcessorEditor::paint (juce::Graphics& g)
 
     drawPanel (g, cloudPanel.toFloat(), "CLOUD");
     drawPanel (g, grainPanel.toFloat(), "GRAIN");
+    drawPanel (g, atmosPanel.toFloat(), "ATMOSPHERE");
     drawPanel (g, glitchPanel.toFloat(), "GLITCH");
     drawPanel (g, spacePanel.toFloat(), "SPACE");
     drawPanel (g, masterPanel.toFloat(), "MASTER");
@@ -209,6 +216,7 @@ void RiftAudioProcessorEditor::resized()
     freezeButton.setBounds (buttons.removeFromRight (140).reduced (3, 0));
     initButton.setBounds (buttons.removeFromRight (110).reduced (3, 0));
     diceButton.setBounds (buttons.removeFromRight (110).reduced (3, 0));
+    presetPicker.setBounds (header.removeFromRight (290).reduced (6, 7));
     area.removeFromTop (16);
 
     // Nuage
@@ -221,8 +229,19 @@ void RiftAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
-    // Grains : 8 potards de grain | 2 potards de nuage
+    // Grains : 8 potards de grain | 2 potards de nuage, puis ATMOSPHERE (3 potards)
     grainPanel = area.removeFromTop (146);
+    atmosPanel = grainPanel.removeFromRight (44 + 3 * 74);
+    grainPanel.removeFromRight (10);
+    {
+        auto r = atmosPanel.reduced (22, 0).withTrimmedTop (26).withTrimmedBottom (6);
+        for (auto& k : atmosKnobs)
+        {
+            auto cell = r.removeFromLeft (74);
+            k.label.setBounds (cell.removeFromTop (16));
+            k.slider.setBounds (cell.reduced (4, 0));
+        }
+    }
     {
         auto r = grainPanel.reduced (22, 0).withTrimmedTop (26).withTrimmedBottom (6);
         const int w = r.getWidth() / (int) grainKnobs.size();

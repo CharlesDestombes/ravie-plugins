@@ -80,6 +80,9 @@ rien ne change dans tes anciens projets.
 - Rift : SNAP A / SNAP B mémorisent deux états, MORPH glisse de l'un à l'autre (à
   automatiser sur une montée). La boucle de capture est maintenant bornée : avec tous les
   feedbacks et le stutter à fond, le niveau ne s'emballe plus.
+  Nouveau panneau ATMOSPHERE pour le côté planant : BLOOM (queues jusqu'à 40 s), HAZE
+  (texture feutrée), DRIFT (modulation lente), et 9 réglages d'usine d'ambiance (menu
+  USINE... en haut).
 - Hammer : une basse calée sur le kick (BASS : OFFBEAT, ROLLING, GALLOP, TRIPLET), avec
   son niveau, son accord, son decay et son punch ; le rumble se creuse quand la basse joue
   (RMB DUCK) ; pitch bend ±12, molette = plus de distorsion ; KEY LINK.
@@ -262,6 +265,9 @@ Effet audio. RIFT enregistre en continu les 6 dernières secondes du son et les 
 petits morceaux ("grains"), avec du glitch, du delay et de la réverbe.
 
 EN-TETE
+  USINE...  < >   Réglages d'usine d'ambiance : NUAGE LENT, BRUME, CATHEDRALE, SHIMMER LENT,
+                  DERIVE, NAPPE INFINIE, AUBE, SOUS L'EAU, BREAK PLANANT. INIT = son de
+                  départ. Le volume de sortie n'est pas touché.
   DICE            Tire au sort une nouvelle texture (garde MIX, OUTPUT et FREEZE).
   INIT            Remet tous les réglages par défaut.
   FREEZE          Fige le son enregistré (et la réverbe) : nappe infinie à jouer avec les
@@ -292,6 +298,15 @@ GRAIN
                   que le son direct (+ delay, réverbe).
   FEEDBACK        Réinjecte la sortie de l'effet dans l'enregistrement, 0 à 90 %
                   (défaut 20 %) : la texture s'épaissit à chaque tour.
+
+ATMOSPHERE (à 0 = OFF : le son d'avant, à l'identique)
+  BLOOM           Longue queue planante qui s'ajoute à la réverbe : de 2 s à 40 s (la durée
+                  s'affiche). Tient à l'infini en FREEZE.
+  HAZE            Texture feutrée : grains plus longs et plus doux, presque plus de stutter,
+                  aigus adoucis (jusqu'à ~2 kHz), réverbes plus sombres.
+  DRIFT           Modulation très lente (cycles de 9 à 21 s) : le nuage tourne dans la
+                  stéréo, flotte, respire ; l'écho ondule comme une bande.
+  Les trois suivent SNAP A / SNAP B et MORPH.
 
 PLAY
   KEYS            Allumé : les grains ne jouent que pendant les notes MIDI reçues, à leur

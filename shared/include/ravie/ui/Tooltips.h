@@ -55,6 +55,9 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Rift/cloud", "Niveau du nuage de grains" },
         { "Rift/mix", "Melange son sec / effet" },
         { "Rift/output", "Volume de sortie" },
+        { "Rift/bloom", "Longue queue planante (2 a 40 s) qui s'ajoute a la reverb. OFF = son d'origine" },
+        { "Rift/haze", "Texture feutree : grains plus longs et plus doux, moins de stutter, aigus adoucis" },
+        { "Rift/drift", "Modulation tres lente : le nuage tourne dans la stereo, flotte et respire" },
         // HAMMER
         { "Hammer/tune", "Note du kick (fondamentale de la queue)" },
         { "Hammer/pstart", "Hauteur de depart de l'enveloppe de pitch : le 'tok' du kick" },
