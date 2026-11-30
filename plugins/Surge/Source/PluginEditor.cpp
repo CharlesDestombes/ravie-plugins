@@ -26,13 +26,29 @@ void RiseDisplay::paint (juce::Graphics& g)
     if (get ("rlevel") > 0.001f)
     {
         g.setColour (highlight.withAlpha (0.7f));
-        for (double t = 0.0; t < beats - 1.0e-6;)
+        if (get ("rollmode") > 0.5f)
         {
-            const float p = (float) (t / beats);
-            const float x = r.getX() + r.getWidth() * p;
-            g.fillRect (juce::Rectangle<float> (x - 1.0f, r.getBottom() - 10.0f, 2.0f, 10.0f));
-            t += surge::rollDivision (p);
+            // GRID : les coups dessinés dans chacun des 16 pas
+            const float stepW = r.getWidth() / (float) surge::numRollSteps;
+            for (int st = 0; st < surge::numRollSteps; ++st)
+            {
+                const int hits = surge::hitsForState (processor.getRollStep (st));
+                const float h = 6.0f + 3.0f * (float) std::log2 ((float) juce::jmax (1, hits));
+                for (int k = 0; k < hits; ++k)
+                {
+                    const float x = r.getX() + stepW * ((float) st + (float) k / (float) hits);
+                    g.fillRect (juce::Rectangle<float> (x - 0.5f, r.getBottom() - h, hits > 4 ? 1.0f : 2.0f, h));
+                }
+            }
         }
+        else
+            for (double t = 0.0; t < beats - 1.0e-6;)
+            {
+                const float p = (float) (t / beats);
+                const float x = r.getX() + r.getWidth() * p;
+                g.fillRect (juce::Rectangle<float> (x - 1.0f, r.getBottom() - 10.0f, 2.0f, 10.0f));
+                t += surge::rollDivision (p);
+            }
     }
 
     // Courbes : volume (aire), filtre du souffle, hauteur
@@ -108,7 +124,7 @@ void RiseDisplay::paint (juce::Graphics& g)
     g.drawText (status, top, juce::Justification::centredLeft);
     g.setFont (monoFont (9.0f));
     g.setColour (textDim);
-    g.drawText ("[] VOLUME   / FILTRE   / HAUTEUR   | ROULEMENT", top.withTrimmedRight (90.0f), juce::Justification::centredRight);
+    g.drawText ("[] VOLUME   / FILTRE DU SOUFFLE   / HAUTEUR   | COUPS DU ROULEMENT", top.withTrimmedRight (90.0f), juce::Justification::centredRight);
     g.drawText (juce::String (length) + (length > 1 ? " MESURES" : " MESURE"), area.reduced (12.0f, 4.0f).removeFromBottom (12.0f), juce::Justification::centredRight);
 }
 
@@ -123,33 +139,76 @@ SurgeAudioProcessorEditor::SurgeAudioProcessorEditor (SurgeAudioProcessor& p)
     auto& s = processor.apvts;
     triggerChoice.attach (*this, s, "trigger", "TRIGGER");
     triggerChoice.box.setTooltip ("AUTO : la montee remplit la fin de chaque phrase pendant la lecture, l'impact tombe sur le drop.  "
-                                  "MIDI : une note lance la montee (et donne sa hauteur), la relacher la coupe.");
-    lengthChoice.attach (*this, s, "length", "LENGTH");
-    lengthChoice.box.setTooltip ("Duree de la montee, en mesures");
-    phraseChoice.attach (*this, s, "phrase", "PHRASE");
-    phraseChoice.box.setTooltip ("Mode AUTO : longueur d'une phrase. La montee occupe ses dernieres mesures, le drop tombe sur la mesure 1 de la suivante.");
-    keyChoice.attach (*this, s, "key", "KEY");
+                                  "MIDI NOTE : une note lance la montee (et donne sa hauteur), la relacher la coupe.");
+    lengthChoice.attach (*this, s, "length", "RISE LENGTH");
+    lengthChoice.box.setTooltip ("Duree de la montee, en mesures. La grille du roulement s'etale sur cette duree.");
+    phraseChoice.attach (*this, s, "phrase", "DROP EVERY");
+    phraseChoice.box.setTooltip ("Mode AUTO : un drop toutes les 8, 16 ou 32 mesures. La montee occupe les dernieres mesures, l'impact tombe sur la mesure 1 suivante.");
+    keyChoice.attach (*this, s, "key", "START NOTE");
     keyChoice.box.setTooltip ("Mode AUTO : note de depart de la supersaw");
     linkToggle.attach (*this, s, "link", "KEY LINK");
-    linkToggle.button.setTooltip ("Mode AUTO : prend la tonalite envoyee par Anthem au lieu de KEY");
-    curveKnob.attach (*this, s, "curve", "CURVE");
+    linkToggle.button.setTooltip ("Mode AUTO : prend la tonalite envoyee par Anthem au lieu de START NOTE");
+    curveKnob.attach (*this, s, "curve", "BUILD CURVE");
     impactKnobs[0].attach (*this, s, "ilevel", "LEVEL");
-    impactKnobs[1].attach (*this, s, "idecay", "DECAY");
+    impactKnobs[1].attach (*this, s, "idecay", "LENGTH");
     noiseKnobs[0].attach (*this, s, "nlevel", "LEVEL");
-    noiseKnobs[1].attach (*this, s, "nfrom", "FROM");
-    noiseKnobs[2].attach (*this, s, "nto", "TO");
+    noiseKnobs[1].attach (*this, s, "nfrom", "START HZ");
+    noiseKnobs[2].attach (*this, s, "nto", "END HZ");
     noiseKnobs[3].attach (*this, s, "nreso", "RESO");
     toneKnobs[0].attach (*this, s, "tlevel", "LEVEL");
-    toneKnobs[1].attach (*this, s, "trange", "RISE");
+    toneKnobs[1].attach (*this, s, "trange", "PITCH UP");
     toneKnobs[2].attach (*this, s, "tdetune", "DETUNE");
-    motionKnobs[0].attach (*this, s, "rlevel", "ROLL");
-    motionKnobs[1].attach (*this, s, "accel", "ACCEL");
-    motionKnobs[2].attach (*this, s, "width", "WIDTH");
+    motionKnobs[0].attach (*this, s, "accel", "TREMOLO");
+    motionKnobs[1].attach (*this, s, "width", "WIDTH");
+    rollKnobs[0].attach (*this, s, "rlevel", "LEVEL");
+    rollKnobs[1].attach (*this, s, "rpitch", "PITCH");
+    rollKnobs[2].attach (*this, s, "rdecay", "DECAY");
+    rollKnobs[3].attach (*this, s, "rbuild", "BUILD");
     outputKnob.attach (*this, s, "output", "OUTPUT");
+
+    // Roulement : mode, grille, motifs
+    rollMode = std::make_unique<SegmentedChoice> (*s.getParameter ("rollmode"), 2);
+    addAndMakeVisible (*rollMode);
+    styleLabel (rollModeLabel, "ROLL MODE", juce::Justification::centredLeft);
+    rollModeLabel.setTooltip ("RAMP : le roulement accelere tout seul.  GRID : tu dessines ou tombent les coups, pas par pas.");
+    addAndMakeVisible (rollModeLabel);
+
+    StepStateRow::Model m;
+    m.getState = [&p] (int i) { return p.getRollStep (i); };
+    m.setState = [&p] (int i, int st) { p.setRollStep (i, st); };
+    m.getVersion = [&p]
+    {
+        uint32_t v = p.apvts.getRawParameterValue ("rollmode")->load() > 0.5f ? 1u : 0u;
+        for (int i = 0; i < surge::numRollSteps; ++i)
+            v = v * 7u + (uint32_t) p.getRollStep (i);
+        return v;
+    };
+    m.getLength = [] { return surge::numRollSteps; };
+    m.playingStep = &p.rollStep;
+    m.numSteps = surge::numRollSteps;
+    m.stateNames = { "", "x1", "x2", "x4", "x8", "x16" };
+    m.rowLabel = "STEPS";
+    rollGrid = std::make_unique<StepStateRow> (std::move (m));
+    addAndMakeVisible (*rollGrid);
+
+    patternBox.setTextWhenNothingSelected ("PATTERNS...");
+    patternBox.setTooltip ("Motifs tout faits pour la grille du roulement (passe en GRID)");
+    const auto& patterns = SurgeAudioProcessor::rollPatterns();
+    for (int i = 0; i < (int) patterns.size(); ++i)
+        patternBox.addItem (patterns[(size_t) i].name, i + 1);
+    patternBox.onChange = [this]
+    {
+        const int id = patternBox.getSelectedId();
+        if (id > 0)
+            processor.applyRollPattern (id - 1);
+        patternBox.setSelectedId (0, juce::dontSendNotification);
+    };
+    addAndMakeVisible (patternBox);
 
     addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
-    setSize (1100, 610);
+    setSize (1100, 790);
+    timerCallback();
     startTimerHz (6);
 }
 
@@ -165,6 +224,20 @@ void SurgeAudioProcessorEditor::timerCallback()
     phraseChoice.box.setEnabled (autoMode);
     keyChoice.box.setEnabled (autoMode);
     linkToggle.button.setEnabled (autoMode);
+
+    // Grille : pleine en GRID, estompée en RAMP (un clic dessus passe en GRID)
+    const bool grid = processor.apvts.getRawParameterValue ("rollmode")->load() > 0.5f;
+    rollGrid->setAlpha (grid ? 1.0f : 0.4f);
+    const int length = SurgeAudioProcessor::lengthBars ((int) processor.apvts.getRawParameterValue ("length")->load());
+    static const char* stepNames[] = { "1 DOUBLE-CROCHE", "1 CROCHE", "1 TEMPS", "2 TEMPS", "1 MESURE" };
+    const int li = length <= 1 ? 0 : length == 2 ? 1 : length == 4 ? 2 : length == 8 ? 3 : 4;
+    const auto help = grid ? juce::String ("1 PAS = ") + stepNames[li] + "  |  CLIC : x1 > x2 > x4 > x8 > x16 > OFF  |  GLISSER : RECOPIER"
+                           : juce::String ("RAMP : LE ROULEMENT ACCELERE TOUT SEUL  |  CLIQUE UN PAS OU CHOISIS UN MOTIF POUR LE DESSINER");
+    if (help != rollHelp)
+    {
+        rollHelp = help;
+        repaint (rollHelpArea);
+    }
 }
 
 void SurgeAudioProcessorEditor::paint (juce::Graphics& g)
@@ -173,10 +246,14 @@ void SurgeAudioProcessorEditor::paint (juce::Graphics& g)
     drawPluginHeader (g, getWidth(), "SURGE", "TEMPO-SYNCED RISER // IMPACT");
     drawPanel (g, displayPanel.toFloat(), "RISE");
     drawPanel (g, triggerPanel.toFloat(), "TRIGGER");
-    drawPanel (g, impactPanel.toFloat(), "IMPACT");
-    drawPanel (g, noisePanel.toFloat(), "NOISE");
-    drawPanel (g, tonePanel.toFloat(), "SUPERSAW");
+    drawPanel (g, impactPanel.toFloat(), "IMPACT ON THE DROP");
+    drawPanel (g, noisePanel.toFloat(), "NOISE SWEEP");
+    drawPanel (g, tonePanel.toFloat(), "SUPERSAW RISE");
     drawPanel (g, motionPanel.toFloat(), "MOTION");
+    drawPanel (g, rollPanel.toFloat(), "SNARE ROLL");
+    g.setFont (monoFont (10.0f));
+    g.setColour (colours::textDim);
+    g.drawText (rollHelp, rollHelpArea, juce::Justification::centredLeft);
     drawPanel (g, outPanel.toFloat(), "OUT");
     drawSerialPlate (g, getLocalBounds(), "RVE-SG01 / V" + juce::String (JucePlugin_VersionString));
 }
@@ -191,6 +268,24 @@ void SurgeAudioProcessorEditor::resized()
 
     displayPanel = area.removeFromTop (190);
     display.setBounds (displayPanel.reduced (22, 10).withTrimmedTop (16));
+    area.removeFromTop (10);
+
+    // Roulement : [RAMP|GRID] + motifs | grille de 16 pas + aide | 4 potards
+    rollPanel = area.removeFromTop (170);
+    {
+        auto r = panelInner (rollPanel).withTrimmedTop (4);
+        auto knobs = r.removeFromRight (4 * kw);
+        layoutKnobs (knobs.withTrimmedTop (6), rollKnobs, kw);
+        r.removeFromRight (16);
+        auto left = r.removeFromLeft (150);
+        rollModeLabel.setBounds (left.removeFromTop (16));
+        rollMode->setBounds (left.removeFromTop (34));
+        left.removeFromTop (14);
+        patternBox.setBounds (left.removeFromTop (28));
+        r.removeFromLeft (14);
+        rollHelpArea = r.removeFromBottom (18);
+        rollGrid->setBounds (r.withTrimmedBottom (4));
+    }
     area.removeFromTop (10);
 
     auto row = area.removeFromTop (146);
@@ -219,7 +314,7 @@ void SurgeAudioProcessorEditor::resized()
     tonePanel = row.removeFromLeft (44 + 3 * kw);
     layoutKnobs (panelInner (tonePanel), toneKnobs, kw);
     row.removeFromLeft (10);
-    motionPanel = row.removeFromLeft (44 + 3 * kw);
+    motionPanel = row.removeFromLeft (44 + 2 * kw);
     layoutKnobs (panelInner (motionPanel), motionKnobs, kw);
     row.removeFromLeft (10);
     outPanel = row;

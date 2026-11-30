@@ -210,11 +210,14 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Surge/tlevel", "Volume de la supersaw qui monte" },
         { "Surge/trange", "De combien de demi-tons la supersaw monte (24 = deux octaves)" },
         { "Surge/tdetune", "Desaccord des 5 dents de scie" },
-        { "Surge/rlevel", "Roulement de caisse claire : noires, croches, doubles puis triples-croches" },
-        { "Surge/accel", "Tremolo qui accelere sur toute la montee" },
+        { "Surge/rlevel", "Volume du roulement de caisse claire" },
+        { "Surge/rpitch", "Hauteur de la caisse claire du roulement, en demi-tons" },
+        { "Surge/rdecay", "Duree de chaque coup du roulement : court = sec et serre, long = plus de corps" },
+        { "Surge/rbuild", "100 % = le roulement grandit avec la montee (discret au debut). 0 % = fort tout de suite, pour un roulement place n'importe ou" },
+        { "Surge/accel", "Tremolo qui accelere sur toute la montee (hache le souffle et la supersaw)" },
         { "Surge/width", "Largeur stereo atteinte en fin de montee" },
         { "Surge/ilevel", "Volume de l'impact sur le drop (grave + crash)" },
-        { "Surge/idecay", "Duree de l'impact" },
+        { "Surge/idecay", "Duree de l'impact (grave + crash)" },
         { "Surge/output", "Volume de sortie" },
     };
     const auto key = pluginName.fromFirstOccurrenceOf ("RAVIE ", false, false).trim() + "/" + paramId;
