@@ -613,7 +613,10 @@ int main (int argc, char* argv[])
         const auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->logicalBounds.toNearestInt();
         bool closed = false;
         auto stageWin = std::make_unique<StageWindow> (proc, area, [&closed] { closed = true; });
+        // Rendu logiciel de la CI (llvmpipe) : une image 1920x1080 peut prendre 0,5 s, on attend jusqu'à 6 s
         pump (1500);
+        for (int k = 0; k < 45 && stageWin->view.framesRendered.load() <= 3; ++k)
+            pump (100);
         const int frames = stageWin->view.framesRendered.load();
         stageWin->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
         check (frames > 3 && closed && stageWin->getWidth() == area.getWidth(),
