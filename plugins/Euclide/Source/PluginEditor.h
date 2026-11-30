@@ -14,17 +14,43 @@ public:
     juce::Label* createSliderTextBox (juce::Slider&) override;
 };
 
-/** Les 8 motifs en anneaux concentriques (piste 1 à l'extérieur), tête de lecture et coups qui s'allument. */
-class RingView : public juce::Component, private juce::Timer
+/**
+    Les 8 motifs en anneaux concentriques (piste 1 à l'extérieur), tête de lecture et coups qui s'allument.
+    Clic sur un pas = ajoute / retire le coup (glisser = en peindre plusieurs) ;
+    clic au centre = Play / Pause ; clic droit au centre = retour au début.
+*/
+class RingView : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
-    explicit RingView (EuclideAudioProcessor& p) : processor (p) { startTimerHz (30); }
+    explicit RingView (EuclideAudioProcessor& p);
     ~RingView() override { stopTimer(); }
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
 
 private:
+    struct Geometry
+    {
+        juce::Point<float> centre;
+        float outer, inner, button;
+        float radius (int t) const noexcept { return outer - (outer - inner) * (float) t / (float) (euclide::numTracks - 1); }
+    };
+    struct StepRef
+    {
+        int track = -1, pos = -1;
+        bool operator== (const StepRef& o) const noexcept { return track == o.track && pos == o.pos; }
+    };
+    Geometry geometry() const noexcept;
+    StepRef stepAt (juce::Point<float>, int onlyTrack = -1) const noexcept;
+    bool overButton (juce::Point<float>) const noexcept;
     void timerCallback() override;
     EuclideAudioProcessor& processor;
+    StepRef hover, lastPainted;
+    int paintTrack = -1;
+    bool paintValue = false, hoverButton = false;
     std::array<uint32_t, euclide::numTracks> seenHits {};
     std::array<double, euclide::numTracks> flashUntil {};
 };
@@ -113,7 +139,10 @@ private:
     ravie::ui::Toggle soundToggle;
     ravie::ui::Choice fillChoice, fillLenChoice;
     ravie::ui::Toggle multiOutToggle;
-    juce::Rectangle<int> fillPanel, outsPanel;
+    juce::TextButton playButton;
+    ValueBar tempoBar;
+    juce::Rectangle<int> fillPanel, outsPanel, transportPanel, tempoLabelArea, hintArea;
+    int shownTransport = -1;
 
     juce::Rectangle<int> ringPanel, tablePanel, kitPanel, groovePanel, masterPanel, midiPanel;
     std::vector<std::pair<juce::String, juce::Rectangle<int>>> headers;

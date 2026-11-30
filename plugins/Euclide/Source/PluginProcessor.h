@@ -82,7 +82,25 @@ public:
     // Affichage
     std::array<std::atomic<int>, euclide::numTracks> playStep {};
     std::array<std::atomic<uint32_t>, euclide::numTracks> hitCount {};
-    std::atomic<bool> transportPlaying { false };
+    std::atomic<bool> transportPlaying { false }; // têtes de lecture à afficher (lecture ou pause)
+
+    /**
+        Transport propre au plug-in (bouton central de la roue) :
+        - Ableton à l'arrêt : PLAY lance l'horloge interne (tempo d'Ableton, ou TEMPO en Standalone), PAUSE la fige ;
+        - Ableton en lecture : le séquenceur suit Ableton, PAUSE le rend muet sans arrêter Ableton.
+    */
+    enum TransportState { stopped = 0, hostPlaying, internalPlaying, hostPaused, internalPaused };
+    std::atomic<int> transportState { stopped };
+    std::atomic<float> displayBpm { 120.0f };
+    std::atomic<bool> hostHasTempo { false };
+    void togglePlay() noexcept { playToggleRequest.store (true); }
+    void rewind() noexcept { rewindRequest.store (true); }
+    /** Pose ou retire un coup sur un pas (par-dessus le motif euclidien). */
+    void setStep (int t, int pos, bool wantHit) noexcept
+    {
+        if (stepHit (t, readTrack (t), pos) != wantHit)
+            toggleStep (t, pos);
+    }
 
     /** Rejoue 4 mesures hors temps réel et les enregistre en fichier .mid (à glisser dans Ableton). */
     juce::File exportMidiClip (int bars = 4);
@@ -149,6 +167,9 @@ private:
     bool wasPlaying = false;
     uint32_t seedCounter = 1;
     std::atomic<uint32_t> auditionMask { 0 };
+    std::atomic<bool> playToggleRequest { false }, rewindRequest { false };
+    bool freeRun = false, hostMuted = false, wasRunning = false;
+    double internalQ = 0.0;
 
     juce::CriticalSection nameLock;
     juce::String kitName;

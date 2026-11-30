@@ -680,7 +680,7 @@ tout en MIDI.
 ### Chemin du signal
 
 ```
-position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
+position d'Ableton (ou horloge interne : PLAY) ──► 8 pistes : pas = position × RATE (+ SWING)
                           │
         motif euclidien (STEPS, HITS, ROT) + accents (ACC) + CHANCE + HUMAN
                           │
@@ -712,9 +712,25 @@ position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
 - **DRAG MIDI** fait jouer 4 mesures à une copie d'Euclide hors temps réel et enregistre son
   MIDI : chance, swing et humanisation compris.
 
+### Jouer Euclide comme une boîte à rythmes
+
+Euclide est un instrument : posé sur une piste MIDI d'Ableton, il joue lui-même ses sons
+(DRUM SOUNDS allumé, c'est le réglage par défaut). Pas besoin de Drum Rack.
+
+- **Bouton central de la roue = PLAY / PAUSE.** Ableton à l'arrêt : PLAY lance l'horloge
+  interne d'Euclide, au tempo d'Ableton (dans la version Standalone, au TEMPO du panneau
+  TRANSPORT). PAUSE fige la position, PLAY repart de là. Clic droit au centre : retour au
+  début. Dès qu'Ableton passe en lecture, Euclide se cale sur lui (le centre affiche SYNC) ;
+  PAUSE le rend alors muet (MUTE) sans arrêter Ableton.
+- **Les pas de la roue sont cliquables** : clic sur un point = ajoute ou retire le coup,
+  glisser le long d'un anneau = en peindre plusieurs. Un pas retouché garde un petit point
+  clair ; clic droit sur la bande de la piste > « Effacer les pas modifiés à la main » pour
+  revenir au motif euclidien. Les retouches sont enregistrées dans le projet.
+- Le même bouton PLAY / PAUSE existe dans le panneau TRANSPORT.
+
 ### Astuces
 
-- Piloter un Drum Rack : SOUNDS éteint, puis sur la piste du Drum Rack *MIDI From* = Euclide.
+- Piloter un Drum Rack : DRUM SOUNDS éteint, puis sur la piste du Drum Rack *MIDI From* = Euclide.
   Les notes par défaut suivent le General MIDI (kick C1, snare D1, clap D#1, charleys F#1 / A#1).
 - Faire vivre un motif : CHANCE à 70-85 % sur les charleys et les percussions, HUMAN léger.
 - Roulements de fin de phrase : une piste SNARE en 1/32, 32 pas, 5 coups, ROT pour les placer
@@ -1174,7 +1190,7 @@ lancent leurs tests à chaque rendu :
 
 ```bash
 HooverRender hoover.wav --ui capture.png 1   # justesse, glide, legato, poly, dés, état + une phrase par son d'usine
-EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, export MIDI + 2 mesures par kit
+EuclideRender euclide.wav --ui capture.png 0 # motifs, calage, swing, accents, polyrythmie, choke, Play/Pause, pas cliquables, export MIDI + 2 mesures par kit
 GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse plate, AUTO GAIN, LISTEN, harmoniques, extrêmes + chaque réglage d'usine
 StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
 OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité

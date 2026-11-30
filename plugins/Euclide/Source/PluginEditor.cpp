@@ -109,20 +109,128 @@ void RingView::timerCallback()
     repaint();
 }
 
+RingView::RingView (EuclideAudioProcessor& p) : processor (p)
+{
+    setTooltip ("Clic sur un pas : ajoute ou retire un coup (glisse pour en peindre plusieurs). "
+                "Centre : PLAY / PAUSE (sans lancer Ableton). Clic droit au centre : retour au debut.");
+    startTimerHz (30);
+}
+
+RingView::Geometry RingView::geometry() const noexcept
+{
+    const auto r = getLocalBounds().toFloat();
+    Geometry geo;
+    geo.centre = r.getCentre();
+    geo.outer = juce::jmin (r.getWidth(), r.getHeight()) * 0.5f - 12.0f;
+    geo.inner = geo.outer * 0.27f;
+    geo.button = geo.inner * 0.72f;
+    return geo;
+}
+
+bool RingView::overButton (juce::Point<float> p) const noexcept
+{
+    const auto geo = geometry();
+    return p.getDistanceFrom (geo.centre) <= geo.button;
+}
+
+RingView::StepRef RingView::stepAt (juce::Point<float> p, int onlyTrack) const noexcept
+{
+    const auto geo = geometry();
+    const float dist = p.getDistanceFrom (geo.centre);
+    const float spacing = (geo.outer - geo.inner) / (float) (numTracks - 1);
+    StepRef best;
+    float bestErr = spacing * 0.5f;
+    for (int t = 0; t < numTracks; ++t)
+    {
+        if (onlyTrack >= 0 && t != onlyTrack)
+            continue;
+        const float err = std::abs (dist - geo.radius (t));
+        if (err < bestErr || (onlyTrack >= 0 && err < spacing * 1.5f))
+        {
+            bestErr = err;
+            best.track = t;
+        }
+    }
+    if (best.track < 0)
+        return {};
+    const int steps = processor.readTrack (best.track).steps;
+    // 0 en haut, sens des aiguilles d'une montre (comme getPointOnCircumference)
+    float a = std::atan2 (p.x - geo.centre.x, geo.centre.y - p.y);
+    if (a < 0.0f)
+        a += juce::MathConstants<float>::twoPi;
+    best.pos = juce::roundToInt (a / juce::MathConstants<float>::twoPi * (float) steps) % steps;
+    return best;
+}
+
+void RingView::mouseDown (const juce::MouseEvent& e)
+{
+    lastPainted = {};
+    paintTrack = -1;
+    if (overButton (e.position))
+    {
+        if (e.mods.isPopupMenu())
+            processor.rewind();
+        else
+            processor.togglePlay();
+        return;
+    }
+    if (e.mods.isPopupMenu())
+        return;
+    const auto ref = stepAt (e.position);
+    if (ref.track < 0)
+        return;
+    paintTrack = ref.track;
+    paintValue = ! processor.stepHit (ref.track, processor.readTrack (ref.track), ref.pos);
+    processor.setStep (ref.track, ref.pos, paintValue);
+    lastPainted = ref;
+    repaint();
+}
+
+void RingView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (paintTrack < 0)
+        return;
+    const auto ref = stepAt (e.position, paintTrack); // on reste sur l'anneau de départ
+    if (ref.track < 0 || ref == lastPainted)
+        return;
+    processor.setStep (ref.track, ref.pos, paintValue);
+    lastPainted = ref;
+    hover = ref;
+    repaint();
+}
+
+void RingView::mouseUp (const juce::MouseEvent&)
+{
+    paintTrack = -1;
+}
+
+void RingView::mouseMove (const juce::MouseEvent& e)
+{
+    hoverButton = overButton (e.position);
+    hover = hoverButton ? StepRef {} : stepAt (e.position);
+    setMouseCursor (hoverButton || hover.track >= 0 ? juce::MouseCursor::PointingHandCursor : juce::MouseCursor::NormalCursor);
+}
+
+void RingView::mouseExit (const juce::MouseEvent&)
+{
+    hover = {};
+    hoverButton = false;
+}
+
 void RingView::paint (juce::Graphics& g)
 {
     using namespace colours;
-    auto r = getLocalBounds().toFloat();
-    const auto centre = r.getCentre();
-    const float outer = juce::jmin (r.getWidth(), r.getHeight()) * 0.5f - 12.0f;
-    const float inner = outer * 0.27f;
+    const auto geo = geometry();
+    const auto centre = geo.centre;
+    const float outer = geo.outer;
     const double now = juce::Time::getMillisecondCounterHiRes();
     const bool playing = processor.transportPlaying.load();
+    const int state = processor.transportState.load();
 
     for (int t = 0; t < numTracks; ++t)
     {
         const auto ts = processor.readTrack (t);
-        const float radius = outer - (outer - inner) * (float) t / (float) (numTracks - 1);
+        const float radius = geo.radius (t);
         const float alpha = ts.on ? 1.0f : 0.25f;
         const bool flash = now < flashUntil[(size_t) t];
         const int playingStep = playing ? processor.playStep[(size_t) t].load() : -1;
@@ -132,19 +240,19 @@ void RingView::paint (juce::Graphics& g)
 
         // Polygone qui relie les coups : la « forme » du rythme
         juce::Path poly;
-        bool started = false;
+        int count = 0;
         for (int i = 0; i < ts.steps; ++i)
             if (processor.stepHit (t, ts, i))
             {
                 const float a = juce::MathConstants<float>::twoPi * (float) i / (float) ts.steps;
                 const auto p = centre.getPointOnCircumference (radius, a);
-                if (! started)
+                if (count == 0)
                     poly.startNewSubPath (p);
                 else
                     poly.lineTo (p);
-                started = true;
+                ++count;
             }
-        if (started && ts.hits > 1)
+        if (count > 1)
         {
             poly.closeSubPath();
             g.setColour (accent.withAlpha ((flash ? 0.45f : 0.16f) * alpha));
@@ -172,6 +280,16 @@ void RingView::paint (juce::Graphics& g)
                 g.setColour (outlineStrong.withMultipliedAlpha (alpha));
                 g.drawEllipse (dot.reduced (dotR * 0.35f), 0.8f);
             }
+            if (processor.isFlipped (t, i)) // pas retouché à la main : petit point clair au centre
+            {
+                g.setColour (highlight.withMultipliedAlpha (alpha));
+                g.fillEllipse (juce::Rectangle<float> (2.0f, 2.0f).withCentre (p));
+            }
+            if (hover.track == t && hover.pos == i)
+            {
+                g.setColour (text.withAlpha (0.8f));
+                g.drawEllipse (dot.expanded (3.0f), 1.0f);
+            }
             if (i == playingStep)
             {
                 g.setColour (highlight.withMultipliedAlpha (alpha));
@@ -180,14 +298,49 @@ void RingView::paint (juce::Graphics& g)
         }
     }
 
-    // Centre : numéro de mesure de lecture façon cadran
-    g.setColour (panelLight);
-    g.fillEllipse (juce::Rectangle<float> (inner * 1.3f, inner * 1.3f).withCentre (centre));
-    g.setColour (outlineStrong);
-    g.drawEllipse (juce::Rectangle<float> (inner * 1.3f, inner * 1.3f).withCentre (centre), 1.0f);
-    g.setColour (playing ? accentBright : textDim);
-    g.setFont (monoFont (13.0f, true));
-    g.drawText (playing ? "PLAY" : "STOP", juce::Rectangle<float> (inner * 1.3f, 18.0f).withCentre (centre), juce::Justification::centred);
+    // Centre : bouton Play / Pause
+    const auto button = juce::Rectangle<float> (geo.button * 2.0f, geo.button * 2.0f).withCentre (centre);
+    const bool running = state == EuclideAudioProcessor::hostPlaying || state == EuclideAudioProcessor::internalPlaying;
+    g.setColour (running ? accent.withAlpha (hoverButton ? 0.55f : 0.35f) : (hoverButton ? panelLight.brighter (0.15f) : panelLight));
+    g.fillEllipse (button);
+    g.setColour (running ? accentBright : (hoverButton ? text : outlineStrong));
+    g.drawEllipse (button, running ? 1.6f : 1.0f);
+
+    const float icon = geo.button * 0.42f;
+    const auto iconCentre = centre.translated (0.0f, -geo.button * 0.18f);
+    g.setColour (running ? highlight : text);
+    if (running) // deux barres = Pause
+    {
+        const float w = icon * 0.32f;
+        g.fillRect (juce::Rectangle<float> (w, icon * 1.1f).withCentre (iconCentre.translated (-w * 0.85f, 0.0f)));
+        g.fillRect (juce::Rectangle<float> (w, icon * 1.1f).withCentre (iconCentre.translated (w * 0.85f, 0.0f)));
+    }
+    else // triangle = Play
+    {
+        juce::Path tri;
+        tri.addTriangle (iconCentre.x - icon * 0.4f, iconCentre.y - icon * 0.55f, iconCentre.x - icon * 0.4f, iconCentre.y + icon * 0.55f,
+                         iconCentre.x + icon * 0.6f, iconCentre.y);
+        g.fillPath (tri);
+    }
+
+    juce::String caption;
+    switch (state)
+    {
+        case EuclideAudioProcessor::hostPlaying: caption = "SYNC"; break;
+        case EuclideAudioProcessor::internalPlaying: caption = "PLAY"; break;
+        case EuclideAudioProcessor::hostPaused: caption = "MUTE"; break;
+        case EuclideAudioProcessor::internalPaused: caption = "PAUSE"; break;
+        default: caption = "PLAY"; break;
+    }
+    g.setColour (running ? accentBright : textDim);
+    g.setFont (monoFont (11.0f, true));
+    g.drawText (caption, juce::Rectangle<float> (geo.button * 2.0f, 14.0f).withCentre (centre.translated (0.0f, geo.button * 0.38f)),
+                juce::Justification::centred);
+    g.setFont (monoFont (9.0f));
+    g.setColour (textDim);
+    g.drawText (juce::String (juce::roundToInt (processor.displayBpm.load())) + " BPM",
+                juce::Rectangle<float> (geo.button * 2.0f, 12.0f).withCentre (centre.translated (0.0f, geo.button * 0.68f)),
+                juce::Justification::centred);
 
     // Repère du premier pas (en haut)
     g.setColour (accent);
@@ -465,8 +618,9 @@ EuclideAudioProcessorEditor::EuclideAudioProcessorEditor (EuclideAudioProcessor&
     humanKnob.attach (*this, s, "human", "HUMAN");
     driveKnob.attach (*this, s, "drive", "BUS DRIVE");
     outputKnob.attach (*this, s, "output", "OUTPUT");
-    soundToggle.attach (*this, s, "sound", "SOUNDS");
-    soundToggle.button.setTooltip ("Sons integres. Eteins-les pour ne piloter qu'un Drum Rack en MIDI");
+    soundToggle.attach (*this, s, "sound", "DRUM SOUNDS");
+    soundToggle.button.setTooltip ("Sons de batterie integres (kicks, snare, clap, hats...) : Euclide joue lui-meme, comme une boite a rythmes. "
+                                   "Eteins-les pour ne piloter qu'un Drum Rack en MIDI");
     fillChoice.attach (*this, s, "fill", "FILL EVERY");
     fillLenChoice.attach (*this, s, "filllen", "LENGTH");
     fillChoice.box.setTooltip ("Fill automatique a la fin de chaque phrase : les pistes autres que les kicks jouent deux fois plus de coups, de plus en plus fort");
@@ -474,6 +628,13 @@ EuclideAudioProcessorEditor::EuclideAudioProcessorEditor (EuclideAudioProcessor&
     multiOutToggle.attach (*this, s, "multiout", "MULTI OUT");
     multiOutToggle.button.setTooltip ("Chaque piste sort sur sa propre sortie (Track 1..8). Dans Ableton : sur une piste audio, Audio From = Euclide, puis la sortie de la piste voulue. "
                                       "Une piste dont la sortie n'est pas utilisee reste sur la sortie principale.");
+
+    // Transport : jouer sans lancer Ableton
+    playButton.setTooltip ("Play / Pause d'Euclide. Ableton a l'arret : Euclide joue tout seul (au tempo d'Ableton, ou TEMPO en Standalone). "
+                           "Ableton en lecture : PAUSE rend Euclide muet sans arreter Ableton.");
+    playButton.onClick = [this] { processor.togglePlay(); };
+    addAndMakeVisible (playButton);
+    tempoBar.attach (*this, s, "tempo", false, "Tempo de l'horloge interne quand l'hote n'en donne pas (version Standalone). Dans Ableton, Euclide suit le tempo d'Ableton.");
 
     addAndMakeVisible (ring);
     addAndMakeVisible (dragTile);
@@ -505,6 +666,20 @@ void EuclideAudioProcessorEditor::refreshKitBox()
 void EuclideAudioProcessorEditor::timerCallback()
 {
     refreshKitBox();
+    const int ts = processor.transportState.load();
+    if (ts != shownTransport)
+    {
+        shownTransport = ts;
+        const bool running = ts == EuclideAudioProcessor::hostPlaying || ts == EuclideAudioProcessor::internalPlaying;
+        playButton.setButtonText (running ? "PAUSE" : "PLAY");
+        playButton.setColour (juce::TextButton::buttonColourId, running ? colours::accent : colours::panelLight);
+        repaint (hintArea);
+    }
+    if (const bool free = ! processor.hostHasTempo.load(); tempoBar.slider.isEnabled() != free)
+    {
+        tempoBar.slider.setEnabled (free);
+        repaint (hintArea);
+    }
     const double now = juce::Time::getMillisecondCounterHiRes();
     for (int t = 0; t < numTracks; ++t)
     {
@@ -535,6 +710,7 @@ void EuclideAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, midiPanel.toFloat(), "MIDI");
     drawPanel (g, fillPanel.toFloat(), "FILLS");
     drawPanel (g, outsPanel.toFloat(), "OUTPUTS");
+    drawPanel (g, transportPanel.toFloat(), "TRANSPORT");
 
     g.setFont (monoFont (10.0f, true));
     g.setColour (colours::textDim);
@@ -545,6 +721,23 @@ void EuclideAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (monoFont (10.0f));
     g.drawText ("CLIC SUR UN NUMERO = ECOUTER   //   MIDI EN ENTREE = JOUER LE KIT   //   GLISSER SUR UNE BARRE = REGLER", hint,
                 juce::Justification::centredLeft);
+    {
+        g.setFont (monoFont (10.0f, true));
+        g.setColour (colours::textDim);
+        g.drawText ("TEMPO", tempoLabelArea, juce::Justification::centredLeft);
+        g.setFont (monoFont (10.0f));
+        juce::String transportHint;
+        switch (processor.transportState.load())
+        {
+            case EuclideAudioProcessor::hostPlaying:
+            case EuclideAudioProcessor::hostPaused: transportHint = "CALE SUR ABLETON // PAUSE = MUET"; break;
+            case EuclideAudioProcessor::stopped: transportHint = "PLAY = EUCLIDE JOUE SANS LANCER ABLETON"; break;
+            default: transportHint = "CLIC DROIT AU CENTRE DE LA ROUE = RETOUR AU DEBUT"; break;
+        }
+        if (processor.hostHasTempo.load())
+            transportHint << " // TEMPO D'ABLETON";
+        g.drawText (transportHint, hintArea, juce::Justification::centredLeft, true);
+    }
     drawSerialPlate (g, getLocalBounds(), "RVE-EU01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -640,4 +833,16 @@ void EuclideAudioProcessorEditor::resized()
     third.removeFromLeft (10);
     outsPanel = third.removeFromLeft (44 + 160);
     multiOutToggle.button.setBounds (panelInner (outsPanel).withSizeKeepingCentre (150, 28));
+    third.removeFromLeft (10);
+    transportPanel = third.removeFromLeft (44 + 110 + 12 + 380);
+    {
+        auto r = panelInner (transportPanel).withTrimmedTop (4);
+        playButton.setBounds (r.removeFromLeft (110).withSizeKeepingCentre (110, 30));
+        r.removeFromLeft (12);
+        auto col = r;
+        tempoLabelArea = col.removeFromTop (14);
+        tempoBar.slider.setBounds (col.removeFromTop (22).removeFromLeft (160));
+        col.removeFromTop (4);
+        hintArea = col.removeFromTop (14);
+    }
 }
