@@ -52,6 +52,8 @@ uniform float uAberr;
 uniform float uFlash;
 uniform float uTime;
 uniform float uRainbow, uHueShift;
+uniform float uHue;  // HUE SHIFT : rotation de toutes les couleurs
+uniform float uFade; // FADE : 1 = normal, 0 = noir complet
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -68,6 +70,8 @@ void main()
     // MULTI : un arc-en-ciel qui traverse l'écran en diagonale et tourne lentement
     if (uRainbow > 0.5)
         col = max (hueRotate (col, 6.2831853 * (0.45 * vUv.x + 0.3 * vUv.y) + uHueShift * 0.5), 0.0);
+    if (uHue > 0.001)
+        col = max (hueRotate (col, uHue), 0.0);
     col += col * uFlash * 0.6 + vec3 (uFlash * 0.06);
     vec2 q = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
     col *= smoothstep (1.25, 0.35, length (q));
@@ -75,7 +79,7 @@ void main()
     float grain = fract (sin (dot (vUv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
     col += (grain - 0.5) * 0.025;
     col = col / (1.0 + 0.35 * max (col - 1.0, 0.0)); // adoucit les blancs saturés
-    gl_FragColor = vec4 (clamp (col, 0.0, 1.0), 1.0);
+    gl_FragColor = vec4 (clamp (col * uFade, 0.0, 1.0), 1.0);
 }
 )";
 

@@ -4,6 +4,7 @@
 
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
+#include "VideoExport.h"
 
 #include <ravie/ui/EditorShell.h>
 
@@ -108,11 +109,93 @@ std::pair<uint32_t, uint32_t> analyse (PrismAudioProcessor& proc, FakePlayHead& 
 }
 
 void pump (double ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) ms); }
+
+/**
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s]
+    Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
+    4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
+*/
+int runDemo (const juce::File& wavFile, const juce::File& output, double bpm, int w, int h, int fps)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (wavFile), true));
+    if (reader == nullptr)
+    {
+        std::cout << "WAV illisible\n";
+        return 1;
+    }
+    const double rate = reader->sampleRate;
+    const auto total = reader->lengthInSamples;
+    PrismAudioProcessor tp;
+    FakePlayHead th;
+    th.bpm.store (bpm);
+    tp.setPlayHead (&th);
+    tp.setPlayConfigDetails (2, 2, rate, block);
+    tp.prepareToPlay (rate, block);
+    tp.setNonRealtime (true);
+    tp.setText ("RAVIE;PRISM;HARDCORE");
+    auto look = [&] (int slot, int scene, int pal, float speed, float trails, bool textOver, int line)
+    {
+        setP (tp, "scene", (float) scene);
+        setP (tp, "palette", (float) pal);
+        setP (tp, "speed", speed);
+        setP (tp, "trails", trails);
+        setP (tp, "textover", textOver ? 1.0f : 0.0f);
+        setP (tp, "textline", (float) line);
+        tp.storeLook (slot);
+    };
+    look (1, prism::kaleido, 6, 0.6f, 0.6f, false, 0);
+    look (2, prism::lasers, 3, 0.7f, 0.5f, true, 1);
+    look (3, prism::retro, 2, 0.6f, 0.7f, true, 2);
+    setP (tp, "scene", (float) prism::tunnel);
+    setP (tp, "palette", 0.0f);
+    setP (tp, "textover", 1.0f);
+    setP (tp, "textline", 0.0f);
+    tp.recorder.arm (tp.getParameterIds());
+    th.playing = true;
+    const double bar = 4.0 * 60.0 / bpm;
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    for (juce::int64 pos = 0; pos < total; pos += block)
+    {
+        const double t = (double) pos / rate, end = (double) total / rate;
+        const int section = (int) (t / (4.0 * bar));
+        setP (tp, "look", (float) juce::jlimit (0, 3, section));
+        setP (tp, "fade", (float) juce::jlimit (0.0, 1.0, juce::jmin (t / bar, (end - t) / bar)));
+        reader->read (&buf, 0, block, pos, true, true);
+        th.ppq.store (t * bpm / 60.0);
+        tp.processBlock (buf, midi);
+    }
+    th.playing = false;
+    tp.processBlock (buf, midi);
+    for (int k = 0; k < 500 && ! tp.recorder.hasTake(); ++k)
+        pump (10);
+    prism::video::openExportWindow (tp, { w, h, fps, output });
+    auto* panel = prism::video::findExportPanel (tp);
+    while (panel != nullptr && panel->getJob() != nullptr)
+    {
+        const auto st = panel->getJob()->getStatus();
+        if (st != prism::video::ExportJob::Status::running && st != prism::video::ExportJob::Status::waiting)
+            break;
+        pump (200);
+        std::cout << "\r" << panel->getJob()->framesEncoded.load() << " / " << panel->getJob()->getTotalFrames() << std::flush;
+    }
+    const bool ok = panel != nullptr && panel->getJob()->getStatus() == prism::video::ExportJob::Status::done;
+    std::cout << (ok ? "\nvideo OK : " + output.getFullPathName() : "\nECHEC : " + panel->getJob()->getError()) << "\n";
+    tp.exportWindow.reset();
+    return ok ? 0 : 2;
+}
 } // namespace
 
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
+    if (argc >= 4 && juce::String (argv[1]) == "--demo")
+    {
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        return runDemo (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 150.0,
+                        argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
+                        argc > 7 ? juce::String (argv[7]).getIntValue() : 30);
+    }
     auto outDir = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File::getCurrentWorkingDirectory();
     outDir.createDirectory();
     int failures = 0;
@@ -259,6 +342,63 @@ int main (int argc, char* argv[])
         ok = ok && press ('T', 't') && value ("textover") > 0.5f;
         ok = ok && ! press ('Z', 'z');                                               // touche libre : laissee a Ableton
         check (ok, "raccourcis clavier (dernier retour : " + fb + ")");
+    }
+
+    // Mise en scène : les nouveaux réglages existent et tous les paramètres s'automatisent
+    {
+        PrismAudioProcessor a;
+        bool ok = true;
+        for (auto* id : { "hue", "fade", "textline", "image", "look" })
+            ok = ok && a.apvts.getParameter (id) != nullptr;
+        for (auto* prm : a.getParameters())
+            ok = ok && prm->isAutomatable();
+        check (ok && a.getParameters().size() <= prism::video::maxParams,
+               "nouveaux reglages (HUE, FADE, TEXT LINE, IMAGE, LOOK), " + juce::String (a.getParameters().size()) + " parametres automatisables");
+    }
+
+    // Looks : mémoriser, rappeler (sans toucher aux réglages manuels), garder dans la session, reprendre la main
+    {
+        PrismAudioProcessor a;
+        auto raw = [&] (const char* id) { return a.apvts.getRawParameterValue (id)->load(); };
+        setP (a, "scene", 2.0f);
+        setP (a, "palette", 3.0f);
+        setP (a, "speed", 0.9f);
+        setP (a, "textline", 2.0f);
+        a.storeLook (1);
+        setP (a, "scene", 5.0f);
+        setP (a, "palette", 0.0f);
+        setP (a, "speed", 0.2f);
+        bool ok = a.activeLook() == 0 && (int) a.value ("scene") == 5;
+        setP (a, "look", 1.0f); // comme une automation d'Ableton
+        setP (a, "intensity", 0.25f);
+        ok = ok && a.activeLook() == 1 && (int) a.value ("scene") == 2 && (int) a.value ("palette") == 3 && std::abs (a.value ("speed") - 0.9f) < 1e-4f
+             && (int) a.value ("textline") == 2 && (int) raw ("scene") == 5 && std::abs (a.value ("intensity") - 0.25f) < 1e-4f;
+        setP (a, "look", 4.0f); // emplacement vide : rien ne change
+        ok = ok && a.activeLook() == 0 && (int) a.value ("scene") == 5;
+        setP (a, "look", 1.0f);
+        juce::MemoryBlock mb;
+        a.getStateInformation (mb);
+        PrismAudioProcessor b;
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+        ok = ok && b.hasLook (1) && ! b.hasLook (2) && b.activeLook() == 1 && (int) b.value ("scene") == 2 && (int) b.apvts.getRawParameterValue ("scene")->load() == 5;
+        b.leaveLook();
+        ok = ok && b.activeLook() == 0 && (int) b.apvts.getRawParameterValue ("scene")->load() == 2 && (int) b.value ("palette") == 3;
+        b.clearLook (1);
+        ok = ok && ! b.hasLook (1);
+        // Raccourci clavier pendant un look : on reprend la main à partir du look
+        juce::String fb;
+        a.selectLook (1);
+        handlePrismShortcut (a, juce::KeyPress (juce::KeyPress::rightKey, juce::ModifierKeys(), 0), fb);
+        ok = ok && a.activeLook() == 0 && (int) raw ("scene") == 2 && raw ("speed") > 0.9f;
+        check (ok, "looks : rappel, session, reprendre la main, raccourcis");
+    }
+
+    // Textes multiples : « ; » sépare les textes, 8 au plus, 40 caractères chacun
+    {
+        PrismAudioProcessor a;
+        a.setText ("DJ CHARLES ; HARDCORE NIGHT;200 BPM;4;5;6;7;8;9");
+        const auto lines = a.getTextLines();
+        check (lines.size() == 8 && lines[0] == "DJ CHARLES" && lines[1] == "HARDCORE NIGHT", "textes multiples : " + lines.joinIntoString (" | "));
     }
 
     // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
@@ -434,9 +574,19 @@ int main (int argc, char* argv[])
     }
     setP (proc, "palette", 0.0f);
 
-    // Interface complète : capture des contrôles + image OpenGL collée à sa place
+    // Interface complète : capture des contrôles + image OpenGL collée à sa place (3 looks, le 2e actif)
     {
+        const int lookScenes[] = { prism::tunnel, prism::lasers, prism::kaleido };
+        const int lookPalettes[] = { 0, 3, 6 };
+        for (int k = 0; k < 3; ++k)
+        {
+            setP (proc, "scene", (float) lookScenes[k]);
+            setP (proc, "palette", (float) lookPalettes[k]);
+            proc.storeLook (k + 1);
+        }
+        setP (proc, "palette", 0.0f);
         setP (proc, "scene", (float) PrismAudioProcessor::autoScene);
+        proc.selectLook (2);
         pump (2000);
         auto glFile = outDir.getChildFile ("prism-view.png");
         view.requestCapture (glFile);
@@ -453,6 +603,9 @@ int main (int argc, char* argv[])
         os.setPosition (0);
         os.truncate();
         juce::PNGImageFormat().writeImageToStream (ui, os);
+        proc.selectLook (0);
+        for (int k = 1; k <= 3; ++k)
+            proc.clearLook (k);
     }
 
     // Fenêtre plein écran : elle s'ouvre sur l'écran, rend des images, se referme proprement
@@ -460,7 +613,10 @@ int main (int argc, char* argv[])
         const auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->logicalBounds.toNearestInt();
         bool closed = false;
         auto stageWin = std::make_unique<StageWindow> (proc, area, [&closed] { closed = true; });
+        // Rendu logiciel de la CI (llvmpipe) : une image 1920x1080 peut prendre 0,5 s, on attend jusqu'à 6 s
         pump (1500);
+        for (int k = 0; k < 45 && stageWin->view.framesRendered.load() <= 3; ++k)
+            pump (100);
         const int frames = stageWin->view.framesRendered.load();
         stageWin->keyPressed (juce::KeyPress (juce::KeyPress::escapeKey));
         check (frames > 3 && closed && stageWin->getWidth() == area.getWidth(),
@@ -468,6 +624,127 @@ int main (int argc, char* argv[])
                    + " images, Echap ferme");
         stageWin.reset();
         pump (200);
+    }
+
+    // Vidéo : une prise de 6 s (TUNNEL, puis LOOK 1 = RETRO, puis KALEIDO), exportée image par image.
+    // Hors Windows, l'encodeur passe par ffmpeg : sans lui, le test est sauté.
+    const bool canEncode =
+       #if JUCE_WINDOWS
+        true;
+       #else
+        std::system ("ffmpeg -version > /dev/null 2>&1") == 0;
+       #endif
+    if (! canEncode)
+        std::cout << "export video : ffmpeg absent, test saute\n";
+    else
+    {
+        PrismAudioProcessor tp;
+        FakePlayHead th;
+        TestMusic tm;
+        tp.setPlayHead (&th);
+        tp.setPlayConfigDetails (2, 2, sr, block);
+        tp.prepareToPlay (sr, block);
+        tp.setNonRealtime (true); // comme pendant « Exporter audio » d'Ableton
+        tp.recorder.setFolder (outDir.getChildFile ("take-test"));
+        tp.setText ("HARDCORE;NIGHT");
+        setP (tp, "scene", (float) prism::retro);
+        setP (tp, "palette", 3.0f);
+        tp.storeLook (1);
+        setP (tp, "scene", (float) prism::tunnel);
+        setP (tp, "palette", 0.0f);
+        const bool armed = tp.recorder.arm (tp.getParameterIds());
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer midi;
+        // Ableton à l'arrêt : la prise attend la lecture
+        th.playing = false;
+        tm.render (buf, 0);
+        tp.processBlock (buf, midi);
+        const bool waited = tp.recorder.getState() == prism::video::TakeRecorder::State::armed;
+        th.playing = true;
+        const double seconds = 6.0;
+        for (double pos = 0.0; pos < seconds * sr; pos += block)
+        {
+            if (pos >= 2.0 * sr && pos < 4.0 * sr)
+                setP (tp, "look", 1.0f);
+            else if (pos >= 4.0 * sr)
+            {
+                setP (tp, "look", 0.0f);
+                setP (tp, "scene", (float) prism::kaleido);
+            }
+            tm.render (buf, pos);
+            th.ppq.store (pos / sr * th.bpm.load() / 60.0);
+            tp.processBlock (buf, midi);
+        }
+        th.playing = false;
+        tp.processBlock (buf, midi); // lecture arrêtée : fin de la prise
+        for (int k = 0; k < 400 && ! tp.recorder.hasTake(); ++k)
+            pump (10);
+        const double took = tp.recorder.getSeconds();
+        check (armed && waited && tp.recorder.hasTake() && std::abs (took - seconds) < 0.02,
+               "prise : demarre avec la lecture, " + juce::String (took, 3) + " s enregistrees (6 s)");
+
+        auto runExport = [&] (const juce::File& file, int w, int h, int fps)
+        {
+            prism::video::ExportJob::Settings settings { w, h, fps, file };
+            prism::video::openExportWindow (tp, settings);
+            auto* panel = prism::video::findExportPanel (tp);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            for (int k = 0; k < 6000 && panel != nullptr && panel->getJob() != nullptr; ++k)
+            {
+                const auto st = panel->getJob()->getStatus();
+                if (st == prism::video::ExportJob::Status::done || st == prism::video::ExportJob::Status::failed
+                    || st == prism::video::ExportJob::Status::cancelled)
+                    break;
+                pump (20);
+            }
+            pump (300);
+            return std::make_tuple (panel, (juce::Time::getMillisecondCounterHiRes() - t0) * 0.001);
+        };
+
+        const auto file = outDir.getChildFile ("prism-video-test.mp4");
+        auto [panel, took1] = runExport (file, 320, 180, 30);
+        auto* job = panel != nullptr ? panel->getJob() : nullptr;
+        const bool done = job != nullptr && job->getStatus() == prism::video::ExportJob::Status::done;
+        const int frames = (int) std::ceil (took * 30.0);
+        check (done && file.getSize() > 20000 && job->framesEncoded.load() == frames,
+               "export MP4 320x180 30 img/s : " + juce::String (job != nullptr ? job->framesEncoded.load() : 0) + " images (" + juce::String (frames) + "), "
+                   + juce::String (file.getSize() / 1024) + " Ko en " + juce::String (took1, 1) + " s"
+                   + (job != nullptr && job->getError().isNotEmpty() ? " (" + job->getError() + ")" : juce::String()));
+        // Calage : chaque image montre la scène du moment de la prise (changements à 2 s et 4 s = images 60 et 120)
+        if (panel != nullptr && panel->getView() != nullptr)
+        {
+            const auto& scenes = panel->getView()->exportScenes;
+            int wrong = 0, firstRetro = -1, firstKaleido = -1;
+            for (int f = 0; f < (int) scenes.size(); ++f)
+            {
+                const int expected = f < 60 ? prism::tunnel : (f < 120 ? prism::retro : prism::kaleido);
+                if (scenes[(size_t) f] != expected && std::abs (f - 60) > 1 && std::abs (f - 120) > 1)
+                    ++wrong;
+                if (firstRetro < 0 && scenes[(size_t) f] == prism::retro)
+                    firstRetro = f;
+                if (firstKaleido < 0 && scenes[(size_t) f] == prism::kaleido)
+                    firstKaleido = f;
+            }
+            check ((int) scenes.size() == frames && wrong == 0 && std::abs (firstRetro - 60) <= 1 && std::abs (firstKaleido - 120) <= 1,
+                   "calage image par image : LOOK 1 des l'image " + juce::String (firstRetro) + " (60), KALEIDO des l'image "
+                       + juce::String (firstKaleido) + " (120), " + juce::String (wrong) + " image(s) fausse(s)");
+        }
+        const auto hash1 = job != nullptr ? job->getFrameHash() : 0;
+
+        // ffprobe (s'il est installé) : nombre d'images, taille, piste son AAC
+        juce::ChildProcess probe;
+        if (done && probe.start ("ffprobe -v error -count_frames -show_entries stream=codec_name,width,height,nb_read_frames -of csv=p=0 " + file.getFullPathName()))
+        {
+            const auto out = probe.readAllProcessOutput().trim();
+            check (out.contains ("h264,320,180," + juce::String (frames)) && out.contains ("aac"), "ffprobe : " + out.replace ("\n", " / "));
+        }
+
+        // Deux exports de la même prise : exactement les mêmes images
+        auto [panel2, took2] = runExport (outDir.getChildFile ("prism-video-test2.mp4"), 320, 180, 30);
+        const auto hash2 = panel2 != nullptr && panel2->getJob() != nullptr ? panel2->getJob()->getFrameHash() : 1;
+        check (hash1 == hash2 && hash1 != 0, "export reproductible (memes images au pixel pres, " + juce::String (took2, 1) + " s)");
+        outDir.getChildFile ("prism-video-test2.mp4").deleteFile();
+        tp.exportWindow.reset();
     }
 
     runner.stopThread (2000);

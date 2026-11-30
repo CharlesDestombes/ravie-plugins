@@ -1,11 +1,18 @@
 #include "PluginEditor.h"
+#include "VideoExport.h"
 
 using namespace ravie::ui;
 
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "AUTO" };
+
+juce::String formatTime (double seconds)
+{
+    const int s = juce::jmax (0, (int) seconds);
+    return juce::String (s / 60) + ":" + juce::String (s % 60).paddedLeft ('0', 2);
+}
 } // namespace
 
 const char* prismShortcutHelp = "1-0 SCENES  A AUTO  P PALETTE  <- -> SPEED  HAUT/BAS INTENSITY  MAJ+HAUT/BAS TRAILS  "
@@ -25,9 +32,15 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         describe (prm);
         return true;
     };
-    auto setIndex = [&] (const char* id, int index) { return setNorm (id, s.getParameter (id)->convertTo0to1 ((float) index)); };
-    auto nudge = [&] (const char* id, float delta) { return setNorm (id, s.getParameter (id)->getValue() + delta); };
-    auto toggle = [&] (const char* id) { return setNorm (id, s.getParameter (id)->getValue() > 0.5f ? 0.0f : 1.0f); };
+    // Un look est actif et la touche change un réglage du look : on reprend la main à partir du look
+    auto takeControl = [&] (const char* id)
+    {
+        if (PrismAudioProcessor::lookIndex (id) >= 0 && p.activeLook() > 0)
+            p.leaveLook();
+    };
+    auto setIndex = [&] (const char* id, int index) { takeControl (id); return setNorm (id, s.getParameter (id)->convertTo0to1 ((float) index)); };
+    auto nudge = [&] (const char* id, float delta) { takeControl (id); return setNorm (id, s.getParameter (id)->getValue() + delta); };
+    auto toggle = [&] (const char* id) { takeControl (id); return setNorm (id, s.getParameter (id)->getValue() > 0.5f ? 0.0f : 1.0f); };
 
     const auto mods = key.getModifiers();
     if (mods.isCommandDown() || mods.isAltDown())
@@ -61,6 +74,7 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         case 'A': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::autoScene);
         case 'P':
         {
+            takeControl ("palette");
             const int current = juce::roundToInt (s.getRawParameterValue ("palette")->load());
             const int n = PrismAudioProcessor::numPalettes;
             return setIndex ("palette", (current + (shift ? n - 1 : 1)) % n);
@@ -184,9 +198,117 @@ void ImageStrip::mouseUp (const juce::MouseEvent& e)
     for (int i = 0; i < (int) images.size(); ++i)
         if (cellBounds (i).contains (e.position))
         {
-            processor.jumpToImage.store (i);
+            processor.showImageNow (i);
             return;
         }
+}
+
+//==============================================================================
+juce::Rectangle<float> LookStrip::cellBounds (int slot) const
+{
+    const float gap = 6.0f, w = ((float) getWidth() - gap * (PrismAudioProcessor::numLooks - 1)) / PrismAudioProcessor::numLooks;
+    return { (float) (slot - 1) * (w + gap), 0.0f, w, (float) getHeight() };
+}
+
+void LookStrip::timerCallback()
+{
+    // On ne redessine que si quelque chose a changé (look actif, emplacements remplis, leur contenu)
+    juce::String sig (processor.activeLook());
+    for (int slot = 1; slot <= PrismAudioProcessor::numLooks; ++slot)
+    {
+        sig << (processor.hasLook (slot) ? "|" : "-");
+        if (processor.hasLook (slot))
+            for (int i = 0; i < PrismAudioProcessor::numLookParams; ++i)
+                sig << juce::String (processor.lookValue (slot, i), 3) << ",";
+    }
+    if (sig != lastSignature)
+    {
+        lastSignature = sig;
+        repaint();
+    }
+}
+
+void LookStrip::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const int active = processor.activeLook();
+    const int sceneIdx = PrismAudioProcessor::lookIndex ("scene"), paletteIdx = PrismAudioProcessor::lookIndex ("palette"),
+              hueIdx = PrismAudioProcessor::lookIndex ("hue");
+    for (int slot = 1; slot <= PrismAudioProcessor::numLooks; ++slot)
+    {
+        auto cell = cellBounds (slot);
+        const bool used = processor.hasLook (slot), on = slot == active;
+        g.setColour (on ? accentDim : panelLight);
+        g.fillRect (cell);
+        if (used)
+        {
+            // Bandeau des couleurs du look (palette + teinte), nom de la scène
+            const int pal = juce::roundToInt (processor.lookValue (slot, paletteIdx));
+            const auto colours3 = prism::palette (pal, 0.0f);
+            const float hueShift = processor.lookValue (slot, hueIdx);
+            auto band = cell.reduced (4.0f).removeFromBottom (7.0f);
+            const float bw = band.getWidth() / 3.0f;
+            int k = 0;
+            for (auto c : { colours3.c1, colours3.c2, colours3.c3 })
+            {
+                g.setColour (hueShift > 0.001f ? c.withRotatedHue (hueShift) : c);
+                g.fillRect (band.withX (band.getX() + bw * (float) k++).withWidth (bw));
+            }
+            const int scene = juce::jlimit (0, 10, juce::roundToInt (processor.lookValue (slot, sceneIdx)));
+            g.setColour (on ? highlight : text);
+            g.setFont (monoFont (10.0f, true));
+            g.drawFittedText (sceneNames[scene], cell.reduced (4.0f, 0.0f).withTrimmedTop (20.0f).withTrimmedBottom (12.0f).toNearestInt(),
+                              juce::Justification::centred, 1, 0.7f);
+        }
+        else
+        {
+            g.setColour (textDim);
+            g.setFont (monoFont (10.0f, true));
+            g.drawText ("VIDE", cell.withTrimmedTop (16.0f), juce::Justification::centred);
+        }
+        g.setColour (on ? accentBright : (used ? highlight : textDim));
+        g.setFont (monoFont (13.0f, true));
+        g.drawText (juce::String (slot), cell.reduced (6.0f, 3.0f), juce::Justification::topLeft);
+        g.setColour (on ? accentBright : outlineStrong);
+        g.drawRect (cell, on ? 2.0f : 1.0f);
+    }
+}
+
+void LookStrip::mouseUp (const juce::MouseEvent& e)
+{
+    int slot = 0;
+    for (int s = 1; s <= PrismAudioProcessor::numLooks; ++s)
+        if (cellBounds (s).contains (e.position))
+            slot = s;
+    if (slot == 0)
+        return;
+    if (e.mods.isPopupMenu())
+    {
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("LOOK " + juce::String (slot));
+        menu.addItem (1, processor.hasLook (slot) ? "Remplacer par ce qu'on voit maintenant" : "Memoriser ce qu'on voit maintenant");
+        menu.addItem (2, "Reprendre la main (les reglages prennent les valeurs du look)", processor.activeLook() == slot);
+        menu.addItem (3, "Effacer", processor.hasLook (slot));
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                            [safe = juce::Component::SafePointer<LookStrip> (this), slot] (int choice)
+                            {
+                                if (safe == nullptr)
+                                    return;
+                                auto& p = safe->processor;
+                                if (choice == 1)
+                                    p.storeLook (slot);
+                                else if (choice == 2)
+                                    p.leaveLook();
+                                else if (choice == 3)
+                                    p.clearLook (slot);
+                                safe->timerCallback();
+                            });
+        return;
+    }
+    if (! processor.hasLook (slot))
+        processor.storeLook (slot); // emplacement vide : on y range ce qu'on voit
+    processor.selectLook (processor.activeLook() == slot ? 0 : slot);
+    timerCallback();
 }
 
 //==============================================================================
@@ -290,7 +412,8 @@ bool StageWindow::keyPressed (const juce::KeyPress& key)
 PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p), view (p), meters (p),
       sceneSelector (*p.apvts.getParameter ("scene"), 4),
-      strip (p, [this] { return (stage != nullptr ? stage->view : view).shownImage.load(); })
+      strip (p, [this] { return (stage != nullptr ? stage->view : view).shownImage.load(); }),
+      looks (p)
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;
@@ -309,6 +432,8 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     speedKnob.attach (*this, s, "speed", "SPEED");
     trailsKnob.attach (*this, s, "trails", "TRAILS");
     intensityKnob.attach (*this, s, "intensity", "INTENSITY");
+    hueKnob.attach (*this, s, "hue", "HUE");
+    hueKnob.slider.setTooltip ("Fait tourner toutes les couleurs de la palette (0 % = couleurs d'origine)");
     safeToggle.attach (*this, s, "safe", "FLASH SAFE");
     sensKnob.slider.setTooltip ("Sensibilite de la detection : plus haut = des coups plus faibles font reagir les visuels");
     speedKnob.slider.setTooltip ("Vitesse generale des animations");
@@ -350,6 +475,9 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fxChoice.attach (*this, s, "imgfx", "IMAGE FX");
     changeChoice.attach (*this, s, "imgchange", "CHANGE");
     fitChoice.attach (*this, s, "imgfit", "FIT");
+    imageChoice.attach (*this, s, "image", "SHOW");
+    imageChoice.box.setTooltip ("Quelle image : AUTO suit CHANGE (et les clics sur les vignettes), 1 a 64 impose une image. "
+                                "A automatiser dans Ableton pour choisir l'image a chaque moment du morceau.");
     fxChoice.box.setTooltip ("Effet sur l'image. MIX : un effet different a chaque changement d'image");
     changeChoice.box.setTooltip ("Quand passer a l'image suivante : toutes les 4, 8 ou 16 mesures, ou quand le kick revient apres un break (ON DROP)");
     fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
@@ -369,16 +497,25 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     overlayOpacity.textFromValueFunction = [] (double v) { return "OPACITY " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
     overlaySize.updateText();
     overlayOpacity.updateText();
+    fadeBar.setSliderSnapsToMousePosition (false);
+    fadeBar.setMouseDragSensitivity (180);
+    fadeBar.setTextBoxIsEditable (false);
+    fadeBar.setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
+    addAndMakeVisible (fadeBar);
+    fadeAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "fade", fadeBar);
+    fadeBar.textFromValueFunction = [] (double v) { return "FADE " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    fadeBar.updateText();
+    fadeBar.setTooltip ("Fondu au noir de toute l'image (100 % = normal, 0 % = noir). A automatiser pour le debut et la fin d'une video.");
     overlaySize.setTooltip ("Taille du calque");
     overlayOpacity.setTooltip ("Opacite du calque");
 
     // Texte libre
     textBox.setMultiLine (false);
     textBox.setReturnKeyStartsNewLine (false);
-    textBox.setInputRestrictions (PrismAudioProcessor::maxTextLength);
+    textBox.setInputRestrictions (PrismAudioProcessor::maxTextLines * (PrismAudioProcessor::maxTextLength + 1));
     textBox.setFont (monoFont (15.0f, true));
     textBox.setJustification (juce::Justification::centredLeft);
-    textBox.setTextToShowWhenEmpty ("TON TEXTE (NOM DU DJ, DE LA SOIREE...)", colours::textDim);
+    textBox.setTextToShowWhenEmpty ("TON TEXTE ; UN AUTRE ; ... (NOM DU DJ, DE LA SOIREE...)", colours::textDim);
     textBox.setColour (juce::TextEditor::backgroundColourId, colours::panelLight);
     textBox.setColour (juce::TextEditor::textColourId, colours::highlight);
     textBox.setColour (juce::TextEditor::outlineColourId, colours::outlineStrong);
@@ -388,10 +525,61 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     textBox.onReturnKey = [this] { grabKeyboardFocus(); };
     textBox.onEscapeKey = [this] { grabKeyboardFocus(); };
     textBox.setTooltip ("Texte affiche avec les effets du logo RAVIE : scene TEXT (seul) ou TEXT OVER (par-dessus les autres scenes). "
+                        "Jusqu'a 8 textes separes par ; (point-virgule) : LIGNE choisit lequel s'affiche. "
                         "Entree pour valider et revenir aux raccourcis clavier.");
     addAndMakeVisible (textBox);
     textOverToggle.attach (*this, s, "textover", "TEXT OVER");
     textOverToggle.button.setTooltip ("Affiche le texte par-dessus toutes les scenes (raccourci : T)");
+    for (int i = 1; i <= PrismAudioProcessor::maxTextLines; ++i)
+        lineBox.addItem ("LIGNE " + juce::String (i), i);
+    lineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, "textline", lineBox);
+    lineBox.setTooltip ("Quel texte afficher (textes separes par ; ). A automatiser dans Ableton pour changer de texte en cours de morceau.");
+    addAndMakeVisible (lineBox);
+
+    // Looks
+    addAndMakeVisible (looks);
+    looks.setTooltip ("8 looks : une mise en scene complete (scene, palette, teinte, vitesse, trainees, image, calque, texte). "
+                      "Clic = rappeler (sur un emplacement vide : memoriser ce qu'on voit). Clic droit = memoriser, reprendre la main, effacer. "
+                      "Le parametre LOOK s'automatise dans Ableton. INTENSITY, FADE et SENS restent libres par-dessus.");
+    lookOffButton.setTooltip ("Plus de look : les reglages manuels reprennent la main");
+    lookEditButton.setTooltip ("Reprendre la main : les reglages prennent les valeurs du look actif, puis le look s'eteint "
+                               "(pour le retoucher, puis le memoriser a nouveau par clic droit)");
+    lookOffButton.onClick = [this] { processor.selectLook (0); };
+    lookEditButton.onClick = [this] { processor.leaveLook(); };
+    addAndMakeVisible (lookOffButton);
+    addAndMakeVisible (lookEditButton);
+    lookHelp.setText ("CLIC : RAPPELER (VIDE : MEMORISER)  //  CLIC DROIT : MEMORISER, EFFACER  //  AUTOMATION : LOOK", juce::dontSendNotification);
+    lookHelp.setFont (monoFont (10.0f, true));
+    lookHelp.setColour (juce::Label::textColourId, colours::textDim);
+    lookHelp.setMinimumHorizontalScale (0.7f);
+    addAndMakeVisible (lookHelp);
+
+    // Vidéo
+    recButton.setTooltip ("Prise pour la video : arme, puis lance la lecture dans Ableton (ou Fichier > Exporter audio/video, "
+                          "plus rapide et sans aucun accroc). La prise s'arrete avec la lecture. Mets PRISM sur le Master : "
+                          "la video prend le son que PRISM recoit.");
+    recButton.onClick = [this] { toggleRecording(); };
+    addAndMakeVisible (recButton);
+    exportButton.setTooltip ("Calcule la video de la prise image par image (aucune image sautee, calage exact sur le son). "
+                             "Les looks, textes et images sont ceux du moment de l'export : tu peux les corriger apres la prise.");
+    exportButton.onClick = [this] { chooseVideoFile(); };
+    addAndMakeVisible (exportButton);
+    videoStatus.setFont (monoFont (11.0f, true));
+    videoStatus.setColour (juce::Label::textColourId, colours::text);
+    videoStatus.setMinimumHorizontalScale (0.6f);
+    addAndMakeVisible (videoStatus);
+    for (int i = 0; i < (int) prism::video::videoFormats.size(); ++i)
+        formatBox.addItem (prism::video::videoFormats[(size_t) i].name, i + 1);
+    for (int i = 0; i < (int) prism::video::videoFrameRates.size(); ++i)
+        fpsBox.addItem (juce::String (prism::video::videoFrameRates[(size_t) i]) + " IMG/S", i + 1);
+    formatBox.setSelectedId ((int) s.state.getProperty ("videoFormat", 0) + 1, juce::dontSendNotification);
+    fpsBox.setSelectedId ((int) s.state.getProperty ("videoFps", 0) + 1, juce::dontSendNotification);
+    formatBox.onChange = [this] { processor.apvts.state.setProperty ("videoFormat", formatBox.getSelectedId() - 1, nullptr); };
+    fpsBox.onChange = [this] { processor.apvts.state.setProperty ("videoFps", fpsBox.getSelectedId() - 1, nullptr); };
+    formatBox.setTooltip ("Taille de la video. 9:16 pour Instagram Reels, TikTok, YouTube Shorts. Les visuels s'adaptent au format.");
+    fpsBox.setTooltip ("Images par seconde : 60 = plus fluide, 30 = fichier plus leger et export plus rapide");
+    addAndMakeVisible (formatBox);
+    addAndMakeVisible (fpsBox);
     keysLabel.setText (prismShortcutHelp, juce::dontSendNotification);
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
@@ -402,7 +590,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (keysLabel);
 
     startTimerHz (8);
-    setSize (1280, 922);
+    setSize (1280, 1012);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -479,6 +667,83 @@ void PrismAudioProcessorEditor::filesDropped (const juce::StringArray& files, in
         }
 }
 
+void PrismAudioProcessorEditor::toggleRecording()
+{
+    using State = prism::video::TakeRecorder::State;
+    auto& rec = processor.recorder;
+    const auto st = rec.getState();
+    if (st == State::armed || st == State::recording)
+        rec.stop();
+    else if (st != State::finishing)
+    {
+        if (rec.hasTake())
+        {
+            // Une prise existe déjà : on demande avant de l'écraser
+            auto options = juce::MessageBoxOptions::makeOptionsOkCancel (juce::MessageBoxIconType::QuestionIcon, "PRISM",
+                                                                         "Remplacer la prise actuelle (" + formatTime (rec.getSeconds()) + ") par une nouvelle ?",
+                                                                         "Nouvelle prise", "Annuler", this);
+            juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<PrismAudioProcessorEditor> (this)] (int result)
+                                          {
+                                              if (safe != nullptr && result == 1)
+                                                  safe->processor.recorder.arm (safe->processor.getParameterIds());
+                                          });
+            return;
+        }
+        rec.arm (processor.getParameterIds());
+    }
+    updateVideoPanel();
+}
+
+void PrismAudioProcessorEditor::chooseVideoFile()
+{
+    if (! processor.recorder.hasTake())
+        return;
+    auto dir = juce::File::getSpecialLocation (juce::File::userMoviesDirectory);
+    if (! dir.isDirectory())
+        dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory);
+    const auto name = "PRISM " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M") + ".mp4";
+    videoChooser = std::make_unique<juce::FileChooser> ("Enregistrer la video", dir.getChildFile (name), "*.mp4");
+    videoChooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::warnAboutOverwriting,
+                               [safe = juce::Component::SafePointer<PrismAudioProcessorEditor> (this)] (const juce::FileChooser& fc)
+                               {
+                                   if (safe == nullptr || fc.getResult() == juce::File())
+                                       return;
+                                   const int fmt = juce::jlimit (0, (int) prism::video::videoFormats.size() - 1, safe->formatBox.getSelectedId() - 1);
+                                   const int rate = juce::jlimit (0, (int) prism::video::videoFrameRates.size() - 1, safe->fpsBox.getSelectedId() - 1);
+                                   prism::video::ExportJob::Settings settings;
+                                   settings.output = fc.getResult().withFileExtension ("mp4");
+                                   settings.width = prism::video::videoFormats[(size_t) fmt].width;
+                                   settings.height = prism::video::videoFormats[(size_t) fmt].height;
+                                   settings.fps = prism::video::videoFrameRates[(size_t) rate];
+                                   prism::video::openExportWindow (safe->processor, settings);
+                               });
+}
+
+void PrismAudioProcessorEditor::updateVideoPanel()
+{
+    using State = prism::video::TakeRecorder::State;
+    auto& rec = processor.recorder;
+    const auto st = rec.getState();
+    juce::String text, button = "REC";
+    auto colour = colours::text;
+    switch (st)
+    {
+        case State::idle: text = "ARME REC, PUIS LANCE LA LECTURE (OU EXPORTER AUDIO)"; colour = colours::textDim; break;
+        case State::armed: text = "PRET : LA PRISE DEMARRE AVEC LA LECTURE"; button = "ANNULER"; colour = colours::accentBright; break;
+        case State::recording: text = "PRISE EN COURS  " + formatTime (rec.getSeconds()) + "  (S'ARRETE AVEC LA LECTURE)"; button = "STOP"; colour = juce::Colour (0xffff4060); break;
+        case State::finishing: text = "ENREGISTREMENT DE LA PRISE..."; break;
+        case State::ready: text = "PRISE PRETE : " + formatTime (rec.getSeconds()) + "  ->  EXPORTER"; colour = colours::accentBright; break;
+        case State::failed: text = "ERREUR : " + rec.getError().toUpperCase(); colour = juce::Colour (0xffff4060); break;
+    }
+    if (videoStatus.getText() != text)
+        videoStatus.setText (text, juce::dontSendNotification);
+    videoStatus.setColour (juce::Label::textColourId, colour);
+    recButton.setButtonText (button);
+    recButton.setColour (juce::TextButton::buttonColourId, st == State::recording ? juce::Colour (0xff801020) : colours::panelLight);
+    recButton.setEnabled (st != State::finishing);
+    exportButton.setEnabled (st == State::ready);
+}
+
 void PrismAudioProcessorEditor::openStage()
 {
     if (stage != nullptr)
@@ -535,13 +800,29 @@ void PrismAudioProcessorEditor::timerCallback()
             grabKeyboardFocus();
     }
 
-    const bool autoMode = (int) processor.apvts.getRawParameterValue ("scene")->load() == PrismAudioProcessor::autoScene;
-    autoChoice.box.setEnabled (autoMode);
-    autoChoice.box.setAlpha (autoMode ? 1.0f : 0.4f);
+    // Look actif : les réglages qu'il couvre sont grisés (ils reprennent la main avec OFF ou EDITER)
+    const int look = processor.activeLook();
+    const bool manual = look == 0;
+    auto dim = [] (juce::Component& c, bool enabled)
+    {
+        c.setEnabled (enabled);
+        c.setAlpha (enabled ? 1.0f : 0.4f);
+    };
+    const bool autoMode = (int) processor.value ("scene") == PrismAudioProcessor::autoScene;
+    dim (autoChoice.box, manual && autoMode);
+    for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider,
+                                                             &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
+                                                             &textOverToggle.button, &lineBox })
+        dim (*c, manual);
+    lookOffButton.setEnabled (! manual);
+    lookEditButton.setEnabled (! manual);
     const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
     const bool midiMode = processor.midiScene.load() >= 0;
     if (juce::Time::getMillisecondCounterHiRes() > feedbackUntil)
-        nowLabel.setText ((midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]), juce::dontSendNotification);
+        nowLabel.setText ((look > 0 ? "LOOK " + juce::String (look) + " > " : juce::String())
+                              + (midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]),
+                          juce::dontSendNotification);
+    updateVideoPanel();
     if (! textBox.hasKeyboardFocus (false) && textBox.getText() != processor.getText())
         textBox.setText (processor.getText(), juce::dontSendNotification); // session rechargée
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
@@ -558,15 +839,17 @@ void PrismAudioProcessorEditor::timerCallback()
     }
     reloadButton.setEnabled (folder.isNotEmpty());
     clearButton.setEnabled (folder.isNotEmpty());
-    const bool overlayOn = processor.apvts.getRawParameterValue ("overlay")->load() > 0.5f;
-    overlaySize.setEnabled (overlayOn);
-    overlayOpacity.setEnabled (overlayOn);
+    const bool overlayOn = processor.value ("overlay") > 0.5f;
+    dim (overlaySize, manual && overlayOn);
+    dim (overlayOpacity, manual && overlayOn);
+    overlaySize.setAlpha (1.0f); // la barre se grise toute seule
+    overlayOpacity.setAlpha (1.0f);
 }
 
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
-    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 10 SCENES + IMAGES + TEXT");
+    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // SCENES + LOOKS + VIDEO");
     drawPanel (g, viewPanel.toFloat(), "VISUAL");
     drawPanel (g, scenePanel.toFloat(), "SCENE");
     drawPanel (g, reactPanel.toFloat(), "REACT");
@@ -576,6 +859,8 @@ void PrismAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, imageFxPanel.toFloat(), "IMAGE FX / OVERLAY");
     drawPanel (g, textPanel.toFloat(), "TEXT");
     drawPanel (g, keysPanel.toFloat(), "KEYS");
+    drawPanel (g, looksPanel.toFloat(), "LOOKS");
+    drawPanel (g, videoPanel.toFloat(), "VIDEO");
     drawSerialPlate (g, getLocalBounds(), "RVE-PR01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -596,7 +881,7 @@ void PrismAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (450);
+    viewPanel = area.removeFromTop (420);
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
@@ -624,12 +909,14 @@ void PrismAudioProcessorEditor::resized()
     {
         auto r = imageFxPanel.reduced (22, 8).withTrimmedTop (16);
         auto top = r.removeFromTop (44);
-        const int cw = (top.getWidth() - 24) / 3;
+        const int cw = (top.getWidth() - 36) / 4;
         fxChoice.setBounds (top.removeFromLeft (cw));
         top.removeFromLeft (12);
         changeChoice.setBounds (top.removeFromLeft (cw));
         top.removeFromLeft (12);
         fitChoice.setBounds (top.removeFromLeft (cw));
+        top.removeFromLeft (12);
+        imageChoice.setBounds (top);
         r.removeFromTop (6);
         auto line = r.removeFromTop (26);
         overlayToggle.button.setBounds (line.removeFromLeft (130));
@@ -645,14 +932,47 @@ void PrismAudioProcessorEditor::resized()
     textPanel = textRow.removeFromLeft (700);
     {
         auto r = textPanel.reduced (22, 8).withTrimmedTop (18);
-        textOverToggle.button.setBounds (r.removeFromRight (130));
-        r.removeFromRight (12);
+        textOverToggle.button.setBounds (r.removeFromRight (120));
+        r.removeFromRight (8);
+        lineBox.setBounds (r.removeFromRight (96));
+        r.removeFromRight (8);
         textBox.setBounds (r);
     }
     textRow.removeFromLeft (10);
     keysPanel = textRow;
     keysLabel.setBounds (keysPanel.reduced (18, 6).withTrimmedTop (16));
     keysLabel.setJustificationType (juce::Justification::centredLeft);
+    area.removeFromTop (10);
+
+    auto lookRow = area.removeFromTop (110);
+    looksPanel = lookRow.removeFromLeft (700);
+    {
+        auto r = looksPanel.reduced (22, 8).withTrimmedTop (18);
+        lookHelp.setBounds (r.removeFromBottom (16));
+        r.removeFromBottom (4);
+        auto buttons = r.removeFromRight (84);
+        lookOffButton.setBounds (buttons.removeFromTop (buttons.getHeight() / 2 - 2));
+        buttons.removeFromTop (4);
+        lookEditButton.setBounds (buttons);
+        r.removeFromRight (10);
+        looks.setBounds (r);
+    }
+    lookRow.removeFromLeft (10);
+    videoPanel = lookRow;
+    {
+        auto r = videoPanel.reduced (22, 8).withTrimmedTop (18);
+        auto line = r.removeFromTop (28);
+        recButton.setBounds (line.removeFromLeft (90));
+        line.removeFromLeft (10);
+        videoStatus.setBounds (line);
+        r.removeFromTop (12);
+        line = r.removeFromTop (28);
+        exportButton.setBounds (line.removeFromRight (150));
+        line.removeFromRight (10);
+        fpsBox.setBounds (line.removeFromRight (100));
+        line.removeFromRight (10);
+        formatBox.setBounds (line);
+    }
     area.removeFromTop (10);
 
     scenePanel = area.removeFromLeft (410);
@@ -665,10 +985,10 @@ void PrismAudioProcessorEditor::resized()
         paletteChoice.setBounds (r.removeFromLeft (170));
     }
     area.removeFromLeft (10);
-    reactPanel = area.removeFromLeft (44 + 4 * kw);
+    reactPanel = area.removeFromLeft (44 + 5 * kw);
     {
         auto r = panelInner (reactPanel);
-        for (auto* k : { &sensKnob, &speedKnob, &trailsKnob, &intensityKnob })
+        for (auto* k : { &sensKnob, &speedKnob, &trailsKnob, &intensityKnob, &hueKnob })
             k->setBounds (r.removeFromLeft (kw));
     }
     area.removeFromLeft (10);
@@ -681,6 +1001,8 @@ void PrismAudioProcessorEditor::resized()
         screenBox.setBounds (r.removeFromTop (26));
         r.removeFromTop (6);
         stageButton.setBounds (r.removeFromTop (28));
+        r.removeFromTop (6);
+        fadeBar.setBounds (r.removeFromTop (20));
     }
     area.removeFromLeft (10);
     meterPanel = area;

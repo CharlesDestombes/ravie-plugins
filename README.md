@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -58,6 +58,14 @@ comment en tirer le meilleur.
 ---
 
 ## Nouveautés de cette version
+
+### PRISM : des clips vidéo de tes morceaux
+
+Règle ta mise en scène à la main dans Ableton (automation de chaque réglage, et 8 **LOOKS**
+mémorisés à rappeler d'un clic ou d'une automation), fais une **prise** en lisant le morceau
+(ou pendant « Exporter audio »), puis **EXPORTER MP4** calcule la vidéo image par image :
+1080p, 4K, vertical 9:16 pour Reels / TikTok ou carré, à 30 ou 60 images par seconde, son
+compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vidéo).
 
 ### Quatre nouveaux plugins
 
@@ -792,6 +800,50 @@ Clique sur la vue (ou ouvre le plein écran) puis :
 Les autres touches (barre d'espace, raccourcis Ctrl / Alt) restent à Ableton. Dans le champ
 de texte, Entrée valide et rend le clavier aux raccourcis.
 
+### Faire un clip vidéo
+
+1. **Mets PRISM sur le Master** : la vidéo prend le son que PRISM reçoit (sur une piste de
+   kick, ta vidéo n'aurait que le kick).
+2. **Règle la mise en scène** dans l'arrangement. Tous les réglages s'automatisent (bouton
+   « Configure » d'Ableton ou liste des paramètres du device) : SCENE, PALETTE, HUE, SPEED,
+   TRAILS, INTENSITY, FADE, IMAGE, TEXT LINE, OVERLAY… Le plus rapide : prépare des **LOOKS**
+   (ci-dessous) et automatise seulement **LOOK** (un changement par partie du morceau), avec
+   **FADE** pour le fondu au noir du début et de la fin, et **INTENSITY** pour les montées.
+3. **REC** (panneau VIDEO), puis lance la lecture : la prise démarre avec la lecture et
+   s'arrête avec elle. Mieux encore : **Fichier > Exporter audio/vidéo** dans Ableton avec
+   REC armé. Ableton rend le morceau hors temps réel, PRISM note tout, sans le moindre accroc
+   même si le PC rame.
+4. Choisis le format (1920×1080, 1080×1920 vertical, 1080×1080, 4K, 720p) et 30 ou 60 img/s,
+   puis **EXPORTER MP4...**. Une fenêtre montre l'aperçu et la progression ; tu peux fermer la
+   fenêtre de PRISM pendant ce temps.
+
+La prise ne contient que ce qui bouge dans le temps (son, position, valeurs des réglages) : les
+**textes, les looks et le dossier d'images sont ceux du moment de l'export**. Une faute de
+frappe dans un texte ou un look à retoucher ? Corrige, puis exporte à nouveau, sans rejouer le
+morceau. La prise reste disponible tant que PRISM est ouvert (elle est effacée à la
+fermeture du projet).
+
+### Les LOOKS
+
+Un look mémorise toute une mise en scène : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
+IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité), TEXT OVER et TEXT LINE.
+
+- **Clic** sur un emplacement vide : il mémorise ce qu'on voit et devient actif. Clic sur un
+  look : il s'active (re-clic : OFF).
+- **Clic droit** : mémoriser à nouveau, reprendre la main, effacer.
+- Pendant un look, les réglages qu'il couvre sont **grisés** : le look décide. **OFF** rend la
+  main aux réglages manuels ; **EDITER** copie le look dans les réglages manuels pour le
+  retoucher (puis clic droit > mémoriser).
+- **INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look** : on les automatise
+  par-dessus n'importe quel look.
+- Le paramètre **LOOK** (OFF, LOOK 1 à 8) s'automatise ; cliquer sur un look pendant
+  l'enregistrement d'automation d'Ableton l'enregistre aussi.
+
+Autres nouveaux réglages : **HUE** fait tourner toutes les couleurs de la palette, **FADE**
+fond toute l'image au noir, **IMAGE** (AUTO ou 1 à 64) impose une image du dossier, et le
+champ TEXT accepte jusqu'à **8 textes séparés par « ; »** (par exemple
+`DJ CHARLES ; HARDCORE NIGHT ; 200 BPM`) : **TEXT LINE** choisit lequel s'affiche.
+
 ### Chemin du signal
 
 ```
@@ -857,12 +909,27 @@ son ─────────────────────────�
   d'étoiles qui fonce vers toi (plus vite sur le kick) et un polyèdre en fil de fer (cube et
   octaèdre imbriqués) qui rebondit sur les bords de l'écran et change de couleur à chaque
   rebond ; la rémanence laisse des échos des traits.
-- **TEXT** : le champ TEXT (40 caractères, gardé dans la session) est dessiné comme le logo et
+- **TEXT** : le champ TEXT (8 textes de 40 caractères au plus, séparés par « ; », gardés dans la
+  session) : chaque texte est dessiné comme le logo et
   passe par le même shader que GLITCH. Seul (scène TEXT, le logo si le champ est vide) ou
   par-dessus n'importe quelle scène (TEXT OVER : lettres seules, sans le fond).
 - **MULTI** : les trois couleurs de la palette font le tour du cercle des couleurs, et un
   dernier passage fait tourner la teinte en diagonale sur l'écran : toutes les scènes
   deviennent multicolores.
+- **Export vidéo** : pendant la prise, le thread audio ne touche jamais au disque. Il pousse
+  le son et, à chaque bloc, un instantané (position en noires, tempo, valeur de chaque
+  paramètre, note MIDI de scène, clic sur une vignette) dans deux files sans verrou ; un fil
+  d'écriture les vide dans un WAV 32 bits flottants et un fichier de « timeline » (dossier
+  temporaire). Pendant « Exporter audio » d'Ableton (hors temps réel), le thread audio peut
+  attendre ce fil : rien n'est perdu. À l'export, un second PRISM « fantôme » rejoue la prise :
+  pour l'image n, il reçoit le son jusqu'à l'instant n / fps avec les valeurs notées à ce
+  moment, puis sa vue dessine l'image dans un tampon hors écran à la taille de la vidéo, avec
+  une horloge figée (pas de temps mesuré, donc aucune saccade). L'image est relue, convertie
+  en NV12 (BT.709) et encodée en H.264 par Media Foundation (l'encodeur de Windows, celui de
+  la carte graphique s'il existe), le son en AAC 192 kb/s (rééchantillonné à 48 kHz si le
+  projet tourne à 88,2 ou 96 kHz). Deux exports de la même prise donnent exactement les
+  mêmes images (vérifié par l'outil de test, qui vérifie aussi le calage : un LOOK
+  automatisé à 2 s apparaît à l'image 60 en 30 img/s).
 - **GLITCH** : le logo est dessiné une fois dans une texture (le Λ est tracé à la main,
   certaines polices n'ont pas ce caractère). Le shader décale des tranches horizontales,
   déplace des blocs et sépare le rouge, le vert et le bleu, d'autant plus fort que le kick
@@ -887,7 +954,7 @@ son ─────────────────────────�
 ### Astuces
 
 - En soirée : PLEIN ECRAN sur le vidéoprojecteur, AUTO toutes les 16 mesures, TRAILS haut.
-- Pour un teaser Insta : GLITCH ou TERRAIN, capturé avec OBS.
+- Pour un teaser Insta : un export 1080×1920 (9:16) de ton drop, avec ton nom en TEXT OVER.
 - Ta pochette en HALFTONE ou en KALEIDO, et ton logo détouré (PNG transparent) en OVERLAY
   sur le tunnel ou les lasers : ça fait tout de suite « show signé ».
 - Si les visuels réagissent mal, regarde LISTEN : le voyant KICK doit clignoter en rythme.

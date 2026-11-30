@@ -773,6 +773,7 @@ REACT
   SPEED           Vitesse générale des animations.
   TRAILS          Rémanence : chaque image laisse une traînée.
   INTENSITY       Luminosité générale.
+  HUE             Fait tourner toutes les couleurs de la palette (0 % = couleurs d'origine).
 
 STAGE
   FLASH SAFE      Allumé par défaut, conseillé : au plus 3 flashs de lumière par seconde.
@@ -782,7 +783,9 @@ STAGE
   SCREEN          L'écran du plein écran. Un vidéoprojecteur ou un 2e écran branché apparaît
                   ici (par défaut : le dernier écran de la liste).
   PLEIN ECRAN     Affiche les visuels sur tout l'écran choisi. Echap ou double-clic pour
-                  revenir. Pour filmer : capture la fenêtre avec OBS.
+                  revenir.
+  FADE            Fondu au noir de toute l'image (100 % = normal, 0 % = noir). À automatiser
+                  pour le début et la fin d'une vidéo.
 
 IMAGES
   DOSSIER...      Choisis un dossier d'images (PNG, JPG). Tu peux aussi glisser le dossier, ou
@@ -814,6 +817,47 @@ IMAGE FX / OVERLAY
                   dessus toutes les autres scènes, au centre. Elle pulse sur le kick.
                   Un PNG transparent (ton logo détouré) rend le mieux.
   SIZE / OPACITY  Taille et opacité du calque (glisse sur la barre).
+  SHOW            Quelle image : AUTO suit CHANGE (et les clics sur les vignettes) ; 1 à 64
+                  impose une image. À automatiser pour choisir l'image de chaque partie.
+
+TEXT
+  Champ           Ton texte, affiché avec les effets du logo : scène TEXT, ou TEXT OVER par-
+                  dessus les autres scènes. Jusqu'à 8 textes séparés par ; (point-virgule),
+                  40 caractères chacun. Exemple : DJ CHARLES ; HARDCORE NIGHT ; 200 BPM
+  LIGNE           Quel texte s'affiche (1 à 8). À automatiser pour changer de texte.
+  TEXT OVER       Le texte par-dessus toutes les scènes (raccourci : T).
+
+LOOKS           8 mises en scène mémorisées : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
+                IMAGE FX, CHANGE, FIT, SHOW, OVERLAY (taille, opacité), TEXT OVER, LIGNE.
+  Clic            Sur un emplacement vide : mémorise ce qu'on voit et l'active. Sur un look :
+                  l'active (re-clic : OFF).
+  Clic droit      Mémoriser à nouveau, reprendre la main, effacer.
+  OFF             Plus de look : les réglages manuels reprennent la main.
+  EDITER          Les réglages manuels prennent les valeurs du look, puis le look s'éteint :
+                  retouche, puis clic droit > mémoriser.
+                  Pendant un look, les réglages qu'il couvre sont grisés. INTENSITY, FADE,
+                  SENS et FLASH SAFE ne font jamais partie d'un look : on les automatise
+                  par-dessus. Le paramètre LOOK (OFF, LOOK 1 à 8) s'automatise dans Ableton.
+
+VIDEO           Faire un clip de ton morceau, calé image par image sur le son.
+  REC             Arme une prise : elle démarre quand la lecture démarre et s'arrête avec
+                  elle. Le plus fiable : REC armé, puis Fichier > Exporter audio/vidéo dans
+                  Ableton (rendu hors temps réel, aucun accroc possible). Mets PRISM sur le
+                  Master : la vidéo prend le son que PRISM reçoit.
+  Format          1920x1080 (YouTube), 1080x1920 vertical (Reels, TikTok, Shorts),
+                  1080x1080 carré, 3840x2160 (4K), 1280x720.
+  IMG/S           60 (plus fluide) ou 30 (plus léger, export plus rapide).
+  EXPORTER MP4... Calcule la vidéo (H.264 + son AAC) dans une fenêtre avec aperçu et
+                  progression. Tu peux fermer la fenêtre de PRISM pendant l'export.
+                  Les textes, looks et images sont ceux du moment de l'export : corrige une
+                  faute ou un look, puis exporte à nouveau sans rejouer le morceau.
+                  La prise est gardée tant que PRISM est ouvert (effacée à la fermeture).
+                  Windows N : installe le « Media Feature Pack » de Microsoft si l'export
+                  refuse de démarrer.
+
+  En pratique : prépare 3 ou 4 looks (intro, montée, drop, break), automatise LOOK sur
+  l'arrangement, FADE de 0 à 100 % sur la première mesure (et l'inverse à la fin), arme REC,
+  Exporter audio dans Ableton, puis EXPORTER MP4.
 
 LISTEN          Ce que PRISM entend : voyants KICK et HATS, énergie SUB, LOW, MID, HI, AIR.
                 Si KICK ne clignote pas en rythme, monte SENS.

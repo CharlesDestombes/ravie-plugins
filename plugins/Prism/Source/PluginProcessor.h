@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Analyzer.h"
+#include "TakeRecorder.h"
 
 #include <array>
 #include <atomic>
@@ -60,6 +61,9 @@ public:
 
     /** Position estimée maintenant (en noires), extrapolée entre deux blocs audio. */
     double currentPpq() const noexcept;
+    /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
+    bool fixedClock = false;
+    std::atomic<double> hostPpqEnd { 0.0 };
 
     /** Derniers échantillons (gauche / droite) pour l'oscilloscope et le spectre. */
     static constexpr int ringSize = 8192;
@@ -92,10 +96,53 @@ public:
     static constexpr int maxTextLength = 40;
     void setText (const juce::String& text);
     juce::String getText() const;
+    /** Plusieurs textes séparés par « ; » : le paramètre TEXT LINE choisit lequel est affiché. */
+    static constexpr int maxTextLines = 8;
+    juce::StringArray getTextLines() const;
     std::atomic<int> textVersion { 0 }; // change à chaque nouveau texte (la vue redessine sa texture)
+
+    /** Clic sur une vignette : l'image tout de suite (et notée dans la prise vidéo). */
+    void showImageNow (int index) { jumpToImage.store (index); jumpEvent.store (index); }
+
+    // --- LOOKS : 8 mises en scène mémorisées (scène, palette, effets, texte...) ---
+    // Quand le paramètre LOOK vaut 1..8, les réglages couverts viennent du look (les potards
+    // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
+    // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
+    static constexpr int numLooks = 8;
+    static constexpr int numLookParams = 15;
+    static const std::array<const char*, numLookParams> lookParamIds;
+    /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
+    static int lookIndex (const char* id) noexcept;
+    /** Valeur à utiliser pour les visuels (celle du look actif si le réglage en fait partie). */
+    float value (const char* id) const noexcept;
+    /** Look actif (1..8) ou 0 (OFF, ou emplacement vide). */
+    int activeLook() const noexcept;
+    bool hasLook (int slot) const noexcept { return slot >= 1 && slot <= numLooks && lookUsed[(size_t) slot - 1].load(); }
+    float lookValue (int slot, int index) const noexcept { return looks[(size_t) slot - 1][(size_t) index].load(); }
+    /** Mémorise ce qu'on voit maintenant dans l'emplacement 1..8. */
+    void storeLook (int slot);
+    void clearLook (int slot);
+    /** Choisit le look (0 = OFF) comme un geste sur le paramètre : Ableton peut l'enregistrer en automation. */
+    void selectLook (int slot);
+    /** Reprend la main : les réglages manuels prennent les valeurs du look actif, puis LOOK = OFF. */
+    void leaveLook();
+    /** Copie les looks d'un autre PRISM (export vidéo). */
+    void copyLooksFrom (const PrismAudioProcessor& other);
+
+    // --- Export vidéo ---
+    prism::video::TakeRecorder recorder;
+    /** Identifiants de tous les paramètres, dans l'ordre (ceux notés dans la prise). */
+    juce::StringArray getParameterIds() const;
+    /** Fenêtre d'export en cours (gardée par le plugin : elle survit à la fermeture de l'interface). */
+    std::unique_ptr<juce::Component> exportWindow;
 
 private:
     void run() override; // chargement des images
+    std::atomic<int> jumpEvent { -1 };
+    std::array<std::array<std::atomic<float>, numLookParams>, numLooks> looks {};
+    std::array<std::atomic<bool>, numLooks> lookUsed {};
+    std::array<std::atomic<float>*, numLookParams> lookRaw {};
+    std::atomic<float>* lookParam = nullptr;
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
 
     prism::Analyzer analyzer;

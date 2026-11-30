@@ -378,14 +378,22 @@ juce::Image VisualView::renderTitle (const juce::String& text)
 
 void VisualView::timerCallback()
 {
+    if (! exporting) // pendant un export, le rendu s'en occupe lui-même (au bon moment de la prise)
+        refreshText();
+}
+
+void VisualView::refreshText()
+{
     const int version = processor.textVersion.load();
     if (version == seenTextVersion)
         return;
     seenTextVersion = version;
-    const auto title = processor.getText().trim();
-    auto img = title.isEmpty() ? juce::Image() : renderTitle (title);
+    std::vector<juce::Image> images;
+    for (const auto& line : processor.getTextLines())
+        if (line.isNotEmpty())
+            images.push_back (renderTitle (line));
     const juce::ScopedLock sl (textLock);
-    pendingText = img;
+    pendingTexts = std::move (images);
     pendingTextVersion = version;
 }
 
@@ -477,7 +485,9 @@ void VisualView::openGLContextClosing()
     gpuImages.clear();
     seenImageVersion = -1;
     logoTexture.release();
-    textTexture.release();
+    for (auto& t : textTextures)
+        t.release();
+    exportFbo.release();
     for (auto& f : fbo)
         f.release();
     if (quadBuffer != 0)
@@ -507,7 +517,7 @@ void VisualView::drawQuad (juce::OpenGLShaderProgram& prog)
 void VisualView::updateDrive (double now, float dt)
 {
     auto& f = processor.features;
-    const bool safe = processor.apvts.getRawParameterValue ("safe")->load() > 0.5f;
+    const bool safe = processor.value ("safe") > 0.5f;
 
     const auto kicks = f.kickCount.load (std::memory_order_acquire);
     drive.newKicks = (int) juce::jmin (4u, kicks - drive.seenKicks);
@@ -590,11 +600,13 @@ void VisualView::updateImageChoice (double now)
     }
     // Quelle image ? Toutes les N mesures, ou au drop
     static constexpr int bars[] = { 4, 8, 16 };
-    const int mode = (int) processor.apvts.getRawParameterValue ("imgchange")->load();
+    const int mode = (int) processor.value ("imgchange");
     long long block = mode < 3 ? (long long) std::floor (drive.beats / (4.0 * bars[juce::jlimit (0, 2, mode)])) : (long long) dropCount;
     if (const int jump = processor.jumpToImage.exchange (-1); jump >= 0 && jump < n)
         imageOffset = jump - (int) (((block % n) + n) % n); // clic sur une vignette
-    const int target = (int) ((((block + imageOffset) % n) + n) % n);
+    // Paramètre IMAGE : 1..64 impose une image (automation), AUTO suit le réglage CHANGE
+    const int forced = juce::roundToInt (processor.value ("image"));
+    const int target = forced > 0 ? (forced - 1) % n : (int) ((((block + imageOffset) % n) + n) % n);
     if (block != lastImageBlock || target != imageIndex)
     {
         if (lastImageBlock >= 0 && target != imageIndex)
@@ -621,11 +633,11 @@ int VisualView::chooseScene()
     const int midi = processor.midiScene.load();
     if (midi >= 0 && midi < numScenes)
         return midi;
-    const int scene = (int) processor.apvts.getRawParameterValue ("scene")->load();
+    const int scene = (int) processor.value ("scene");
     if (scene < numScenes)
         return scene;
     static constexpr int bars[] = { 4, 8, 16, 32 };
-    const int everyIndex = juce::jlimit (0, 4, (int) processor.apvts.getRawParameterValue ("autobars")->load());
+    const int everyIndex = juce::jlimit (0, 4, (int) processor.value ("autobars"));
     // ON DROP : nouvelle scène à chaque retour du kick après un break
     const auto block = everyIndex == 4 ? (long long) dropCount : (long long) std::floor (drive.beats / (4.0 * bars[everyIndex]));
     const int count = glImages.empty() ? numScenes - 1 : numScenes; // pas de scène IMAGE sans images
@@ -733,18 +745,114 @@ void VisualView::renderOpenGL()
     }
     if (vao != 0)
         glBindVertexArray (vao);
+    if (exporting)
+    {
+        renderExport();
+        return;
+    }
 
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     const float dt = lastFrame > 0.0 ? (float) juce::jlimit (0.0, 0.1, now - lastFrame) : 1.0f / 60.0f;
     lastFrame = now;
+    const float scale = (float) context.getRenderingScale();
+    const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
+    const int h = juce::jmax (16, juce::roundToInt (scale * (float) getHeight()));
+    renderFrame (w, h, now, dt, nullptr);
+}
+
+void VisualView::startExport (ExportTarget target)
+{
+    // Appelé avant que le rendu ne démarre (la vue vient d'être créée pour l'export)
+    exportTarget = std::move (target);
+    exportFrame = 0;
+    exportedFrames.store (0);
+    exportDone = false;
+    exportScenes.clear();
+    exportScenes.reserve ((size_t) juce::jmax (0, exportTarget.totalFrames));
+    // Les compteurs de kicks partent de l'état actuel du processeur (pas d'explosion à la 1re image)
+    drive.seenKicks = processor.features.kickCount.load();
+    drive.seenHats = processor.features.hatCount.load();
+    exporting = true;
+}
+
+void VisualView::renderExport()
+{
+    const int W = exportTarget.width, H = exportTarget.height;
+    if (! exportDone)
+    {
+        if (exportFbo.getWidth() != W || exportFbo.getHeight() != H)
+        {
+            exportFbo.initialise (context, W, H);
+            exportPixels.malloc ((size_t) W * (size_t) H * 4);
+        }
+        // Autant d'images que possible en ~50 ms, puis on rafraîchit l'aperçu
+        const double start = juce::Time::getMillisecondCounterHiRes();
+        bool stopped = false;
+        while (exportFrame < exportTarget.totalFrames && juce::Time::getMillisecondCounterHiRes() - start < 50.0)
+        {
+            if (! exportTarget.prepareFrame (exportFrame))
+            {
+                stopped = true;
+                break;
+            }
+            refreshText();
+            const double fps = (double) exportTarget.fps;
+            renderFrame (W, H, (double) exportFrame / fps, (float) (1.0 / fps), &exportFbo);
+            exportScenes.push_back (shownScene.load());
+            exportFbo.makeCurrentRenderingTarget();
+            glPixelStorei (GL_PACK_ALIGNMENT, 1);
+            glReadPixels (0, 0, W, H, GL_RGBA, GL_UNSIGNED_BYTE, exportPixels.get());
+            exportFbo.releaseAsRenderingTarget();
+            if (! exportTarget.deliver (exportPixels.get(), exportFrame))
+            {
+                stopped = true;
+                break;
+            }
+            exportedFrames.store (++exportFrame);
+        }
+        if (stopped || exportFrame >= exportTarget.totalFrames)
+        {
+            exportDone = true;
+            const bool completed = ! stopped;
+            juce::MessageManager::callAsync ([safe = juce::Component::SafePointer<VisualView> (this), completed]
+                                             {
+                                                 if (safe != nullptr && safe->exportTarget.finished)
+                                                     safe->exportTarget.finished (completed);
+                                             });
+        }
+    }
+
+    // Aperçu : la dernière image, à sa taille dans la fenêtre (bandes noires autour)
+    const float scale = (float) context.getRenderingScale();
+    const int sw = juce::jmax (1, juce::roundToInt (scale * (float) getWidth())), sh = juce::jmax (1, juce::roundToInt (scale * (float) getHeight()));
+    glViewport (0, 0, sw, sh);
+    juce::OpenGLHelpers::clear (juce::Colours::black);
+    if (exportFbo.getWidth() > 0)
+    {
+        const auto fit = juce::RectanglePlacement (juce::RectanglePlacement::centred)
+                             .appliedTo (juce::Rectangle<float> ((float) W, (float) H), juce::Rectangle<float> ((float) sw, (float) sh))
+                             .toNearestInt();
+        glViewport (fit.getX(), sh - fit.getBottom(), fit.getWidth(), fit.getHeight());
+        glDisable (GL_BLEND);
+        feedbackProg->use();
+        glActiveTexture (GL_TEXTURE0);
+        glBindTexture (GL_TEXTURE_2D, exportFbo.getTextureID());
+        juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uPrev").set (0);
+        juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uFade").set (1.0f);
+        juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uZoom").set (1.0f);
+        juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uRot").set (0.0f);
+        juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uRes").set ((float) W, (float) H);
+        drawQuad (*feedbackProg);
+    }
+}
+
+void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target)
+{
     ++frameCounter;
     updateDrive (now, dt);
     updateImageChoice (now);
     imageTransition = juce::jmin (1.0f, imageTransition + dt / 0.45f);
 
-    const float scale = (float) context.getRenderingScale();
-    const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
-    const int h = juce::jmax (16, juce::roundToInt (scale * (float) getHeight()));
     if (w != fboW || h != fboH)
     {
         for (auto& f : fbo)
@@ -762,18 +870,22 @@ void VisualView::renderOpenGL()
         if (pendingTextVersion != glTextVersion)
         {
             glTextVersion = pendingTextVersion;
-            hasText = pendingText.isValid();
-            if (hasText)
-            {
-                textTexture.loadImage (pendingText);
-                textAspect = (float) pendingText.getWidth() / (float) pendingText.getHeight();
-            }
-            else
-                textTexture.release();
+            numTexts = juce::jmin ((int) pendingTexts.size(), (int) textTextures.size());
+            for (int i = 0; i < (int) textTextures.size(); ++i)
+                if (i < numTexts)
+                {
+                    textTextures[(size_t) i].loadImage (pendingTexts[(size_t) i]);
+                    textAspects[(size_t) i] = (float) pendingTexts[(size_t) i].getWidth() / (float) pendingTexts[(size_t) i].getHeight();
+                }
+                else
+                    textTextures[(size_t) i].release();
         }
     }
 
-    auto get = [this] (const char* id) { return processor.apvts.getRawParameterValue (id)->load(); };
+    auto get = [this] (const char* id) { return processor.value (id); };
+    // TEXT LINE : quel texte (les numéros au-delà du nombre de textes reprennent au début)
+    const int textIndex = numTexts > 0 ? juce::roundToInt (get ("textline")) % numTexts : 0;
+    const bool hasText = numTexts > 0;
     const int scene = chooseScene();
     shownScene.store (scene);
     const float speed = 0.25f + 1.5f * get ("speed");
@@ -966,7 +1078,7 @@ void VisualView::renderOpenGL()
     {
         glBlendEquation (GL_MAX);
         if (hasText)
-            drawTitle (textTexture, textAspect, true, common);
+            drawTitle (textTextures[(size_t) textIndex], textAspects[(size_t) textIndex], true, common);
         else
             drawTitle (logoTexture, (float) logoImage.getWidth() / (float) logoImage.getHeight(), true, common);
     }
@@ -1035,14 +1147,16 @@ void VisualView::renderOpenGL()
         glEnable (GL_BLEND);
         glBlendEquation (GL_FUNC_ADD);
         glBlendFunc (GL_ONE, GL_ONE);
-        drawTitle (textTexture, textAspect, false, common);
+        drawTitle (textTextures[(size_t) textIndex], textAspects[(size_t) textIndex], false, common);
     }
     glBlendEquation (GL_FUNC_ADD);
     glDisable (GL_BLEND);
 
     fbo[(size_t) current].releaseAsRenderingTarget();
 
-    // 3. Post-traitement vers l'écran
+    // 3. Post-traitement vers l'écran (ou vers l'image exportée)
+    if (target != nullptr)
+        target->makeCurrentRenderingTarget();
     glViewport (0, 0, w, h);
     postProg->use();
     glActiveTexture (GL_TEXTURE0);
@@ -1054,6 +1168,8 @@ void VisualView::renderOpenGL()
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
     f1 (*postProg, "uRainbow", paletteIndex >= multiPalette ? 1.0f : 0.0f);
     f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
+    f1 (*postProg, "uHue", get ("hue") * juce::MathConstants<float>::twoPi);
+    f1 (*postProg, "uFade", get ("fade"));
     drawQuad (*postProg);
 
     // Capture (outil de test) : lecture de l'image finale
@@ -1077,6 +1193,8 @@ void VisualView::renderOpenGL()
             captureFile = juce::File();
         }
     }
+    if (target != nullptr)
+        target->releaseAsRenderingTarget();
 
     current = prev;
     framesRendered.fetch_add (1);
