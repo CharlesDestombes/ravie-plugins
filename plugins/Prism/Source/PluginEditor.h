@@ -49,6 +49,14 @@ private:
     float kickLed = 0.0f, hatLed = 0.0f;
 };
 
+/**
+    Raccourcis clavier pour jouer en live (fenêtre du plugin et plein écran).
+    Renvoie vrai si la touche a servi ; feedback = ce qui a changé (ex. « SPEED 55 % »).
+*/
+bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback);
+/** Aide des raccourcis, affichée dans l'interface. */
+extern const char* prismShortcutHelp;
+
 /** Fenêtre sans bordure qui couvre tout un écran (vidéoprojecteur, 2e écran). Échap ou double-clic = fermer. */
 class StageWindow : public juce::Component
 {
@@ -61,6 +69,7 @@ public:
     prism::VisualView view;
 
 private:
+    PrismAudioProcessor& processor;
     std::function<void()> closeCallback;
 };
 
@@ -72,6 +81,7 @@ public:
     void paint (juce::Graphics&) override;
     void paintOverChildren (juce::Graphics&) override;
     void resized() override;
+    bool keyPressed (const juce::KeyPress&) override;
 
     prism::VisualView& getView() { return view; }
 
@@ -87,6 +97,7 @@ private:
     void refreshScreens();
 
     void chooseFolder();
+    void showFeedback (const juce::String& text);
 
     PrismAudioProcessor& processor;
     PrismLookAndFeel lookAndFeel;
@@ -112,7 +123,15 @@ private:
     std::unique_ptr<juce::FileChooser> chooser;
     bool dragHover = false;
 
-    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel;
+    // Texte libre + aide des raccourcis
+    juce::TextEditor textBox;
+    ravie::ui::Toggle textOverToggle;
+    juce::Label keysLabel;
+    juce::String feedbackText;
+    double feedbackUntil = 0.0;
+    bool focusTaken = false;
+
+    juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel, textPanel, keysPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessorEditor)
 };

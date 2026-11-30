@@ -106,6 +106,10 @@ public:
 
     juce::String trackName { "MA TRACK" };
 
+    /** Fenêtre flottante de VERDICT (créée par l'interface, thread de l'interface uniquement).
+        Elle appartient au processeur pour survivre à la fermeture de la fenêtre du plug-in par Ableton. */
+    std::unique_ptr<juce::Component> floatingWindow;
+
 private:
     void setStatus (const juce::String& s) { const juce::ScopedLock sl (dataLock); status = s; }
     static void writeProfile (const verdict::TonalProfile& profile, const juce::File& file);

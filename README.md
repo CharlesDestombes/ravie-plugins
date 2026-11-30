@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), mode AUTO, 6 palettes, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -112,7 +112,8 @@ rien ne change dans tes anciens projets.
 - **Euclide** : sorties séparées par piste (à activer dans Ableton, menu I/O) ; pas
   modifiables à la main (clic sur la bande d'une piste) ; **FILLS** automatiques toutes les 4,
   8 ou 16 mesures ; un sample par piste (glisse un WAV / AIFF / FLAC sur sa bande).
-- **Prism** : notes MIDI (toutes octaves) C à G = une scène, G# = retour au réglage ; AUTO
+- **Prism** : notes MIDI (toutes octaves) C à G = une scène, G# = retour au réglage, A = RETRO,
+  A# = TEXT ; AUTO
   peut changer de scène **ON DROP** (quand le kick revient après un break). La sortie Spout
   (envoyer l'image à Resolume / OBS) n'est pas encore là : elle demande une bibliothèque
   Windows en plus et des tests sur une vraie carte graphique.
@@ -752,8 +753,28 @@ position d'Ableton ──► 8 pistes : pas = position × RATE (+ SWING)
 ## Prism — visuels qui réagissent au son
 
 **En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys,
-l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 8 scènes OpenGL avec, dont
-une qui fait vivre tes propres images.
+l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 10 scènes OpenGL avec, dont
+une qui fait vivre tes propres images et une qui affiche ton texte.
+
+### Jouer au clavier (live)
+
+Clique sur la vue (ou ouvre le plein écran) puis :
+
+| Touche | Effet |
+|---|---|
+| `1` … `9`, `0` | TUNNEL … TEXT (sur un clavier AZERTY, avec ou sans Maj) |
+| `A` | mode AUTO |
+| `P` / `Maj+P` | palette suivante / précédente |
+| `←` `→` | SPEED |
+| `↑` `↓` | INTENSITY |
+| `Maj+↑` `Maj+↓` | TRAILS |
+| `Maj+←` `Maj+→` | SENS |
+| `T` | TEXT OVER (le texte par-dessus la scène) |
+| `O` | calque d'image |
+| `F` | plein écran (Échap ou `F` pour sortir) |
+
+Les autres touches (barre d'espace, raccourcis Ctrl / Alt) restent à Ableton. Dans le champ
+de texte, Entrée valide et rend le clavier aux raccourcis.
 
 ### Chemin du signal
 
@@ -768,8 +789,8 @@ son ─────────────────────────�
                                    ▼
   dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
                                                                    ▼
-  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE)
-      + calque (image ou logo) par-dessus
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT)
+      + calque (image ou logo) + texte libre par-dessus
       + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
 ```
 
@@ -790,11 +811,16 @@ son ─────────────────────────�
   particules). Un dernier passage ajoute l'aberration chromatique (plus forte sur les kicks),
   la vignette, de fines lignes et du grain.
 - **TUNNEL** : chaque pixel est converti en angle et profondeur (profondeur = 1 / distance
-  au centre) ; la grille de panneaux défile en profondeur à une vitesse qui suit les graves.
+  au centre) ; la grille de panneaux défile en profondeur à une vitesse qui suit les graves
+  et le kick, mais **lissée** (filtre de 0,4 s) : le couloir accélère sans trembler. Le kick
+  allume un anneau de lumière au lieu de secouer l'image.
   **KALEIDO** : l'angle est replié en N miroirs, puis une fractale (repliement itératif
   `z = |z| / |z|² − c`) dessine des filaments ; `c` bouge avec les médiums et les aigus.
-  **PARTICLES** : jusqu'à 3000 particules simulées sur le processeur, dessinées en disques
-  lumineux additifs.
+  Sur 16 mesures, il respire entre une version **chargée** (8 itérations, 8 miroirs) et une
+  version **épurée** (2 à 3 itérations, 4 miroirs, filaments plus fins) ; le nombre de
+  miroirs change sur un kick pour que le saut passe inaperçu.
+  **PARTICLES** : quelques dizaines de particules par kick (700 au plus), plus grosses, pour
+  qu'on suive chacune ; dessinées en disques lumineux additifs.
 - **SCOPE** : la forme d'onde est enroulée sur des cercles (rayon = base + échantillon),
   normalisée par le niveau récent ; les extrémités de la fenêtre sont ramenées à zéro pour
   que l'anneau se referme sans cassure. Au centre : côté (L−R) en largeur, milieu (L+R) en
@@ -802,11 +828,25 @@ son ─────────────────────────�
 - **TERRAIN** : une FFT de 2048 points (fenêtre de Hann) est regroupée en 96 bandes
   logarithmiques de 35 Hz à 16 kHz, avec +3 dB par octave pour que les aigus se voient, et
   ramenée sur 55 dB de dynamique sous le maximum récent. 40 lignes par seconde, 56 lignes
-  d'historique, projetées en perspective et dessinées du fond vers l'avant : chaque ligne
+  d'historique (le défilement suit **SPEED** : 10 à 70 lignes par seconde), projetées en perspective et dessinées du fond vers l'avant : chaque ligne
   est d'abord remplie de noir (elle cache celles de derrière), puis tracée.
-- **LASERS** : chaque faisceau est une distance à une demi-droite (cœur gaussien + halo).
-  Trois figures qui alternent toutes les 2 mesures ; le nombre de faisceaux (6 à 15) suit les
-  médiums, la vitesse de balayage suit les graves et le kick.
+- **LASERS** : chaque faisceau est une distance à une demi-droite : un cœur gaussien fin, un
+  halo qui éclaire la **fumée** autour de lui (bruit fractal qui monte et dérive, plus dense
+  près du sol) et une lueur large ; un petit soleil marque la sortie de chaque projecteur.
+  Quatre figures alternent toutes les 2 mesures (éventail, croisés depuis les coins, étoile,
+  nappe) et leurs **balayages sont calés sur le tempo** d'Ableton (une mesure, 2 temps) ;
+  SPEED choisit demi-vitesse, normal ou double. Le nombre de faisceaux (6 à 15) suit les
+  médiums, le kick épaissit les faisceaux.
+- **RETRO** : dans l'esprit des vieux économiseurs d'écran, sans en copier un : un champ
+  d'étoiles qui fonce vers toi (plus vite sur le kick) et un polyèdre en fil de fer (cube et
+  octaèdre imbriqués) qui rebondit sur les bords de l'écran et change de couleur à chaque
+  rebond ; la rémanence laisse des échos des traits.
+- **TEXT** : le champ TEXT (40 caractères, gardé dans la session) est dessiné comme le logo et
+  passe par le même shader que GLITCH. Seul (scène TEXT, le logo si le champ est vide) ou
+  par-dessus n'importe quelle scène (TEXT OVER : lettres seules, sans le fond).
+- **MULTI** : les trois couleurs de la palette font le tour du cercle des couleurs, et un
+  dernier passage fait tourner la teinte en diagonale sur l'écran : toutes les scènes
+  deviennent multicolores.
 - **GLITCH** : le logo est dessiné une fois dans une texture (le Λ est tracé à la main,
   certaines polices n'ont pas ce caractère). Le shader décale des tranches horizontales,
   déplace des blocs et sépare le rouge, le vert et le bleu, d'autant plus fort que le kick
@@ -1167,7 +1207,7 @@ GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse
 StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
 OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité
 SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, hauteur, relâchement, saut de boucle
-PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, limite de flashs, plein écran + captures des scènes, des effets d'image et du calque
+PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```
 
 `PrismRender` ouvre une vraie fenêtre OpenGL : sous Linux sans écran, lance-le avec

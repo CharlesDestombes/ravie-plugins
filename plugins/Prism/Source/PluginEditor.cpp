@@ -5,8 +5,72 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT" };
 } // namespace
+
+const char* prismShortcutHelp = "1-0 SCENES  A AUTO  P PALETTE  <- -> SPEED  HAUT/BAS INTENSITY  MAJ+HAUT/BAS TRAILS  "
+                                "MAJ+<- -> SENS  T TEXTE  O CALQUE  F PLEIN ECRAN";
+
+bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
+{
+    auto& s = p.apvts;
+    auto describe = [&] (juce::RangedAudioParameter* prm)
+    { feedback = prm->getName (32).toUpperCase() + "  " + prm->getCurrentValueAsText().toUpperCase(); };
+    auto setNorm = [&] (const char* id, float norm)
+    {
+        auto* prm = s.getParameter (id);
+        prm->beginChangeGesture();
+        prm->setValueNotifyingHost (juce::jlimit (0.0f, 1.0f, norm));
+        prm->endChangeGesture();
+        describe (prm);
+        return true;
+    };
+    auto setIndex = [&] (const char* id, int index) { return setNorm (id, s.getParameter (id)->convertTo0to1 ((float) index)); };
+    auto nudge = [&] (const char* id, float delta) { return setNorm (id, s.getParameter (id)->getValue() + delta); };
+    auto toggle = [&] (const char* id) { return setNorm (id, s.getParameter (id)->getValue() > 0.5f ? 0.0f : 1.0f); };
+
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isAltDown())
+        return false; // on laisse Ableton gérer ses propres raccourcis
+    const int code = key.getKeyCode();
+    const auto ch = juce::CharacterFunctions::toUpperCase (key.getTextCharacter());
+
+    // Scènes : rangée de chiffres (QWERTY, ou AZERTY sans Maj : & é " ' ( - è _ ç à) (le pavé numérique donne aussi des chiffres)
+    static const juce::juce_wchar azerty[] = { '&', 0xe9, '"', '\'', '(', '-', 0xe8, '_', 0xe7, 0xe0 };
+    int sceneKey = -1;
+    if (ch >= '1' && ch <= '9')
+        sceneKey = (int) (ch - '1');
+    else if (ch == '0')
+        sceneKey = 9;
+    for (int i = 0; i < 10 && sceneKey < 0; ++i)
+        if (key.getTextCharacter() == azerty[i])
+            sceneKey = i;
+    if (sceneKey >= 0)
+    {
+        p.midiScene.store (-1); // le clavier reprend la main sur les notes MIDI
+        return setIndex ("scene", sceneKey);
+    }
+
+    const bool shift = mods.isShiftDown();
+    if (code == juce::KeyPress::rightKey) return nudge (shift ? "sens" : "speed", 0.05f);
+    if (code == juce::KeyPress::leftKey) return nudge (shift ? "sens" : "speed", -0.05f);
+    if (code == juce::KeyPress::upKey) return nudge (shift ? "trails" : "intensity", 0.05f);
+    if (code == juce::KeyPress::downKey) return nudge (shift ? "trails" : "intensity", -0.05f);
+    switch (ch)
+    {
+        case 'A': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::autoScene);
+        case 'P':
+        {
+            const int current = juce::roundToInt (s.getRawParameterValue ("palette")->load());
+            const int n = PrismAudioProcessor::numPalettes;
+            return setIndex ("palette", (current + (shift ? n - 1 : 1)) % n);
+        }
+        case 'T': return toggle ("textover");
+        case 'O': return toggle ("overlay");
+        default: break;
+    }
+    return false;
+}
 
 //==============================================================================
 void PrismLookAndFeel::drawLinearSlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos, float minSliderPos,
@@ -190,7 +254,7 @@ void MeterView::paint (juce::Graphics& g)
 
 //==============================================================================
 StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenArea, std::function<void()> onClose)
-    : view (p), closeCallback (std::move (onClose))
+    : view (p), processor (p), closeCallback (std::move (onClose))
 {
     setOpaque (true);
     setWantsKeyboardFocus (true);
@@ -213,13 +277,19 @@ bool StageWindow::keyPressed (const juce::KeyPress& key)
         closeCallback();
         return true;
     }
-    return false;
+    if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'F' && closeCallback)
+    {
+        closeCallback();
+        return true;
+    }
+    juce::String feedback;
+    return handlePrismShortcut (processor, key, feedback);
 }
 
 //==============================================================================
 PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p), view (p), meters (p),
-      sceneSelector (*p.apvts.getParameter ("scene"), 5),
+      sceneSelector (*p.apvts.getParameter ("scene"), 4),
       strip (p, [this] { return (stage != nullptr ? stage->view : view).shownImage.load(); })
 {
     setLookAndFeel (&lookAndFeel);
@@ -228,6 +298,8 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (meters);
     addAndMakeVisible (sceneSelector);
     view.onDoubleClick = [this] { openStage(); };
+    view.onClick = [this] { grabKeyboardFocus(); }; // clic sur la vue : les raccourcis clavier marchent
+    setWantsKeyboardFocus (true);
 
     autoChoice.attach (*this, s, "autobars", "AUTO EVERY");
     autoChoice.box.setTooltip ("En AUTO : changer de scene toutes les 4 a 32 mesures, ou a chaque drop (le kick revient apres un break). "
@@ -300,8 +372,37 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     overlaySize.setTooltip ("Taille du calque");
     overlayOpacity.setTooltip ("Opacite du calque");
 
+    // Texte libre
+    textBox.setMultiLine (false);
+    textBox.setReturnKeyStartsNewLine (false);
+    textBox.setInputRestrictions (PrismAudioProcessor::maxTextLength);
+    textBox.setFont (monoFont (15.0f, true));
+    textBox.setJustification (juce::Justification::centredLeft);
+    textBox.setTextToShowWhenEmpty ("TON TEXTE (NOM DU DJ, DE LA SOIREE...)", colours::textDim);
+    textBox.setColour (juce::TextEditor::backgroundColourId, colours::panelLight);
+    textBox.setColour (juce::TextEditor::textColourId, colours::highlight);
+    textBox.setColour (juce::TextEditor::outlineColourId, colours::outlineStrong);
+    textBox.setColour (juce::TextEditor::focusedOutlineColourId, colours::accent);
+    textBox.setText (processor.getText(), juce::dontSendNotification);
+    textBox.onTextChange = [this] { processor.setText (textBox.getText()); };
+    textBox.onReturnKey = [this] { grabKeyboardFocus(); };
+    textBox.onEscapeKey = [this] { grabKeyboardFocus(); };
+    textBox.setTooltip ("Texte affiche avec les effets du logo RAVIE : scene TEXT (seul) ou TEXT OVER (par-dessus les autres scenes). "
+                        "Entree pour valider et revenir aux raccourcis clavier.");
+    addAndMakeVisible (textBox);
+    textOverToggle.attach (*this, s, "textover", "TEXT OVER");
+    textOverToggle.button.setTooltip ("Affiche le texte par-dessus toutes les scenes (raccourci : T)");
+    keysLabel.setText (prismShortcutHelp, juce::dontSendNotification);
+    keysLabel.setFont (monoFont (10.5f, true));
+    keysLabel.setColour (juce::Label::textColourId, colours::textDim);
+    keysLabel.setJustificationType (juce::Justification::centredLeft);
+    keysLabel.setMinimumHorizontalScale (1.0f);
+    keysLabel.setTooltip ("Clique sur la vue pour activer le clavier. En plein ecran, les memes touches marchent ; Echap ou F pour sortir. "
+                          "Clavier AZERTY : les chiffres marchent avec ou sans Maj.");
+    addAndMakeVisible (keysLabel);
+
     startTimerHz (8);
-    setSize (1280, 848);
+    setSize (1280, 922);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -403,14 +504,46 @@ void PrismAudioProcessorEditor::closeStage()
     stageButton.setButtonText ("PLEIN ECRAN");
 }
 
+bool PrismAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
+{
+    if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'F' && ! key.getModifiers().isCommandDown())
+    {
+        stage != nullptr ? closeStage() : openStage();
+        return true;
+    }
+    juce::String feedback;
+    if (! handlePrismShortcut (processor, key, feedback))
+        return false;
+    showFeedback (feedback);
+    return true;
+}
+
+void PrismAudioProcessorEditor::showFeedback (const juce::String& text)
+{
+    feedbackText = text;
+    feedbackUntil = juce::Time::getMillisecondCounterHiRes() + 1500.0;
+    nowLabel.setText (text, juce::dontSendNotification);
+}
+
 void PrismAudioProcessorEditor::timerCallback()
 {
+    // Première ouverture : le clavier va au plugin (si rien d'autre ne l'a pris)
+    if (! focusTaken && isShowing())
+    {
+        focusTaken = true;
+        if (juce::Component::getCurrentlyFocusedComponent() == nullptr)
+            grabKeyboardFocus();
+    }
+
     const bool autoMode = (int) processor.apvts.getRawParameterValue ("scene")->load() == PrismAudioProcessor::autoScene;
     autoChoice.box.setEnabled (autoMode);
     autoChoice.box.setAlpha (autoMode ? 1.0f : 0.4f);
     const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
     const bool midiMode = processor.midiScene.load() >= 0;
-    nowLabel.setText ((midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]), juce::dontSendNotification);
+    if (juce::Time::getMillisecondCounterHiRes() > feedbackUntil)
+        nowLabel.setText ((midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]), juce::dontSendNotification);
+    if (! textBox.hasKeyboardFocus (false) && textBox.getText() != processor.getText())
+        textBox.setText (processor.getText(), juce::dontSendNotification); // session rechargée
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
 
@@ -433,7 +566,7 @@ void PrismAudioProcessorEditor::timerCallback()
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
-    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 8 SCENES + IMAGES");
+    drawPluginHeader (g, getWidth(), "PRISM", "AUDIO-REACTIVE VISUALS // 10 SCENES + IMAGES + TEXT");
     drawPanel (g, viewPanel.toFloat(), "VISUAL");
     drawPanel (g, scenePanel.toFloat(), "SCENE");
     drawPanel (g, reactPanel.toFloat(), "REACT");
@@ -441,6 +574,8 @@ void PrismAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, meterPanel.toFloat(), "LISTEN");
     drawPanel (g, imagesPanel.toFloat(), "IMAGES");
     drawPanel (g, imageFxPanel.toFloat(), "IMAGE FX / OVERLAY");
+    drawPanel (g, textPanel.toFloat(), "TEXT");
+    drawPanel (g, keysPanel.toFloat(), "KEYS");
     drawSerialPlate (g, getLocalBounds(), "RVE-PR01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -506,11 +641,25 @@ void PrismAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
+    auto textRow = area.removeFromTop (64);
+    textPanel = textRow.removeFromLeft (700);
+    {
+        auto r = textPanel.reduced (22, 8).withTrimmedTop (18);
+        textOverToggle.button.setBounds (r.removeFromRight (130));
+        r.removeFromRight (12);
+        textBox.setBounds (r);
+    }
+    textRow.removeFromLeft (10);
+    keysPanel = textRow;
+    keysLabel.setBounds (keysPanel.reduced (18, 6).withTrimmedTop (16));
+    keysLabel.setJustificationType (juce::Justification::centredLeft);
+    area.removeFromTop (10);
+
     scenePanel = area.removeFromLeft (410);
     {
         auto r = scenePanel.reduced (22, 8).withTrimmedTop (18);
-        sceneSelector.setBounds (r.removeFromTop (62));
-        r.removeFromTop (12);
+        sceneSelector.setBounds (r.removeFromTop (72));
+        r.removeFromTop (6);
         autoChoice.setBounds (r.removeFromLeft (170));
         r.removeFromLeft (16);
         paletteChoice.setBounds (r.removeFromLeft (170));

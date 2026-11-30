@@ -51,10 +51,23 @@ uniform vec2 uRes;
 uniform float uAberr;
 uniform float uFlash;
 uniform float uTime;
+uniform float uRainbow, uHueShift;
+
+// Rotation de teinte autour de l'axe des gris
+vec3 hueRotate (vec3 c, float a)
+{
+    vec3 k = vec3 (0.57735);
+    float ca = cos (a);
+    return c * ca + cross (k, c) * sin (a) + k * dot (k, c) * (1.0 - ca);
+}
+
 void main()
 {
     vec2 d = (vUv - 0.5) * uAberr;
     vec3 col = vec3 (texture2D (uTex, vUv + d).r, texture2D (uTex, vUv).g, texture2D (uTex, vUv - d).b);
+    // MULTI : un arc-en-ciel qui traverse l'écran en diagonale et tourne lentement
+    if (uRainbow > 0.5)
+        col = max (hueRotate (col, 6.2831853 * (0.45 * vUv.x + 0.3 * vUv.y) + uHueShift * 0.5), 0.0);
     col += col * uFlash * 0.6 + vec3 (uFlash * 0.06);
     vec2 q = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
     col *= smoothstep (1.25, 0.35, length (q));
@@ -79,13 +92,12 @@ float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5
 void main()
 {
     vec2 p = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
-    p *= 1.0 - 0.16 * uMove;                                  // le kick « tape » dans le tunnel
     float r = max (length (p), 0.0005);
     float a = atan (p.y, p.x);
 
     float depth = 0.42 / r + uTravel;
     float sides = 12.0;
-    float ang = a / 6.2831853 + uTwist + 0.04 * sin (depth * 0.35 + uTime * 0.4) * (0.5 + uMid);
+    float ang = a / 6.2831853 + uTwist + 0.03 * sin (depth * 0.35 + uTime * 0.4); // ondulation lente, sans à-coups
 
     // Panneaux : grille (angle x profondeur)
     vec2 g = vec2 (ang * sides, depth * 3.0);
@@ -96,7 +108,7 @@ void main()
     float rivets = smoothstep (0.07, 0.0, length (abs (f) - vec2 (0.36, 0.36)));
 
     // Panneaux qui s'allument avec les aigus
-    float lit = step (0.93 - uHigh * 0.35 - uAir * 0.1, hash (id + floor (uTime * 6.0)));
+    float lit = step (0.93 - uHigh * 0.35 - uAir * 0.1, hash (id + floor (uTime * 3.0)));
 
     // Anneau de lumière qui part à chaque kick et file vers le fond
     float ringD = abs (depth - uTravel - uRing);
@@ -120,6 +132,7 @@ inline const char* kaleidoFragment = R"(
 varying vec2 vUv;
 uniform vec2 uRes;
 uniform float uTime, uRot, uZoom, uSegments, uMove, uFlash, uGain, uHue;
+uniform float uDetail; // 0 = épuré (peu de filaments), 1 = chargé
 uniform float uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -141,18 +154,21 @@ void main()
     a = abs (a - seg * 0.5);
     p = vec2 (cos (a), sin (a)) * r;
 
-    vec2 z = p * (1.4 + 0.5 * uBass);
+    vec2 z = p * (0.95 + 0.55 * uDetail + 0.5 * uBass);
     vec2 c = vec2 (0.58 + 0.1 * sin (uTime * 0.13) + 0.12 * uMid, 0.52 + 0.08 * cos (uTime * 0.09) + 0.1 * uHigh);
     vec3 col = vec3 (0.0);
-    for (int i = 0; i < 9; i++)
+    float visible = 2.5 + 5.5 * uDetail;                      // nombre d'itérations visibles (2,5 à 8)
+    float sharp = 10.0 + 8.0 * (1.0 - uDetail);              // épuré : filaments plus fins
+    for (int i = 0; i < 8; i++)
     {
         z = abs (z) / dot (z, z) - c;
+        float w = clamp (visible - float (i), 0.0, 1.0);
         float m = length (z);
-        float line = exp (-abs (m - 1.0) * 14.0);           // filaments fins autour de |z| = 1
-        float dotGlow = exp (-m * 7.0);                       // petits points brillants
-        col += pal (float (i) * 0.09 + uHue + m * 0.05) * (line * 0.55 + dotGlow * 0.8);
+        float line = exp (-abs (m - 1.0) * sharp);            // filaments autour de |z| = 1
+        float dotGlow = exp (-m * 7.0) * (0.3 + 0.7 * uDetail); // petits points brillants
+        col += pal (float (i) * 0.09 + uHue + m * 0.05) * (line * 0.5 + dotGlow * 0.7) * w;
     }
-    col *= 1.15 * (0.75 + 0.4 * uAir + 0.6 * uFlash);
+    col *= (1.05 + 0.5 * (1.0 - uDetail)) * (0.75 + 0.4 * uAir + 0.6 * uFlash);
     col = pow (col, vec3 (1.35));
     col *= smoothstep (0.0, 0.05, r) * (1.0 - 0.3 * smoothstep (0.6, 1.3, r));
     gl_FragColor = vec4 (col * uGain, 1.0);
@@ -262,7 +278,7 @@ void main()
 }
 )";
 
-// --- LASERS : faisceaux en éventail qui balaient, brume ---------------------------------------
+// --- LASERS : faisceaux volumétriques dans la fumée, balayages calés sur le tempo -------------
 inline const char* lasersFragment = R"(
 varying vec2 vUv;
 uniform vec2 uRes;
@@ -271,23 +287,36 @@ uniform float uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
 float hash (float n) { return fract (sin (n) * 43758.5453); }
-
-float beam (vec2 p, vec2 origin, float angle, float width)
+float hash2 (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+float noise (vec2 p)
 {
-    vec2 dir = vec2 (sin (angle), cos (angle));
-    vec2 rel = p - origin;
-    float along = dot (rel, dir);
-    float dist = abs (rel.x * dir.y - rel.y * dir.x);
-    float core = exp (-dist * dist / (width * width));
-    return core * step (0.0, along) * exp (-along * 0.25);
+    vec2 i = floor (p), f = fract (p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix (mix (hash2 (i), hash2 (i + vec2 (1.0, 0.0)), f.x), mix (hash2 (i + vec2 (0.0, 1.0)), hash2 (i + vec2 (1.0, 1.0)), f.x), f.y);
 }
+float fbm (vec2 p)
+{
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 5; i++) { v += a * noise (p); p = p * 2.03 + vec2 (1.7, 9.2); a *= 0.5; }
+    return v;
+}
+
+// Balayage aller-retour adouci : une période = 'beats' temps
+float sweep (float beats, float offset) { return sin ((uBeat / beats + offset) * 6.2831853); }
 
 void main()
 {
     float aspect = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0) * 2.0;
+
+    // Fumée : bruit fractal qui monte et dérive, plus dense en bas (comme une machine à fumée au sol)
+    vec2 sp = p * 1.3 + vec2 (uTime * 0.04, -uTime * 0.11);
+    float smoke = fbm (sp + 0.6 * vec2 (fbm (sp * 0.7 + uTime * 0.05), fbm (sp * 0.7 - uTime * 0.04)));
+    float density = (0.25 + 1.1 * smoke * smoke) * (0.75 + 0.6 * smoothstep (0.6, -1.0, p.y));
+
     vec3 col = vec3 (0.0);
     float n = floor (uCount);
+    float punch = 1.0 + 0.6 * uMove;
     for (int i = 0; i < 16; i++)
     {
         float fi = float (i);
@@ -295,34 +324,49 @@ void main()
         float t = n > 1.0 ? fi / (n - 1.0) : 0.5;
         vec2 origin;
         float angle;
-        if (uMode < 0.5)          // éventail depuis le bas
+        if (uMode < 0.5)          // éventail depuis le bas, qui balaie sur une mesure
         {
-            origin = vec2 (0.0, -1.05);
-            angle = (t - 0.5) * 2.2 + 0.45 * sin (uSweep + fi * 0.35);
+            origin = vec2 (0.0, -1.08);
+            angle = (t - 0.5) * (1.4 + 0.8 * (0.5 + 0.5 * sweep (8.0, 0.0))) + 0.45 * sweep (4.0, 0.0);
         }
-        else if (uMode < 1.5)     // croisés depuis les coins bas
+        else if (uMode < 1.5)     // deux projecteurs dans les coins bas, faisceaux qui se croisent sur 2 temps
         {
             float side = mod (fi, 2.0) < 0.5 ? -1.0 : 1.0;
-            origin = vec2 (side * aspect * 0.95, -1.05);
-            angle = -side * (0.25 + t * 0.9 + 0.3 * sin (uSweep * 1.3 + fi));
+            origin = vec2 (side * aspect * 0.97, -1.08);
+            angle = -side * (0.35 + t * 0.7 + 0.32 * sweep (2.0, side * 0.25));
         }
-        else                      // étoile qui tourne depuis le centre
+        else if (uMode < 2.5)     // étoile depuis le centre : un demi-tour toutes les 2 mesures
         {
-            origin = vec2 (0.0, 0.0);
-            angle = t * 6.2831853 + uSweep * 0.5;
+            origin = vec2 (0.0, 0.05);
+            angle = t * 6.2831853 + uBeat * 3.14159265 / 8.0;
         }
-        float w = 0.006 + 0.004 * uHigh + 0.004 * uFlash;
-        float b = beam (p, origin, angle, w);
-        float glow = beam (p, origin, angle, w * 7.0) * 0.18;
+        else                      // nappe : faisceaux serrés depuis la gauche, qui montent et descendent sur une mesure
+        {
+            origin = vec2 (-aspect * 1.02, -0.2 + 0.55 * sweep (4.0, 0.0));
+            angle = 1.5708 + (t - 0.5) * 0.35 + 0.18 * sweep (2.0, 0.25);
+        }
+        angle += 0.03 * sin (uSweep + fi);                    // petite vie en plus avec les graves
+        vec2 dir = vec2 (sin (angle), cos (angle));
+        vec2 rel = p - origin;
+        float along = dot (rel, dir);
+        float dist = abs (rel.x * dir.y - rel.y * dir.x);
+        float front = step (0.0, along);
+        float fall = exp (-along * 0.22);
+        float w = (0.0045 + 0.003 * uHigh) * punch;
+        float core = exp (-dist * dist / (w * w));
+        float halo = exp (-dist / (0.035 + 0.02 * uBass));    // le faisceau éclaire la fumée autour de lui
+        float glow = exp (-dist / 0.18) * 0.12;
         vec3 c = mod (fi, 2.0) < 0.5 ? uCol1 : uCol2;
-        float flicker = 0.75 + 0.25 * step (0.3, hash (fi + floor (uTime * 24.0)));
-        col += (c * (b * 1.4 + glow) + uCol3 * b * (0.3 + 0.9 * uFlash)) * flicker;
+        float flicker = 0.85 + 0.15 * step (0.3, hash (fi + floor (uTime * 20.0)));
+        vec3 beamCol = c * (core * 1.5 + (halo * 0.8 + glow) * density) + uCol3 * core * (0.35 + 0.8 * uFlash);
+        col += beamCol * front * fall * flicker;
+        // Point d'émission : petit soleil à la sortie du projecteur
+        col += mix (c, uCol3, 0.6) * exp (-length (rel) * 18.0) * 0.6 * punch;
     }
-    // Brume : bruit qui dérive, éclairée par les faisceaux
-    float haze = 0.5 + 0.5 * sin (p.x * 3.0 + uTime * 0.3) * sin (p.y * 4.0 - uTime * 0.2);
-    col *= 0.7 + 0.5 * haze * (0.5 + uMid);
-    col += uCol1 * 0.04 * (0.4 + uSub) * smoothstep (0.0, -1.0, p.y);
-    gl_FragColor = vec4 (col * (0.7 + 0.5 * uBass) * uGain, 1.0);
+    // Ambiance : la fumée garde une lueur colorée même entre les faisceaux, plus forte sur le sub
+    col += mix (uCol1, uCol2, smoke) * density * 0.07 * (0.5 + uSub + 0.5 * uMove);
+    col *= 0.85 + 0.35 * uBass;
+    gl_FragColor = vec4 (col * uGain, 1.0);
 }
 )";
 
@@ -332,6 +376,7 @@ varying vec2 vUv;
 uniform sampler2D uLogo;
 uniform vec2 uRes;
 uniform float uTime, uMove, uFlash, uGain, uGlitch, uSeed, uLogoAspect;
+uniform float uBg; // 1 = scène complète (fond), 0 = lettres seules (par-dessus une autre scène)
 uniform float uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -344,7 +389,7 @@ void main()
     float aspect = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0);
     float scale = 1.0 + 0.06 * uMove + 0.03 * uBass;
-    float width = min (aspect * 0.8, 1.5);
+    float width = min (min (aspect * 0.8, 1.5), 0.5 * uLogoAspect); // un texte court ne dépasse pas la moitié de la hauteur
     vec2 uv = vec2 (p.x / (width * scale) + 0.5, p.y / (width * scale / uLogoAspect) + 0.5);
 
     // Tranches horizontales décalées (plus fort sur les kicks)
@@ -365,6 +410,11 @@ void main()
     vec3 col = uCol1 * lr + uCol2 * lb * 0.8 + uCol3 * lg * 0.9;
     col += uCol3 * lg * uFlash * 0.6;
 
+    if (uBg < 0.5)
+    {
+        gl_FragColor = vec4 (col * uGain, 1.0);
+        return;
+    }
     // Fond : lignes de balayage et bruit numérique
     float scan = step (0.5, fract (vUv.y * uRes.y * 0.25));
     float noise = hash (floor (vUv * uRes * 0.25) + floor (uTime * 30.0));

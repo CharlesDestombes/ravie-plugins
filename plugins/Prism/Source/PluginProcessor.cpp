@@ -15,10 +15,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "AUTO" }, autoScene));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
-                                                        StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO" }, 0));
+                                                        StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI" }, 0));
     number ("sens", "Sensitivity", 0.5f);
     number ("speed", "Speed", 0.5f);
     number ("trails", "Trails", 0.5f);
@@ -34,6 +34,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "overlay", 1 }, "Overlay", false));
     number ("ovsize", "Overlay Size", 0.35f);
     number ("ovopacity", "Overlay Opacity", 0.85f);
+
+    // Texte libre (le texte lui-même est gardé dans la session, pas dans un paramètre)
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "textover", 1 }, "Text Overlay", false));
     return layout;
 }
 
@@ -94,6 +97,10 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             midiScene.store (pc);
         else if (pc == 8)
             midiScene.store (-1);
+        else if (pc == 9)
+            midiScene.store (retroScene);
+        else if (pc == 10)
+            midiScene.store (textScene);
     }
     midi.clear();
     // Le son n'est jamais modifié : on l'analyse seulement.
@@ -235,10 +242,25 @@ std::vector<std::shared_ptr<const PrismImage>> PrismAudioProcessor::getImages() 
 }
 
 //==============================================================================
+void PrismAudioProcessor::setText (const juce::String& text)
+{
+    const auto clean = text.replaceCharacters ("\r\n\t", "   ").substring (0, maxTextLength);
+    if (clean == getText())
+        return;
+    apvts.state.setProperty ("text", clean, nullptr);
+    textVersion.fetch_add (1);
+}
+
+juce::String PrismAudioProcessor::getText() const
+{
+    return apvts.state.getProperty ("text").toString();
+}
+
+//==============================================================================
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
-    state.setProperty ("version", 3, nullptr);
+    state.setProperty ("version", 4, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -249,18 +271,21 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    // Anciennes versions : AUTO était l'index 3 (v1) puis 7 (v2), il est maintenant à 8
+    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2) puis 8 (v3), il est maintenant à 10
     const int version = (int) state.getProperty ("version", 1);
-    if (version < 3)
+    if (version < 4)
         for (auto child : state)
             if (child.getProperty ("id").toString() == "scene")
             {
                 const int v = (int) child.getProperty ("value");
-                if ((version < 2 && v == 3) || (version == 2 && v == 7))
+                if ((version < 2 && v == 3) || (version == 2 && v == 7) || (version == 3 && v == 8))
                     child.setProperty ("value", autoScene, nullptr);
             }
     const auto previousFolder = getImageFolder();
+    const auto previousText = getText();
     apvts.replaceState (state);
+    if (getText() != previousText)
+        textVersion.fetch_add (1);
     ravie::ui::syncParametersToState (apvts);
     if (getImageFolder() != previousFolder || folderStatus.load() == FolderStatus::none)
         reloadImages();
