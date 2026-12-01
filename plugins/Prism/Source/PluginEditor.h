@@ -124,7 +124,7 @@ private:
     MeterView meters;
     ravie::ui::SegmentedChoice sceneSelector;
     ravie::ui::Choice autoChoice, paletteChoice;
-    ravie::ui::Knob sensKnob, speedKnob, trailsKnob, intensityKnob, hueKnob;
+    ravie::ui::Knob sensKnob, speedKnob, trailsKnob, intensityKnob, hueKnob, bandsKnob;
     ravie::ui::Toggle safeToggle;
     juce::ComboBox screenBox;
     juce::Label screenLabel, nowLabel;

@@ -4,6 +4,7 @@
 #include <juce_opengl/juce_opengl.h>
 #include <ravie/dsp/Random.h>
 
+#include "FrameSink.h"
 #include "PluginProcessor.h"
 
 #include <array>
@@ -42,6 +43,7 @@ constexpr int multiPalette = 6;
 struct Drive
 {
     float move = 0.0f, flash = 0.0f, hat = 0.0f, kickStrength = 0.0f;
+    float dropFx = 0.0f; // transition de drop : 1 au drop, retombe en une mesure
     std::array<float, numBands> bands {};
     double time = 0.0, lastFlash = -10.0;
     uint32_t seenKicks = 0, seenHats = 0;
@@ -100,6 +102,11 @@ private:
 class VisualView : public juce::Component, private juce::OpenGLRenderer, private juce::Timer
 {
 public:
+    /** Fabrique de la sortie vidéo (nulle : pas de sortie). Réglée une fois au lancement de l'appli. */
+    static std::function<std::unique_ptr<FrameSink>()>& frameSinkFactory();
+    /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur. */
+    static std::atomic<int>& frameSinkStatus();
+
     explicit VisualView (PrismAudioProcessor&);
     ~VisualView() override;
 
@@ -134,6 +141,7 @@ public:
     /** Scène affichée en ce moment (utile en mode AUTO). */
     std::atomic<int> shownScene { 0 };
     std::atomic<int> framesRendered { 0 };
+    std::atomic<float> dropFxLevel { 0.0f }; // transition de drop en cours (tests)
     /** Vrai si la carte graphique n'a pas OpenGL 3.2 (rien n'est dessiné). */
     std::atomic<bool> glUnavailable { false };
     std::atomic<int> flashCount { 0 }; // flashs de lumière déclenchés (vérification de la limite)
@@ -157,6 +165,9 @@ private:
     void openGLContextClosing() override;
 
     void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    void updateFrameSink (int w, int h);
+    std::unique_ptr<FrameSink> frameSink;
+    bool frameSinkFailed = false;
     void renderExport();
     void updateDrive (double now, float dt);
     int chooseScene();

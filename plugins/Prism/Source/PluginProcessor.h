@@ -143,6 +143,7 @@ public:
 
     // --- Télécommande sur téléphone (appli autonome) : page web locale protégée par un code ---
     std::atomic<bool> remoteEnabled { false };
+    std::atomic<bool> spoutOut { false }; // Prism Live (Windows) : image envoyée en Spout à OBS, Resolume...
     std::atomic<int> remotePort { 8080 };
     std::atomic<int> remoteCode { 0 }; // 4 chiffres, tiré au hasard au premier lancement
 
@@ -221,7 +222,7 @@ public:
     // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 8;
-    static constexpr int numLookParams = 15;
+    static constexpr int numLookParams = 16;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;

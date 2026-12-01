@@ -52,6 +52,8 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 - **Scènes** : panneau SCENE, ou touches **1 à 0**. **A** active AUTO, qui change de scène toutes les N mesures.
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
+- **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
+- **Transition de DROP** : à chaque drop (retour du kick après un break, ou drop cue), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
 - **Raccourcis clavier** :
   - flèches gauche / droite : SPEED ;
   - flèches haut / bas : INTENSITY ;
@@ -110,6 +112,12 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
    - **M** ou **Échap** termine le réglage. Tout ce qui est en dehors de la surface reste noir.
    - Le mapping n'agit que sur le projecteur : l'aperçu dans l'appli et l'export vidéo restent droits.
    - Cette version gère **une seule surface** (4 coins). Pour plusieurs faces (cube) ou une grille de déformation, demande la version suivante.
+4. **Sortie SPOUT** (OBS, Resolume, TouchDesigner, MadMapper) : bouton **SPOUT** dans la 1re ligne de la barre LIVE. Il passe à **SPOUT ON** et Prism devient une source Spout nommée **Prism Live**.
+   - Resolume, TouchDesigner, MadMapper : la source apparaît directement dans leur liste Spout.
+   - OBS : installe le plugin gratuit « Spout2 Plugin for OBS », puis ajoute une source **Spout2 Capture** et choisis Prism Live.
+   - L'image envoyée est celle qui est affichée : la fenêtre de Prism, ou le plein écran quand il est ouvert (avec le mapping s'il est actif). Pour du 1920x1080, ouvre le plein écran sur un écran en 1080p.
+   - **SPOUT : ERREUR** : la carte graphique refuse le partage (pilote trop ancien ?). Coupe puis rallume SPOUT après avoir mis à jour le pilote.
+   - **NDI** (envoi par le réseau vers un autre PC) n'est pas inclus : sa bibliothèque n'est pas libre de diffusion. Si tu en as besoin, OBS peut relayer l'image Spout en NDI avec son plugin NDI.
 
 ---
 
@@ -224,6 +232,7 @@ Clique **DROPS...** dans la barre LIVE.
 
 **Vidéo**
 - [ ] Le plein écran s'affiche sur le projecteur (SCREEN + F).
+- [ ] SPOUT : bouton SPOUT ON, la source « Prism Live » apparaît dans OBS (plugin Spout2) ou Resolume.
 - [ ] Mapping : M, les 4 coins posés sur la surface, M pour finir. Le réglage est retrouvé après avoir fermé puis rouvert l'appli.
 
 **DMX**
@@ -244,7 +253,8 @@ Clique **DROPS...** dans la barre LIVE.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
-- [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick. Le look du drop tient N mesures puis on revient au look d'avant.
+- [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
+- [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
 
 ---
 
