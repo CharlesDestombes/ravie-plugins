@@ -24,6 +24,18 @@ target_include_directories(prism_qrcodegen PUBLIC ${CMAKE_SOURCE_DIR}/libs/qrcod
 set_target_properties(prism_qrcodegen PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(Prism_Standalone PRIVATE prism_qrcodegen)
 
+# Sortie Spout (Windows) : l'image de Prism Live vers OBS, Resolume... (libs/spout, Spout2, BSD 2 clauses)
+target_sources(Prism_Standalone PRIVATE Source/SpoutOutput.cpp)
+if(WIN32)
+    file(GLOB PRISM_SPOUT_SOURCES ${CMAKE_SOURCE_DIR}/libs/spout/*.cpp)
+    add_library(prism_spout STATIC ${PRISM_SPOUT_SOURCES})
+    target_include_directories(prism_spout PUBLIC ${CMAKE_SOURCE_DIR}/libs/spout)
+    target_compile_definitions(prism_spout PRIVATE _CRT_SECURE_NO_WARNINGS)
+    target_link_libraries(prism_spout PUBLIC opengl32 d3d9 d3d11 dxgi winmm shell32 advapi32 comctl32 version)
+    target_link_libraries(Prism_Standalone PRIVATE prism_spout)
+    target_compile_definitions(Prism_Standalone PRIVATE PRISM_SPOUT=1)
+endif()
+
 # Ableton Link (libs/link, sous-module) : tempo de rekordbox / Ableton / Traktor sur le réseau.
 # Seulement dans l'appli : le VST3 suit déjà le tempo d'Ableton.
 include(${CMAKE_SOURCE_DIR}/libs/link/AbletonLinkConfig.cmake)

@@ -553,6 +553,8 @@ void VisualView::newOpenGLContextCreated()
 
 void VisualView::openGLContextClosing()
 {
+    frameSink.reset(); // la sortie vidéo dépend de ce contexte OpenGL
+    frameSinkFailed = false;
     feedbackProg.reset();
     postProg.reset();
     tunnelProg.reset();
@@ -862,6 +864,43 @@ void VisualView::renderOpenGL()
     const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
     const int h = juce::jmax (16, juce::roundToInt (scale * (float) getHeight()));
     renderFrame (w, h, now, dt, nullptr);
+    updateFrameSink (w, h);
+}
+
+std::function<std::unique_ptr<FrameSink>()>& VisualView::frameSinkFactory()
+{
+    static std::function<std::unique_ptr<FrameSink>()> factory;
+    return factory;
+}
+
+std::atomic<int>& VisualView::frameSinkStatus()
+{
+    static std::atomic<int> status { 0 };
+    return status;
+}
+
+void VisualView::updateFrameSink (int w, int h)
+{
+    const bool wanted = processor.spoutOut.load() && frameSinkFactory() != nullptr;
+    if (! wanted)
+    {
+        if (frameSink != nullptr || frameSinkFailed)
+            frameSinkStatus().store (0);
+        frameSink.reset();
+        frameSinkFailed = false;
+        return;
+    }
+    if (frameSink == nullptr && ! frameSinkFailed)
+        frameSink = frameSinkFactory()();
+    if (frameSink == nullptr || ! frameSink->send (w, h))
+    {
+        // Pas de nouvel essai à chaque image : il faudra recouper puis rallumer la sortie
+        frameSink.reset();
+        frameSinkFailed = true;
+        frameSinkStatus().store (2);
+        return;
+    }
+    frameSinkStatus().store (1);
 }
 
 void VisualView::startExport (ExportTarget target)

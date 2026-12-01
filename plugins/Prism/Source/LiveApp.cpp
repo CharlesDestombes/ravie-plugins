@@ -25,6 +25,7 @@
 #include "LinkClock.h"
 #include "LiveStage.h"
 #include "RemoteControl.h"
+#include "SpoutOutput.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -418,7 +419,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &phoneButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &spoutButton, &phoneButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -501,6 +502,10 @@ public:
         checkButton.onClick = [this] { if (onCheck) onCheck(); };
         phoneButton.setTooltip ("Telecommande sur telephone (meme wifi) : looks, setlist, blackout, strobe, drop, tap");
         phoneButton.onClick = [this] { if (onPhone) onPhone(); };
+        spoutButton.setTooltip ("Sortie SPOUT : l'image de Prism envoyee a OBS, Resolume, TouchDesigner, MadMapper... "
+                                "(source Spout « Prism Live », a la taille de la fenetre ou du plein ecran)");
+        spoutButton.onClick = [this] { processor.spoutOut.store (! processor.spoutOut.load()); updateSpout(); };
+        spoutButton.setVisible (prism::live::spoutAvailable());
 
         startTimerHz (30);
         applySource();
@@ -611,6 +616,11 @@ public:
         stageButton.setBounds (r.removeFromLeft (narrow ? 100 : 120));
         r.removeFromLeft (6);
         checkButton.setBounds (r.removeFromLeft (narrow ? 60 : 70));
+        if (spoutButton.isVisible())
+        {
+            r.removeFromLeft (6);
+            spoutButton.setBounds (r.removeFromLeft (narrow ? 80 : 100));
+        }
         r.removeFromLeft (10);
         meter.setBounds (r.removeFromRight (narrow ? 120 : 180).reduced (0, 3));
         r.removeFromRight (10);
@@ -679,9 +689,20 @@ private:
         processor.liveBpm.store (prism::TempoDetector::fold (processor.liveBpm.load() * factor, next));
     }
 
+    void updateSpout()
+    {
+        const bool on = processor.spoutOut.load();
+        const int status = prism::VisualView::frameSinkStatus().load();
+        const juce::String text = ! on ? "SPOUT" : status == 2 ? "SPOUT : ERREUR" : "SPOUT ON";
+        if (spoutButton.getButtonText() != text)
+            spoutButton.setButtonText (text);
+        spoutButton.setToggleState (on && status != 2, juce::dontSendNotification);
+    }
+
     void timerCallback() override
     {
         meter.update (processor.inputPeak.exchange (0.0f), juce::Time::getMillisecondCounterHiRes() / 1000.0);
+        updateSpout();
         if (processor.liveSource.load() != shownSource)
             applySource(); // TAP pendant la détection : repasse en MANUEL
         const bool linkLocked = processor.liveSource.load() == PrismAudioProcessor::sourceLink && processor.linkActive.load();
@@ -787,7 +808,7 @@ private:
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
     juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." },
-        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, phoneButton { "TELEPHONE..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, spoutButton { "SPOUT" }, phoneButton { "TELEPHONE..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -1005,6 +1026,8 @@ public:
         processor->externalClock.store (link.get());
         dmx = std::make_unique<prism::lights::DmxOutput> (*processor);
         remote = std::make_unique<RemoteServer> (*processor);
+        if (prism::live::spoutAvailable())
+            prism::VisualView::frameSinkFactory() = [] { return prism::live::makeSpoutSink(); };
         if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
             remote->start (0);
         window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);

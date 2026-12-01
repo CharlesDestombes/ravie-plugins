@@ -4,6 +4,7 @@
 #include <juce_opengl/juce_opengl.h>
 #include <ravie/dsp/Random.h>
 
+#include "FrameSink.h"
 #include "PluginProcessor.h"
 
 #include <array>
@@ -101,6 +102,11 @@ private:
 class VisualView : public juce::Component, private juce::OpenGLRenderer, private juce::Timer
 {
 public:
+    /** Fabrique de la sortie vidéo (nulle : pas de sortie). Réglée une fois au lancement de l'appli. */
+    static std::function<std::unique_ptr<FrameSink>()>& frameSinkFactory();
+    /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur. */
+    static std::atomic<int>& frameSinkStatus();
+
     explicit VisualView (PrismAudioProcessor&);
     ~VisualView() override;
 
@@ -159,6 +165,9 @@ private:
     void openGLContextClosing() override;
 
     void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    void updateFrameSink (int w, int h);
+    std::unique_ptr<FrameSink> frameSink;
+    bool frameSinkFailed = false;
     void renderExport();
     void updateDrive (double now, float dt);
     int chooseScene();

@@ -1250,6 +1250,44 @@ int main (int argc, char* argv[])
     pump (1200);
     check (view.framesRendered.load() > 10, "rendu OpenGL actif (" + juce::String (view.framesRendered.load()) + " images en 2 s)");
 
+    // Sortie vidéo (Spout sous Windows) : une fausse sortie reçoit chaque image ; une panne s'affiche
+    {
+        struct FakeSink : prism::FrameSink
+        {
+            std::atomic<int>* frames;
+            bool fail;
+            FakeSink (std::atomic<int>* f, bool shouldFail) : frames (f), fail (shouldFail) {}
+            bool send (int w, int h) override
+            {
+                if (w > 0 && h > 0 && ! fail)
+                    frames->fetch_add (1);
+                return ! fail;
+            }
+        };
+        static std::atomic<int> sinkFrames { 0 };
+        static std::atomic<bool> sinkFail { false };
+        prism::VisualView::frameSinkFactory() = [] { return std::make_unique<FakeSink> (&sinkFrames, sinkFail.load()); };
+        proc.spoutOut.store (true);
+        pump (600);
+        const int sent = sinkFrames.load();
+        const int statusOn = prism::VisualView::frameSinkStatus().load();
+        proc.spoutOut.store (false);
+        pump (200);
+        const int statusOff = prism::VisualView::frameSinkStatus().load();
+        const int afterOff = sinkFrames.load();
+        pump (300);
+        const bool stopped = sinkFrames.load() == afterOff;
+        sinkFail.store (true);
+        proc.spoutOut.store (true);
+        pump (300);
+        const int statusFail = prism::VisualView::frameSinkStatus().load();
+        proc.spoutOut.store (false);
+        pump (100);
+        prism::VisualView::frameSinkFactory() = nullptr;
+        check (sent > 10 && statusOn == 1 && statusOff == 0 && stopped && statusFail == 2,
+               "sortie video (Spout) : " + juce::String (sent) + " images envoyees, arret, panne signalee");
+    }
+
     // Transition de DROP : zoom + onde de choc, qui retombe en une mesure environ
     {
         setP (proc, "scene", 0.0f);

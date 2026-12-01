@@ -143,6 +143,7 @@ public:
 
     // --- Télécommande sur téléphone (appli autonome) : page web locale protégée par un code ---
     std::atomic<bool> remoteEnabled { false };
+    std::atomic<bool> spoutOut { false }; // Prism Live (Windows) : image envoyée en Spout à OBS, Resolume...
     std::atomic<int> remotePort { 8080 };
     std::atomic<int> remoteCode { 0 }; // 4 chiffres, tiré au hasard au premier lancement
 

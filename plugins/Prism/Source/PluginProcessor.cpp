@@ -803,6 +803,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
         state.setProperty ("remote", remoteEnabled.load(), nullptr);
+        state.setProperty ("spout", spoutOut.load(), nullptr);
         state.setProperty ("remoteport", remotePort.load(), nullptr);
         state.setProperty ("remotecode", remoteCode.load(), nullptr);
         state.setProperty ("dropcue", juce::StringArray { juce::String ((int) dropEnabled.load()), juce::String (dropLook.load()),
@@ -880,11 +881,12 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             setlistLength.store (n);
             setlistPos.store (juce::jlimit (-1, n - 1, (int) state.getProperty ("setlistpos", -1)));
             remoteEnabled.store ((bool) state.getProperty ("remote", false));
+            spoutOut.store ((bool) state.getProperty ("spout", false));
             remotePort.store (juce::jlimit (1024, 65535, (int) state.getProperty ("remoteport", 8080)));
             if (const int code = (int) state.getProperty ("remotecode", 0); code >= 1000 && code <= 9999)
                 remoteCode.store (code);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
             state.removeProperty (id, nullptr);
     }
     // Mapping vidéo du plein écran
