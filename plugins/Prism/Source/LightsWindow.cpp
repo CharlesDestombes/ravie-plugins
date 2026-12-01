@@ -475,11 +475,64 @@ public:
             addAndMakeVisible (*s);
         }
         masterSlider.onValueChange = [this] { rig.master = (float) masterSlider.getValue() / 100.0f; commit(); };
-        moveSlider.onValueChange = [this] { rig.movement = (float) moveSlider.getValue() / 100.0f; commit(); };
         masterSlider.setTooltip ("Niveau general des lumieres (FADE et INTENSITY du plugin s'appliquent aussi)");
-        moveSlider.setTooltip ("Amplitude des mouvements des lyres et des lasers");
 
-        for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &fixturesLabel, &nameLabel,
+        // Lyres : trajectoire générale ou par LOOK
+        motionTarget.addItem ("GENERAL", 1);
+        for (int i = 1; i <= 8; ++i)
+            motionTarget.addItem ("LOOK " + juce::String (i), i + 1);
+        motionTarget.setSelectedId (1, juce::dontSendNotification);
+        motionTarget.setTooltip ("Reglage general, ou propre a un LOOK (suit le look actif). Un look reste sur = tant qu'on ne change rien.");
+        motionTarget.onChange = [this] { refreshMotion(); };
+        moveBox.setTooltip ("Trajectoire des lyres. AUTO : selon l'ambiance (huit, 4 coins, cercle lent, centre au drop). "
+                            "= : comme le reglage general.");
+        moveBox.onChange = [this]
+        {
+            const int id = moveBox.getSelectedId();
+            if (id == 1) // = : le look suit le réglage général
+                rig.lookMotion[(size_t) motionTarget.getSelectedId() - 2].own = false;
+            else
+                editMotion().move = (Move) (id - 2);
+            commit();
+            refreshMotion();
+        };
+        for (int i = 0; i < (int) std::size (cycleBeats); ++i)
+            cycleBox.addItem (cycleNames[i], i + 1);
+        cycleBox.setTooltip ("Duree d'un tour, calee sur le tempo");
+        cycleBox.onChange = [this] { editMotion().beats = cycleBeats[(size_t) juce::jmax (0, cycleBox.getSelectedId() - 1)]; commit(); refreshMotion(); };
+        moveSlider.setTooltip ("Amplitude des mouvements des lyres (le reglage general regle aussi les lasers)");
+        moveSlider.onValueChange = [this]
+        {
+            if (motionTarget.getSelectedId() <= 1)
+                rig.movement = (float) moveSlider.getValue() / 100.0f;
+            else
+                editMotion().size = (float) moveSlider.getValue() / 100.0f;
+            commit();
+            refreshMotion();
+        };
+        for (auto* sl : { &aimPanSlider, &aimTiltSlider })
+        {
+            styleSlider (*sl);
+            sl->setRange (-50.0, 50.0, 1.0);
+            addAndMakeVisible (*sl);
+        }
+        aimPanSlider.setTextValueSuffix (" PAN");
+        aimTiltSlider.setTextValueSuffix (" TILT");
+        aimPanSlider.setTooltip ("Ou visent les lyres : decalage gauche / droite autour de leur position de repos (double-clic : 0)");
+        aimTiltSlider.setTooltip ("Ou visent les lyres : decalage haut / bas (vers le public, le plafond, la boule...) (double-clic : 0)");
+        aimPanSlider.setDoubleClickReturnValue (true, 0.0);
+        aimTiltSlider.setDoubleClickReturnValue (true, 0.0);
+        aimPanSlider.onValueChange = [this] { editMotion().pan = (float) aimPanSlider.getValue() / 100.0f; commit(); refreshMotion(); };
+        aimTiltSlider.onValueChange = [this] { editMotion().tilt = (float) aimTiltSlider.getValue() / 100.0f; commit(); refreshMotion(); };
+        spreadButton.setClickingTogglesState (true);
+        spreadButton.setTooltip ("Lyres decalees les unes des autres (vague) au lieu de bouger ensemble");
+        spreadButton.onClick = [this] { editMotion().spread = spreadButton.getToggleState(); commit(); refreshMotion(); };
+        styleButton (spreadButton);
+        for (juce::Component* c : { (juce::Component*) &motionTarget, (juce::Component*) &moveBox, (juce::Component*) &cycleBox,
+                                    (juce::Component*) &spreadButton })
+            addAndMakeVisible (c);
+
+        for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
                          &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow })
         {
             styleLabel (*l);
@@ -490,7 +543,9 @@ public:
         styleLabel_.setText ("AMBIANCE", juce::dontSendNotification);
         looksLabel.setText ("PAR LOOK", juce::dontSendNotification);
         masterLabel.setText ("MASTER", juce::dontSendNotification);
-        moveLabel.setText ("MOUVEMENT", juce::dontSendNotification);
+        moveLabel.setText ("TAILLE", juce::dontSendNotification);
+        headsLabel.setText ("LYRES", juce::dontSendNotification);
+        aimLabel.setText ("VISEE", juce::dontSendNotification);
         fixturesLabel.setText ("APPAREILS", juce::dontSendNotification);
         nameLabel.setText ("NOM", juce::dontSendNotification);
         profileLabel.setText ("PROFIL", juce::dontSendNotification);
@@ -561,7 +616,7 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         // Haut : boîtier, état, blackout ; ambiance, master, mouvement, lasers, strobe ; ambiance par look
-        settingsArea = r.removeFromTop (112);
+        settingsArea = r.removeFromTop (148);
         auto s = settingsArea.reduced (10, 8);
         auto row = s.removeFromTop (28);
         portLabel.setBounds (row.removeFromLeft (70));
@@ -582,9 +637,6 @@ public:
         masterLabel.setBounds (row.removeFromLeft (56));
         masterSlider.setBounds (row.removeFromLeft (130));
         row.removeFromLeft (14);
-        moveLabel.setBounds (row.removeFromLeft (76));
-        moveSlider.setBounds (row.removeFromLeft (130));
-        row.removeFromLeft (14);
         lasersButton.setBounds (row.removeFromLeft (90));
         row.removeFromLeft (6);
         strobeButton.setBounds (row.removeFromLeft (90));
@@ -597,6 +649,24 @@ public:
             box->setBounds (row.removeFromLeft (w - 6));
             row.removeFromLeft (6);
         }
+        s.removeFromTop (8);
+        row = s.removeFromTop (28);
+        headsLabel.setBounds (row.removeFromLeft (70));
+        motionTarget.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (6);
+        moveBox.setBounds (row.removeFromLeft (120));
+        row.removeFromLeft (6);
+        cycleBox.setBounds (row.removeFromLeft (120));
+        row.removeFromLeft (14);
+        moveLabel.setBounds (row.removeFromLeft (50));
+        moveSlider.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (14);
+        aimLabel.setBounds (row.removeFromLeft (46));
+        aimPanSlider.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (6);
+        aimTiltSlider.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (14);
+        spreadButton.setBounds (row.removeFromLeft (100));
 
         r.removeFromTop (10);
         // Droite : appareils
@@ -677,7 +747,7 @@ private:
         for (int i = 0; i < 8; ++i)
             lookBoxes[i]->setSelectedId (rig.lookStyle[(size_t) i] + 1, juce::dontSendNotification);
         masterSlider.setValue (rig.master * 100.0, juce::dontSendNotification);
-        moveSlider.setValue (rig.movement * 100.0, juce::dontSendNotification);
+        refreshMotion();
         lasersButton.setToggleState (rig.lasers, juce::dontSendNotification);
         strobeButton.setToggleState (rig.strobe, juce::dontSendNotification);
         profileBox.clear (juce::dontSendNotification);
@@ -686,6 +756,55 @@ private:
             profileBox.addItem (p.name, id++);
         list.updateContent();
         refreshFixtureEditor();
+    }
+
+    static constexpr float cycleBeats[] = { 2.0f, 4.0f, 8.0f, 16.0f, 32.0f };
+    static constexpr const char* cycleNames[] = { "1/2 MESURE", "1 MESURE", "2 MESURES", "4 MESURES", "8 MESURES" };
+
+    /** Mouvement en cours de réglage ; un LOOK qui suivait le général en part (copie) dès qu'on le change. */
+    Motion& editMotion()
+    {
+        const int target = motionTarget.getSelectedId() - 1;
+        if (target <= 0)
+            return rig.motion;
+        auto& m = rig.lookMotion[(size_t) target - 1];
+        if (! m.own)
+        {
+            m = rig.motion;
+            m.size = rig.movement;
+            m.own = true;
+        }
+        return m;
+    }
+
+    void refreshMotion()
+    {
+        const int target = motionTarget.getSelectedId() - 1;
+        const bool look = target >= 1;
+        const Motion& m = look ? rig.motionFor (target) : rig.motion;
+        moveBox.clear (juce::dontSendNotification);
+        if (look)
+            moveBox.addItem ("= GENERAL", 1);
+        for (int i = 0; i < (int) Move::numMoves; ++i)
+            moveBox.addItem (moveName ((Move) i), i + 2);
+        moveBox.setSelectedId (look && ! m.own ? 1 : (int) m.move + 2, juce::dontSendNotification);
+        int cycle = 3;
+        for (int i = 0; i < (int) std::size (cycleBeats); ++i)
+            if (std::abs (cycleBeats[i] - m.beats) < 0.01f)
+                cycle = i + 1;
+        cycleBox.setSelectedId (cycle, juce::dontSendNotification);
+        moveSlider.setValue ((m.own ? m.size : rig.movement) * 100.0, juce::dontSendNotification);
+        aimPanSlider.setValue (m.pan * 100.0, juce::dontSendNotification);
+        aimTiltSlider.setValue (m.tilt * 100.0, juce::dontSendNotification);
+        spreadButton.setToggleState (m.spread, juce::dontSendNotification);
+        const bool moving = m.move != Move::fixed;
+        cycleBox.setEnabled (moving && m.move != Move::autoMove);
+        moveSlider.setEnabled (moving);
+        spreadButton.setEnabled (moving && m.move != Move::autoMove);
+        // Un look qui suit le général est montré en retrait
+        for (juce::Component* c : { (juce::Component*) &cycleBox, (juce::Component*) &moveSlider, (juce::Component*) &aimPanSlider,
+                                    (juce::Component*) &aimTiltSlider, (juce::Component*) &spreadButton })
+            c->setAlpha (look && ! m.own ? 0.55f : 1.0f);
     }
 
     void refreshFixtureEditor()
@@ -811,6 +930,16 @@ private:
 
     void timerCallback() override
     {
+        // Le réglage des lyres suit le look actif
+        if (const int look = processor.activeLook(); look != seenLook)
+        {
+            seenLook = look;
+            if (look >= 1 && motionTarget.getSelectedId() != 1)
+            {
+                motionTarget.setSelectedId (look + 1, juce::dontSendNotification);
+                refreshMotion();
+            }
+        }
         // Une session rechargée ailleurs (ouverture de l'appli) : on relit
         if (const int v = processor.lightsVersion.load(); v != seenLightsVersion)
         {
@@ -847,18 +976,19 @@ private:
     DmxOutput& output;
     PrismAudioProcessor& processor;
     Rig rig;
-    int seenLightsVersion = 0;
+    int seenLightsVersion = 0, seenLook = -1;
     std::vector<FixtureView> lastViews;
 
-    juce::ComboBox portBox, styleBox, profileBox;
+    juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox;
     juce::OwnedArray<juce::ComboBox> lookBoxes;
     juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE" },
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
-        profilesButton { "PROFILS..." };
+        profilesButton { "PROFILS..." }, spreadButton { "DECALEES" };
     juce::Slider masterSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, moveSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         addressSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, panSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
-        tiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
-    juce::Label statusLabel, portLabel, styleLabel_, looksLabel, masterLabel, moveLabel, fixturesLabel, nameLabel, profileLabel,
+        tiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, aimPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
+        aimTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    juce::Label statusLabel, portLabel, styleLabel_, looksLabel, masterLabel, moveLabel, headsLabel, aimLabel, fixturesLabel, nameLabel, profileLabel,
         addressLabel, panLabel, tiltLabel, monitorLabel, styleNow;
     juce::TextEditor nameBox;
     juce::ListBox list;

@@ -778,6 +778,60 @@ int main (int argc, char* argv[])
                    "lyres : pan " + juce::String (minPan, 2) + " -> " + juce::String (maxPan, 2) + ", miroir, blackout");
         }
 
+        // Trajectoires des lyres : CERCLE d'une mesure propre au LOOK 3, visée décalée, lyres décalées ;
+        // les autres looks gardent la trajectoire générale (BALAYAGE : tilt fixe) ; sauvegarde
+        {
+            Rig m = rig;
+            m.movement = 1.0f;
+            m.motion.move = Move::sweep;
+            m.motion.beats = 8.0f;
+            auto& l3 = m.lookMotion[2];
+            l3.own = true;
+            l3.move = Move::circle;
+            l3.beats = 4.0f;
+            l3.size = 0.8f;
+            l3.tilt = 0.2f;
+            l3.spread = true;
+            Engine e;
+            in.look = 1;
+            float tiltMin = 1.0f, tiltMax = 0.0f, panMin = 1.0f, panMax = 0.0f;
+            play (e, m, in, 4.0, 140.0 / 60.0, 60.0, [&] (const auto&, const auto& views, double)
+            {
+                tiltMin = std::min (tiltMin, views[2].tilt);
+                tiltMax = std::max (tiltMax, views[2].tilt);
+                panMin = std::min (panMin, views[2].pan);
+                panMax = std::max (panMax, views[2].pan);
+            });
+            const bool sweepOk = tiltMax - tiltMin < 0.001f && panMax - panMin > 0.4f;
+            in.look = 3;
+            float radiusErr = 0.0f, tiltSum = 0.0f, phaseGap = 0.0f;
+            int n = 0;
+            double loopErr = 0.0;
+            std::vector<float> firstPan;
+            play (e, m, in, 60.0 / 140.0 * 8.0, 140.0 / 60.0, 70.0, [&] (const auto&, const auto& views, double)
+            {
+                // Cercle autour de (repos + visée) : rayon 0.25*0.8 en pan, moitié en tilt
+                const float dx = (views[2].pan - rig.fixtures[2].panCentre) / (0.25f * 0.8f);
+                const float dy = (views[2].tilt - (rig.fixtures[2].tiltCentre + 0.2f)) / (0.125f * 0.8f);
+                radiusErr = std::max (radiusErr, std::abs (std::sqrt (dx * dx + dy * dy) - 1.0f));
+                tiltSum += views[2].tilt;
+                // LYRE 2 (miroir) a un demi-tour d'avance : son tilt est l'opposé autour du centre
+                phaseGap = std::max (phaseGap, std::abs ((views[3].tilt - 0.55f) + (views[2].tilt - 0.55f)));
+                firstPan.push_back (views[2].pan);
+                ++n;
+            });
+            // Un tour = 1 mesure : après 4 temps on revient au même point
+            const int perBar = (int) std::round (60.0 / 140.0 * 4.0 * 40.0);
+            for (int i = 0; i + perBar < (int) firstPan.size(); ++i)
+                loopErr = std::max (loopErr, (double) std::abs (firstPan[(size_t) i + (size_t) perBar] - firstPan[(size_t) i]));
+            in.look = 0;
+            const Rig back = Rig::fromTree (m.toTree());
+            const bool saved = back.motion == m.motion && back.lookMotion[2] == m.lookMotion[2] && ! back.lookMotion[0].own;
+            check (sweepOk && radiusErr < 0.02f && std::abs (tiltSum / (float) n - 0.55f) < 0.02f && phaseGap < 0.02f && loopErr < 0.03 && saved,
+                   "lyres : BALAYAGE general, CERCLE du LOOK 3 (1 mesure, visee +20 %, decalees), sauvegarde (rayon "
+                       + juce::String (radiusErr, 3) + ")");
+        }
+
         // STROBE tenu à la main : sans FLASH SAFE canal strobe ouvert ; avec, 3 éclairs / s au plus, canal jamais utilisé
         {
             auto run = [&] (bool safeOn, int& strobeMax, int& flashes)
