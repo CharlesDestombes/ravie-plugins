@@ -574,6 +574,68 @@ int main (int argc, char* argv[])
             check (learned && tapOk, "TAP au pad MIDI : " + juce::String (proc->liveBpm.load(), 2) + " BPM, recale sur le temps, "
                                          "repasse en MANUEL, la note ne change pas la scene");
         }
+
+        // Pads MIDI des LOOKS, STROBE (tenu) et BLACKOUT : apprentissage, action, sauvegarde
+        {
+            auto proc = makeLive();
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            auto send = [&] (const juce::MidiMessage& m)
+            {
+                midi.clear();
+                buf.clear();
+                midi.addEvent (m, 0);
+                proc->processBlock (buf, midi);
+            };
+            auto learn = [&] (int action, const juce::MidiMessage& m)
+            {
+                proc->learnMidiAction.store (action);
+                send (m);
+            };
+            proc->storeLook (1);
+            proc->storeLook (2);
+            proc->selectLook (1);
+            learn (PrismAudioProcessor::midiLook1 + 1, juce::MidiMessage::noteOn (1, 40, (juce::uint8) 100));
+            learn (PrismAudioProcessor::midiLook1 + 4, juce::MidiMessage::noteOn (1, 41, (juce::uint8) 100)); // look 5 : vide
+            learn (PrismAudioProcessor::midiStrobe, juce::MidiMessage::controllerEvent (1, 20, 127));
+            send (juce::MidiMessage::controllerEvent (1, 20, 0));
+            learn (PrismAudioProcessor::midiBlackout, juce::MidiMessage::noteOn (1, 42, (juce::uint8) 100));
+            learn (PrismAudioProcessor::midiLookNext, juce::MidiMessage::noteOn (1, 43, (juce::uint8) 100));
+            const bool learned = proc->midiActions[(size_t) PrismAudioProcessor::midiLook1 + 1].load() == 0x100 + 40
+                                 && proc->midiActions[(size_t) PrismAudioProcessor::midiStrobe].load() == 0x200 + 20
+                                 && proc->learnMidiAction.load() == -1 && proc->activeLook() == 1;
+            const int sceneBefore = proc->midiScene.load();
+            send (juce::MidiMessage::noteOn (1, 40, (juce::uint8) 100));
+            const bool look2 = proc->activeLook() == 2 && proc->midiScene.load() == sceneBefore;
+            send (juce::MidiMessage::noteOn (1, 41, (juce::uint8) 100));
+            const bool emptyIgnored = proc->activeLook() == 2;
+            send (juce::MidiMessage::noteOn (1, 43, (juce::uint8) 100));
+            const bool next = proc->activeLook() == 1; // 2 -> 1 (seuls 1 et 2 sont mémorisés)
+            send (juce::MidiMessage::controllerEvent (1, 20, 127));
+            const bool held = proc->lightsStrobe.load();
+            send (juce::MidiMessage::controllerEvent (1, 20, 100)); // toujours tenu : pas de nouvel appui
+            send (juce::MidiMessage::controllerEvent (1, 20, 0));
+            const bool released = ! proc->lightsStrobe.load();
+            send (juce::MidiMessage::noteOn (1, 42, (juce::uint8) 100));
+            send (juce::MidiMessage::noteOff (1, 42));
+            const bool bo = proc->lightsBlackout.load();
+            send (juce::MidiMessage::noteOn (1, 42, (juce::uint8) 100));
+            const bool boOff = ! proc->lightsBlackout.load();
+            // Réapprendre la note 40 pour BLACKOUT la retire de LOOK 2
+            learn (PrismAudioProcessor::midiBlackout, juce::MidiMessage::noteOn (1, 40, (juce::uint8) 100));
+            const bool moved = proc->midiActions[(size_t) PrismAudioProcessor::midiLook1 + 1].load() == 0
+                               && proc->midiActions[(size_t) PrismAudioProcessor::midiBlackout].load() == 0x100 + 40;
+            juce::MemoryBlock state;
+            proc->getStateInformation (state);
+            auto other = makeLive();
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            bool saved = true;
+            for (int a = 0; a < PrismAudioProcessor::numMidiActions; ++a)
+                saved = saved && other->midiActions[(size_t) a].load() == proc->midiActions[(size_t) a].load();
+            saved = saved && other->midiActions[(size_t) PrismAudioProcessor::midiStrobe].load() == 0x200 + 20;
+            check (learned && look2 && emptyIgnored && next && held && released && bo && boOff && moved && saved,
+                   "pads MIDI : LOOK 2, look vide ignore, SUIVANT, STROBE tenu, BLACKOUT, reapprentissage, sauvegarde");
+        }
     }
 
     // Prism Live, lumières DMX : trame Enttec, moteur (couleurs, kicks, FLASH SAFE, strobe, blackout,
@@ -714,6 +776,36 @@ int main (int argc, char* argv[])
             in.blackout = false;
             check (minPan < 0.30f && maxPan > 0.70f && mirrored && blackoutOk,
                    "lyres : pan " + juce::String (minPan, 2) + " -> " + juce::String (maxPan, 2) + ", miroir, blackout");
+        }
+
+        // STROBE tenu à la main : sans FLASH SAFE canal strobe ouvert ; avec, 3 éclairs / s au plus, canal jamais utilisé
+        {
+            auto run = [&] (bool safeOn, int& strobeMax, int& flashes)
+            {
+                Engine e;
+                rig.style = Style::calm;
+                in.flashSafe = safeOn;
+                in.strobe = true;
+                strobeMax = 0;
+                flashes = 0;
+                bool wasOn = false;
+                play (e, rig, in, 2.0, 0.0, 50.0, [&] (const auto& u, const auto&, double)
+                {
+                    strobeMax = std::max (strobeMax, (int) u[4]);
+                    const bool on = u[0] > 200;
+                    if (on && ! wasOn)
+                        ++flashes;
+                    wasOn = on;
+                });
+                in.strobe = false;
+            };
+            int safeStrobe = 0, safeFlashes = 0, freeStrobe = 0, freeFlashes = 0;
+            run (true, safeStrobe, safeFlashes);
+            run (false, freeStrobe, freeFlashes);
+            in.flashSafe = true;
+            rig.style = Style::pulse;
+            check (safeStrobe == 0 && safeFlashes >= 5 && safeFlashes <= 7 && freeStrobe > 100,
+                   "STROBE tenu : avec FLASH SAFE " + juce::String (safeFlashes) + " eclairs en 2 s ; sans : canal strobe " + juce::String (freeStrobe));
         }
 
         // CALME (pas de kick) : lasers éteints ; un LOOK peut imposer son ambiance ; chevauchement d'adresses signalé

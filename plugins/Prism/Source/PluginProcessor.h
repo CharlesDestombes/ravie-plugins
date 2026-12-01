@@ -105,6 +105,25 @@ public:
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
+    /** STROBE des lumières tenu à la main (pad MIDI maintenu). */
+    std::atomic<bool> lightsStrobe { false };
+
+    // --- Contrôleur MIDI (appli autonome) : chaque action peut être apprise sur un pad / bouton ---
+    enum MidiAction
+    {
+        midiLook1 = 0, // .. midiLook1 + 7
+        midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat,
+        numMidiActions
+    };
+    static juce::String midiActionName (int action);
+    /** Pad de chaque action : 0 = aucun, 0x100 + note, 0x200 + numéro de CC (le TAP a son propre pad : tapMidi). */
+    std::array<std::atomic<int>, numMidiActions> midiActions {};
+    /** Action en apprentissage (-1 = aucune) : le prochain pad frappé lui est assigné. */
+    std::atomic<int> learnMidiAction { -1 };
+    /** Dernière action jouée au MIDI (affichage) et compteur (change à chaque appui). */
+    std::atomic<int> lastMidiAction { -1 }, midiActionCount { 0 };
+    /** Code MIDI (note / CC) en texte : « NOTE C3 », « CC 21 ». */
+    static juce::String midiCodeName (int code);
 
     /** Détection du tempo dans le son (toujours active dans l'appli, pour l'afficher). */
     prism::TempoDetector tempoDetector;
@@ -191,6 +210,10 @@ private:
     void run() override; // chargement des images
     void runLiveClock (const float* left, const float* right, int n, int midiTapOffset, double& ppq, double& bpm) noexcept;
     void tapAt (long long sample, double& ppq, double& bpm) noexcept;
+    /** MIDI de l'appli : renvoie vrai si le message a servi (TAP, action apprise). */
+    bool handleLiveMidi (const juce::MidiMessage& m, int samplePosition, int& midiTapOffset);
+    void runMidiAction (int action, bool pressed);
+    std::array<bool, 128> ccHeld {};
     std::atomic<double> tapRequestMs { 0.0 };
     mutable juce::CriticalSection lightsLock;
     juce::ValueTree lightsState;

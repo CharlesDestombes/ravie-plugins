@@ -61,6 +61,7 @@ Inputs DmxOutput::readInputs() const
     in.flashSafe = processor.value ("safe") > 0.5f;
     in.look = processor.activeLook();
     in.blackout = processor.lightsBlackout.load();
+    in.strobe = processor.lightsStrobe.load();
     return in;
 }
 

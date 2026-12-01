@@ -123,26 +123,8 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
-        if (isLive())
-        {
-            // Appli autonome : un pad ou un bouton MIDI peut servir de TAP (appris avec le bouton PAD)
-            int code = 0;
-            if (m.isNoteOn())
-                code = 0x100 + m.getNoteNumber();
-            else if (m.isController() && m.getControllerValue() >= 64)
-                code = 0x200 + m.getControllerNumber();
-            if (code != 0 && learnTapMidi.exchange (false))
-            {
-                tapMidi.store (code);
-                continue;
-            }
-            if (code != 0 && code == tapMidi.load())
-            {
-                if (midiTapOffset < 0)
-                    midiTapOffset = meta.samplePosition;
-                continue;
-            }
-        }
+        if (isLive() && handleLiveMidi (m, meta.samplePosition, midiTapOffset))
+            continue;
         if (! m.isNoteOn())
             continue;
         const int pc = m.getNoteNumber() % 12;
@@ -339,6 +321,145 @@ void PrismAudioProcessor::setLightsState (const juce::ValueTree& tree)
 {
     const juce::ScopedLock sl (lightsLock);
     lightsState = tree.createCopy();
+}
+
+//==============================================================================
+// Contrôleur MIDI de l'appli autonome : TAP, LOOKS, STROBE, BLACKOUT, TEMPS 1
+juce::String PrismAudioProcessor::midiActionName (int action)
+{
+    if (action >= midiLook1 && action < midiLook1 + numLooks)
+        return "LOOK " + juce::String (action - midiLook1 + 1);
+    switch (action)
+    {
+        case midiLookOff: return "LOOK OFF";
+        case midiLookNext: return "LOOK SUIVANT";
+        case midiLookPrev: return "LOOK PRECEDENT";
+        case midiStrobe: return "STROBE (MAINTENU)";
+        case midiBlackout: return "BLACKOUT";
+        case midiDownbeat: return "TEMPS 1";
+        default: return "?";
+    }
+}
+
+juce::String PrismAudioProcessor::midiCodeName (int code)
+{
+    if (code >= 0x200)
+        return "CC " + juce::String (code - 0x200);
+    if (code >= 0x100)
+        return "NOTE " + juce::MidiMessage::getMidiNoteName (code - 0x100, true, true, 3);
+    return {};
+}
+
+bool PrismAudioProcessor::handleLiveMidi (const juce::MidiMessage& m, int samplePosition, int& midiTapOffset)
+{
+    // Appui / relâchement : note on / off, ou CC qui passe au-dessus / au-dessous de 64
+    int code = 0;
+    bool pressed = false, edge = false;
+    if (m.isNoteOn())
+    {
+        code = 0x100 + m.getNoteNumber();
+        pressed = edge = true;
+    }
+    else if (m.isNoteOff())
+    {
+        code = 0x100 + m.getNoteNumber();
+        edge = true;
+    }
+    else if (m.isController())
+    {
+        const int cc = m.getControllerNumber();
+        code = 0x200 + cc;
+        pressed = m.getControllerValue() >= 64;
+        edge = pressed != ccHeld[(size_t) cc];
+        ccHeld[(size_t) cc] = pressed;
+    }
+    if (code == 0)
+        return false;
+
+    // Apprentissage : le premier appui est assigné (et retiré des autres actions)
+    if (pressed && edge && learnTapMidi.exchange (false))
+    {
+        tapMidi.store (code);
+        for (auto& a : midiActions)
+            if (a.load() == code)
+                a.store (0);
+        return true;
+    }
+    if (const int learn = learnMidiAction.load(); pressed && edge && learn >= 0 && learn < numMidiActions)
+    {
+        learnMidiAction.store (-1);
+        for (auto& a : midiActions)
+            if (a.load() == code)
+                a.store (0);
+        if (tapMidi.load() == code)
+            tapMidi.store (0);
+        midiActions[(size_t) learn].store (code);
+        return true;
+    }
+
+    bool used = false;
+    if (code == tapMidi.load())
+    {
+        if (pressed && edge && midiTapOffset < 0)
+            midiTapOffset = samplePosition;
+        used = true;
+    }
+    for (int a = 0; a < numMidiActions; ++a)
+        if (midiActions[(size_t) a].load() == code)
+        {
+            if (edge)
+                runMidiAction (a, pressed);
+            used = true;
+        }
+    return used; // une note apprise ne change plus la scène
+}
+
+void PrismAudioProcessor::runMidiAction (int action, bool pressed)
+{
+    if (action == midiStrobe)
+    {
+        lightsStrobe.store (pressed); // tant que le pad est tenu
+        if (pressed)
+        {
+            lastMidiAction.store (action);
+            midiActionCount.fetch_add (1);
+        }
+        return;
+    }
+    if (! pressed)
+        return;
+    lastMidiAction.store (action);
+    midiActionCount.fetch_add (1);
+    if (action >= midiLook1 && action < midiLook1 + numLooks)
+    {
+        if (hasLook (action - midiLook1 + 1))
+            selectLook (action - midiLook1 + 1);
+        return;
+    }
+    switch (action)
+    {
+        case midiLookOff: selectLook (0); break;
+        case midiLookNext:
+        case midiLookPrev:
+        {
+            // Looks mémorisés seulement, en boucle
+            const int dir = action == midiLookNext ? 1 : -1;
+            int slot = juce::roundToInt (lookParam->load());
+            for (int i = 0; i < numLooks; ++i)
+            {
+                slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
+                if (hasLook (slot))
+                {
+                    selectLook (slot);
+                    break;
+                }
+            }
+            break;
+        }
+        case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
+        case midiDownbeat: liveDownbeat.store (true); break;
+        default: break;
+    }
 }
 
 juce::StringArray PrismAudioProcessor::getParameterIds() const
@@ -584,6 +705,10 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("livebpm", liveBpm.load(), nullptr);
         state.setProperty ("livesource", liveSource.load(), nullptr);
         state.setProperty ("tapmidi", tapMidi.load(), nullptr);
+        juce::StringArray codes;
+        for (const auto& a : midiActions)
+            codes.add (juce::String (a.load()));
+        state.setProperty ("midimap", codes.joinIntoString (","), nullptr);
         state.setProperty ("tempomin", tempoDetector.minBpm.load(), nullptr);
     }
     juce::ValueTree lookTree ("LOOKS");
@@ -617,8 +742,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         liveBpm.store (juce::jlimit (40.0, 250.0, (double) state.getProperty ("livebpm")));
         liveSource.store (juce::jlimit (0, 2, (int) state.getProperty ("livesource", 0)));
         tapMidi.store ((int) state.getProperty ("tapmidi", 0));
+        const auto codes = juce::StringArray::fromTokens (state.getProperty ("midimap").toString(), ",", "");
+        for (int a = 0; a < numMidiActions; ++a)
+            midiActions[(size_t) a].store (a < codes.size() ? codes[a].getIntValue() : 0);
         tempoDetector.minBpm.store (juce::jlimit (60.0, 125.0, (double) state.getProperty ("tempomin", 90.0)));
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap" })
             state.removeProperty (id, nullptr);
     }
     if (version < 4)

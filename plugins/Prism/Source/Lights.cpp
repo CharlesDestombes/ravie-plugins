@@ -287,6 +287,10 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         softStrobe = phase < 0.05 ? 1.0f : 0.08f;
     }
 
+    if (in.strobe && ! strobeWasOn)
+        strobeStart = now; // le premier éclair tombe sur l'appui
+    strobeWasOn = in.strobe;
+
     const float master = rig.master * in.fade * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, in.intensity));
     calmLevel += ((0.25f + 0.6f * energy) - calmLevel) * (float) std::min (1.0, dt / 1.5);
 
@@ -351,6 +355,14 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 level = calmLevel;
                 break;
             }
+        }
+        // STROBE à la main (pad MIDI maintenu) : tous les appareils, mêmes règles que les drops
+        if (in.strobe)
+        {
+            colour = cols[2];
+            strobing = ! in.flashSafe && profile->has (Role::strobe);
+            const double period = in.flashSafe ? 1.0 / 3.0 : 1.0 / 10.0;
+            level = strobing ? 1.0f : (std::fmod (now - strobeStart, period) < 0.05 ? 1.0f : 0.08f);
         }
         level = juce::jlimit (0.0f, 1.0f, level * master);
 
