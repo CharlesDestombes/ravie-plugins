@@ -104,6 +104,147 @@ private:
     bool silent = false;
 };
 
+/** Pads MIDI : une ligne par action (TAP, LOOKS, STROBE, BLACKOUT...), avec apprentissage. */
+class MidiMapPage : public juce::Component, private juce::Timer
+{
+public:
+    static constexpr int rowH = 26;
+
+    explicit MidiMapPage (PrismAudioProcessor& p) : processor (p)
+    {
+        help.setText ("Clique APPRENDRE puis appuie sur un pad (note) ou un bouton (CC) du controleur. "
+                      "X : oublier. STROBE agit tant que le pad est tenu (limite par FLASH SAFE). "
+                      "Un look vide est ignore.",
+                      juce::dontSendNotification);
+        help.setFont (monoFont (11.0f));
+        help.setColour (juce::Label::textColourId, colours::textDim);
+        addAndMakeVisible (help);
+
+        for (int i = 0; i <= PrismAudioProcessor::numMidiActions; ++i)
+        {
+            auto* row = rows.add (new Row());
+            const int action = i - 1; // -1 = TAP
+            row->name.setText (action < 0 ? juce::String ("TAP (TEMPO)") : PrismAudioProcessor::midiActionName (action), juce::dontSendNotification);
+            for (auto* l : { &row->name, &row->code })
+            {
+                l->setFont (monoFont (12.0f, true));
+                l->setColour (juce::Label::textColourId, colours::text);
+                addAndMakeVisible (*l);
+            }
+            for (auto* b : { &row->learn, &row->clear })
+            {
+                b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
+                b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
+                b->setColour (juce::TextButton::textColourOffId, colours::text);
+                b->setColour (juce::TextButton::textColourOnId, colours::highlight);
+                b->setWantsKeyboardFocus (false);
+                addAndMakeVisible (*b);
+            }
+            row->learn.onClick = [this, action]
+            {
+                const bool wasLearning = action < 0 ? processor.learnTapMidi.load() : processor.learnMidiAction.load() == action;
+                processor.learnTapMidi.store (false);
+                processor.learnMidiAction.store (-1);
+                if (! wasLearning)
+                {
+                    if (action < 0)
+                        processor.learnTapMidi.store (true);
+                    else
+                        processor.learnMidiAction.store (action);
+                }
+                timerCallback();
+            };
+            row->clear.onClick = [this, action]
+            {
+                if (action < 0)
+                    processor.tapMidi.store (0);
+                else
+                    processor.midiActions[(size_t) action].store (0);
+                timerCallback();
+            };
+        }
+        setSize (440, 64 + rows.size() * rowH);
+        seenCount = processor.midiActionCount.load();
+        startTimerHz (15);
+        timerCallback();
+    }
+    ~MidiMapPage() override
+    {
+        stopTimer();
+        processor.learnTapMidi.store (false);
+        processor.learnMidiAction.store (-1);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        if (flashRow >= 0 && flashRow < rows.size())
+        {
+            g.setColour (colours::accent.withAlpha (0.35f));
+            g.fillRect (rows[flashRow]->name.getBounds().getUnion (rows[flashRow]->code.getBounds()).expanded (4, 1));
+        }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (10);
+        help.setBounds (r.removeFromTop (44));
+        for (auto* row : rows)
+        {
+            auto line = r.removeFromTop (rowH).reduced (0, 2);
+            row->clear.setBounds (line.removeFromRight (28));
+            line.removeFromRight (4);
+            row->learn.setBounds (line.removeFromRight (100));
+            line.removeFromRight (6);
+            row->name.setBounds (line.removeFromLeft (170));
+            row->code.setBounds (line);
+        }
+    }
+
+private:
+    struct Row
+    {
+        juce::Label name, code;
+        juce::TextButton learn { "APPRENDRE" }, clear { "X" };
+    };
+
+    void timerCallback() override
+    {
+        for (int i = 0; i < rows.size(); ++i)
+        {
+            auto* row = rows[i];
+            const int action = i - 1;
+            const bool learning = action < 0 ? processor.learnTapMidi.load() : processor.learnMidiAction.load() == action;
+            const int code = action < 0 ? processor.tapMidi.load() : processor.midiActions[(size_t) action].load();
+            const auto text = learning ? juce::String ("FRAPPE UN PAD...") : (code == 0 ? juce::String ("-") : PrismAudioProcessor::midiCodeName (code));
+            if (row->code.getText() != text)
+                row->code.setText (text, juce::dontSendNotification);
+            row->code.setColour (juce::Label::textColourId, learning ? colours::highlight : (code == 0 ? colours::textDim : colours::accentBright));
+            row->learn.setToggleState (learning, juce::dontSendNotification);
+            row->clear.setEnabled (code != 0);
+        }
+        const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (const int count = processor.midiActionCount.load(); count != seenCount)
+        {
+            seenCount = count;
+            flashUntil = now + 0.4;
+            flashRow = processor.lastMidiAction.load() + 1;
+            repaint();
+        }
+        else if (flashRow >= 0 && now > flashUntil)
+        {
+            flashRow = -1;
+            repaint();
+        }
+    }
+
+    PrismAudioProcessor& processor;
+    juce::Label help;
+    juce::OwnedArray<Row> rows;
+    int seenCount = -1, flashRow = -1;
+    double flashUntil = 0.0;
+};
+
 /** Barre LIVE : entrée audio et vu-mètre (1re ligne), tempo (2e ligne). */
 class LiveBar : public juce::Component, private juce::Timer
 {
@@ -183,15 +324,9 @@ public:
         doubleButton.setTooltip ("Le tempo detecte est la moitie du vrai : on multiplie par 2 (plage plus haute, ex. gabber)");
         halfButton.onClick = [this] { shiftRange (0.5); };
         doubleButton.onClick = [this] { shiftRange (2.0); };
-        learnButton.setTooltip ("Choisir le pad (ou bouton) MIDI qui sert de TAP : clique, puis appuie sur le pad. "
-                                "Clic droit : oublier le pad.");
-        learnButton.onClick = [this]
-        {
-            if (juce::ModifierKeys::currentModifiers.isPopupMenu())
-                processor.tapMidi.store (0);
-            else
-                processor.learnTapMidi.store (! processor.learnTapMidi.load());
-        };
+        learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / precedent, STROBE (tenu), BLACKOUT, TEMPS 1. "
+                                "Clique APPRENDRE puis appuie sur le pad du controleur.");
+        learnButton.onClick = [this] { showMidiMap(); };
 
         startTimerHz (30);
         applySource();
@@ -206,6 +341,18 @@ public:
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (new AudioSettings (deviceManager));
         o.dialogTitle = "PRISM LIVE - Entree audio";
+        o.dialogBackgroundColour = colours::panel;
+        o.escapeKeyTriggersCloseButton = true;
+        o.useNativeTitleBar = true;
+        o.resizable = false;
+        o.launchAsync();
+    }
+
+    void showMidiMap()
+    {
+        juce::DialogWindow::LaunchOptions o;
+        o.content.setOwned (new MidiMapPage (processor));
+        o.dialogTitle = "PRISM LIVE - Pads MIDI";
         o.dialogBackgroundColour = colours::panel;
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;
@@ -334,15 +481,6 @@ private:
         processor.liveBpm.store (prism::TempoDetector::fold (processor.liveBpm.load() * factor, next));
     }
 
-    static juce::String midiName (int code)
-    {
-        if (code >= 0x200)
-            return "CC " + juce::String (code - 0x200);
-        if (code >= 0x100)
-            return "NOTE " + juce::MidiMessage::getMidiNoteName (code - 0x100, true, true, 3);
-        return {};
-    }
-
     void timerCallback() override
     {
         meter.update (processor.inputPeak.exchange (0.0f), juce::Time::getMillisecondCounterHiRes() / 1000.0);
@@ -416,13 +554,22 @@ private:
             statusLabel.setText (status, juce::dontSendNotification);
         statusLabel.setColour (juce::Label::textColourId, colour);
 
-        // Pad MIDI du TAP
-        const bool learning = processor.learnTapMidi.load();
-        const auto pad = midiName (processor.tapMidi.load());
-        const juce::String padText = learning ? "APPUIE SUR UN PAD" : (pad.isEmpty() ? "PAD TAP..." : "PAD " + pad);
+        // Pads MIDI : apprentissage en cours, ou dernière action reçue (1,5 s)
+        const double nowSec = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (const int count = processor.midiActionCount.load(); count != seenMidiCount)
+        {
+            seenMidiCount = count;
+            midiShownUntil = nowSec + 1.5;
+        }
+        const bool learning = processor.learnTapMidi.load() || processor.learnMidiAction.load() >= 0;
+        juce::String padText = "MIDI...";
+        if (learning)
+            padText = "APPUIE SUR UN PAD";
+        else if (nowSec < midiShownUntil)
+            padText = PrismAudioProcessor::midiActionName (processor.lastMidiAction.load());
         if (learnButton.getButtonText() != padText)
             learnButton.setButtonText (padText);
-        learnButton.setToggleState (learning, juce::dontSendNotification);
+        learnButton.setToggleState (learning || nowSec < midiShownUntil, juce::dontSendNotification);
 
         repaint (beatArea);
     }
@@ -430,13 +577,14 @@ private:
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
     juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
-        tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "PAD TAP..." },
+        tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
     InputMeter meter;
     juce::Slider bpm { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Rectangle<int> titleArea, beatArea;
-    int shownSource = -1;
+    int shownSource = -1, seenMidiCount = 0;
+    double midiShownUntil = 0.0;
 };
 
 /** Contenu de la fenêtre : barre LIVE + interface du plugin mise à l'échelle. */

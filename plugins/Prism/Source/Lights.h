@@ -106,6 +106,7 @@ struct Inputs
     bool flashSafe = true;
     int look = 0;          // look actif 1..8, 0 = aucun
     bool blackout = false;
+    bool strobe = false;   // STROBE tenu à la main (pad MIDI)
 };
 
 /** État d'un appareil pour le visualiseur. */
@@ -140,7 +141,8 @@ public:
 private:
     uint32_t seenKicks = 0, seenHats = 0;
     bool first = true;
-    double lastKickTime = -10.0, lastFlash = -10.0, dropUntil = -1.0;
+    double lastKickTime = -10.0, lastFlash = -10.0, dropUntil = -1.0, strobeStart = 0.0;
+    bool strobeWasOn = false;
     float kickPulse = 0.0f, hatPulse = 0.0f, flash = 0.0f, energy = 0.0f, calmLevel = 0.0f;
     int dropCount = 0, strobeFlashes = 0;
     Style shownStyle = Style::pulse;
