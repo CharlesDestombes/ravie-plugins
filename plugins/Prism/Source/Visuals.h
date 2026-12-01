@@ -139,7 +139,13 @@ public:
     std::atomic<int> flashCount { 0 }; // flashs de lumière déclenchés (vérification de la limite)
 
     std::function<void()> onDoubleClick, onClick;
-    void mouseDown (const juce::MouseEvent&) override { if (onClick) onClick(); }
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+
+    /** Vue du plein écran (vidéoprojecteur) : le mapping vidéo s'y applique (touche M pour le régler). */
+    bool mappingOutput = false;
+    /** Réglage du mapping au clavier : flèches (MAJ = x10), TAB = coin suivant, R = remise à zéro. */
+    bool mappingKey (const juce::KeyPress& key);
 
     /** Le titre dessiné en blanc sur fond transparent (le Λ de RΛVIE est tracé à la main). */
     static juce::Image renderTitle (const juce::String& text);

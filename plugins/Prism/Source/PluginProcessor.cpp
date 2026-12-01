@@ -199,6 +199,23 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 }
 
 //==============================================================================
+bool PrismAudioProcessor::mappingActive() const noexcept
+{
+    static constexpr float identity[8] = { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+    for (size_t i = 0; i < mapCorners.size(); ++i)
+        if (std::abs (mapCorners[i].load() - identity[i]) > 1.0e-4f)
+            return true;
+    return false;
+}
+
+void PrismAudioProcessor::resetMapping() noexcept
+{
+    static constexpr float identity[8] = { 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 1.0f, 0.0f, 1.0f };
+    for (size_t i = 0; i < mapCorners.size(); ++i)
+        mapCorners[i].store (identity[i]);
+}
+
+//==============================================================================
 // Drop cues : au drop, look du drop pendant N mesures (puis retour au look d'avant), éclair et rafale
 void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
 {
@@ -760,6 +777,13 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
                                           .joinIntoString (","),
                            nullptr);
     }
+    if (mappingActive())
+    {
+        juce::StringArray corners;
+        for (const auto& c : mapCorners)
+            corners.add (juce::String (c.load(), 5));
+        state.setProperty ("mapping", corners.joinIntoString (","), nullptr);
+    }
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -808,6 +832,16 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         }
         for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue" })
             state.removeProperty (id, nullptr);
+    }
+    // Mapping vidéo du plein écran
+    resetMapping();
+    if (state.hasProperty ("mapping"))
+    {
+        const auto corners = juce::StringArray::fromTokens (state.getProperty ("mapping").toString(), ",", "");
+        if (corners.size() == (int) mapCorners.size())
+            for (size_t i = 0; i < mapCorners.size(); ++i)
+                mapCorners[i].store (juce::jlimit (-0.5f, 1.5f, corners[(int) i].getFloatValue()));
+        state.removeProperty ("mapping", nullptr);
     }
     if (version < 4)
         for (auto child : state)

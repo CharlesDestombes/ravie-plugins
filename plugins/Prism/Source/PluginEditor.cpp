@@ -16,7 +16,7 @@ juce::String formatTime (double seconds)
 } // namespace
 
 const char* prismShortcutHelp = "1-0 SCENES  A AUTO  P PALETTE  <- -> SPEED  HAUT/BAS INTENSITY  MAJ+HAUT/BAS TRAILS  "
-                                "MAJ+<- -> SENS  T TEXTE  O CALQUE  F PLEIN ECRAN";
+                                "MAJ+<- -> SENS  T TEXTE  O CALQUE  F PLEIN ECRAN  M MAPPING";
 
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
 {
@@ -403,6 +403,7 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     setWantsKeyboardFocus (true);
     addAndMakeVisible (view);
     view.onDoubleClick = [this] { if (closeCallback) closeCallback(); };
+    view.mappingOutput = true;
     setBounds (screenArea);
     addToDesktop (0);
     setAlwaysOnTop (true);
@@ -411,10 +412,30 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     grabKeyboardFocus();
 }
 
-StageWindow::~StageWindow() { removeFromDesktop(); }
+StageWindow::~StageWindow()
+{
+    processor.mapEditing.store (false);
+    removeFromDesktop();
+}
 
 bool StageWindow::keyPressed (const juce::KeyPress& key)
 {
+    // Mapping : M règle les coins (souris, flèches), Échap ou M termine le réglage
+    if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'M' && ! key.getModifiers().isCommandDown())
+    {
+        processor.mapEditing.store (! processor.mapEditing.load());
+        return true;
+    }
+    if (processor.mapEditing.load())
+    {
+        if (key == juce::KeyPress::escapeKey)
+        {
+            processor.mapEditing.store (false);
+            return true;
+        }
+        if (view.mappingKey (key))
+            return true;
+    }
     if (key == juce::KeyPress::escapeKey && closeCallback)
     {
         closeCallback();
@@ -796,6 +817,30 @@ bool PrismAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
     {
         stage != nullptr ? closeStage() : openStage();
         return true;
+    }
+    // Mapping du plein écran, réglable aussi depuis cette fenêtre (souris sur l'écran du projecteur)
+    if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'M' && ! key.getModifiers().isCommandDown())
+    {
+        if (stage == nullptr)
+        {
+            showFeedback ("MAPPING : OUVRE LE PLEIN ECRAN (F)");
+            return true;
+        }
+        const bool on = ! processor.mapEditing.load();
+        processor.mapEditing.store (on);
+        showFeedback (on ? "MAPPING : DEPLACE LES 4 COINS (SOURIS, FLECHES, TAB, R = REMISE A ZERO, M = FINI)" : "MAPPING : FINI");
+        return true;
+    }
+    if (stage != nullptr && processor.mapEditing.load())
+    {
+        if (key == juce::KeyPress::escapeKey)
+        {
+            processor.mapEditing.store (false);
+            showFeedback ("MAPPING : FINI");
+            return true;
+        }
+        if (stage->view.mappingKey (key))
+            return true;
     }
     juce::String feedback;
     if (! handlePrismShortcut (processor, key, feedback))

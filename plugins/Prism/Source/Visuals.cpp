@@ -421,8 +421,75 @@ void VisualView::paint (juce::Graphics& g)
     }
 }
 
+void VisualView::mouseDown (const juce::MouseEvent& e)
+{
+    if (mappingOutput && processor.mapEditing.load())
+    {
+        // Le coin le plus proche du clic est attrapé
+        const auto p = e.position;
+        int best = 0;
+        float bestDist = 1.0e9f;
+        for (int i = 0; i < 4; ++i)
+        {
+            const juce::Point<float> c { processor.mapCorners[(size_t) i * 2].load() * (float) getWidth(),
+                                         processor.mapCorners[(size_t) i * 2 + 1].load() * (float) getHeight() };
+            if (const float d = c.getDistanceFrom (p); d < bestDist)
+            {
+                bestDist = d;
+                best = i;
+            }
+        }
+        processor.mapSelected.store (best);
+        mouseDrag (e);
+        return;
+    }
+    if (onClick)
+        onClick();
+}
+
+void VisualView::mouseDrag (const juce::MouseEvent& e)
+{
+    if (! mappingOutput || ! processor.mapEditing.load() || getWidth() <= 0 || getHeight() <= 0)
+        return;
+    const auto i = (size_t) juce::jlimit (0, 3, processor.mapSelected.load());
+    processor.mapCorners[i * 2].store (juce::jlimit (0.0f, 1.0f, e.position.x / (float) getWidth()));
+    processor.mapCorners[i * 2 + 1].store (juce::jlimit (0.0f, 1.0f, e.position.y / (float) getHeight()));
+}
+
+bool VisualView::mappingKey (const juce::KeyPress& key)
+{
+    if (! mappingOutput || ! processor.mapEditing.load())
+        return false;
+    const auto code = key.getKeyCode();
+    const auto i = (size_t) juce::jlimit (0, 3, processor.mapSelected.load());
+    if (code == juce::KeyPress::tabKey)
+    {
+        processor.mapSelected.store (((int) i + (key.getModifiers().isShiftDown() ? 3 : 1)) % 4);
+        return true;
+    }
+    if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'R')
+    {
+        processor.resetMapping();
+        return true;
+    }
+    const float step = key.getModifiers().isShiftDown() ? 10.0f : 1.0f;
+    float dx = 0.0f, dy = 0.0f;
+    if (code == juce::KeyPress::leftKey) dx = -step;
+    else if (code == juce::KeyPress::rightKey) dx = step;
+    else if (code == juce::KeyPress::upKey) dy = -step;
+    else if (code == juce::KeyPress::downKey) dy = step;
+    else
+        return false;
+    const float w = (float) juce::jmax (1, getWidth()), h = (float) juce::jmax (1, getHeight());
+    processor.mapCorners[i * 2].store (juce::jlimit (0.0f, 1.0f, processor.mapCorners[i * 2].load() + dx / w));
+    processor.mapCorners[i * 2 + 1].store (juce::jlimit (0.0f, 1.0f, processor.mapCorners[i * 2 + 1].load() + dy / h));
+    return true;
+}
+
 void VisualView::mouseDoubleClick (const juce::MouseEvent&)
 {
+    if (mappingOutput && processor.mapEditing.load())
+        return; // pendant le réglage, un double-clic ne ferme pas le plein écran
     if (onDoubleClick)
         onDoubleClick();
 }
@@ -873,6 +940,43 @@ void VisualView::renderExport()
     }
 }
 
+namespace
+{
+/** Homographie inverse (écran -> image) pour le mapping : coins en coordonnées GL (y vers le haut),
+    dans l'ordre bas gauche, bas droite, haut droite, haut gauche. Matrice en colonnes (pour mat3). */
+bool inverseMapping (const float (&x)[4], const float (&y)[4], float (&out)[9])
+{
+    // Carré unité -> quadrilatère (Heckbert)
+    const double dx1 = x[1] - x[2], dx2 = x[3] - x[2], dx3 = x[0] - x[1] + x[2] - x[3];
+    const double dy1 = y[1] - y[2], dy2 = y[3] - y[2], dy3 = y[0] - y[1] + y[2] - y[3];
+    double g = 0.0, hh = 0.0;
+    if (std::abs (dx3) > 1.0e-9 || std::abs (dy3) > 1.0e-9)
+    {
+        const double det = dx1 * dy2 - dx2 * dy1;
+        if (std::abs (det) < 1.0e-12)
+            return false;
+        g = (dx3 * dy2 - dx2 * dy3) / det;
+        hh = (dx1 * dy3 - dx3 * dy1) / det;
+    }
+    const double m[3][3] = { { x[1] - x[0] + g * x[1], x[3] - x[0] + hh * x[3], x[0] },
+                             { y[1] - y[0] + g * y[1], y[3] - y[0] + hh * y[3], y[0] },
+                             { g, hh, 1.0 } };
+    // Inverse 3 x 3 (cofacteurs)
+    const double c00 = m[1][1] * m[2][2] - m[1][2] * m[2][1], c01 = m[1][2] * m[2][0] - m[1][0] * m[2][2],
+                 c02 = m[1][0] * m[2][1] - m[1][1] * m[2][0];
+    const double det = m[0][0] * c00 + m[0][1] * c01 + m[0][2] * c02;
+    if (std::abs (det) < 1.0e-12)
+        return false;
+    const double inv[3][3] = { { c00 / det, (m[0][2] * m[2][1] - m[0][1] * m[2][2]) / det, (m[0][1] * m[1][2] - m[0][2] * m[1][1]) / det },
+                               { c01 / det, (m[0][0] * m[2][2] - m[0][2] * m[2][0]) / det, (m[0][2] * m[1][0] - m[0][0] * m[1][2]) / det },
+                               { c02 / det, (m[0][1] * m[2][0] - m[0][0] * m[2][1]) / det, (m[0][0] * m[1][1] - m[0][1] * m[1][0]) / det } };
+    for (int col = 0; col < 3; ++col)
+        for (int row = 0; row < 3; ++row)
+            out[col * 3 + row] = (float) inv[row][col];
+    return true;
+}
+} // namespace
+
 void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target)
 {
     ++frameCounter;
@@ -1197,6 +1301,28 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uHue", get ("hue") * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uFade", get ("fade"));
+    // Mapping vidéo : seulement sur l'écran du plein écran (pas l'aperçu ni l'export)
+    {
+        const bool mapOutput = mappingOutput && target == nullptr;
+        const bool editing = mapOutput && processor.mapEditing.load();
+        float inv[9] = { 1, 0, 0, 0, 1, 0, 0, 0, 1 };
+        float cx[4], cy[4];
+        for (int i = 0; i < 4; ++i)
+        {
+            cx[i] = processor.mapCorners[(size_t) i * 2].load();
+            cy[i] = 1.0f - processor.mapCorners[(size_t) i * 2 + 1].load(); // y vers le haut (GL)
+        }
+        // Coins stockés : haut gauche, haut droite, bas droite, bas gauche -> bas gauche, bas droite, haut droite, haut gauche
+        const float qx[4] = { cx[3], cx[2], cx[1], cx[0] }, qy[4] = { cy[3], cy[2], cy[1], cy[0] };
+        const bool mapped = mapOutput && (editing || processor.mappingActive()) && inverseMapping (qx, qy, inv);
+        f1 (*postProg, "uMap", mapped ? 1.0f : 0.0f);
+        f1 (*postProg, "uMapEdit", editing ? 1.0f : 0.0f);
+        juce::OpenGLShaderProgram::Uniform (*postProg, "uInvMap").setMatrix3 (inv, 1, GL_FALSE);
+        const char* names[4] = { "uC0", "uC1", "uC2", "uC3" };
+        for (int i = 0; i < 4; ++i)
+            juce::OpenGLShaderProgram::Uniform (*postProg, names[i]).set (cx[i], cy[i]);
+        f1 (*postProg, "uMapActive", (float) processor.mapSelected.load());
+    }
     drawQuad (*postProg);
 
     // Capture (outil de test) : lecture de l'image finale
