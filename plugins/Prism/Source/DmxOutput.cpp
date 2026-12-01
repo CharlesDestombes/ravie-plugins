@@ -1,0 +1,160 @@
+#include "DmxOutput.h"
+
+namespace prism::lights
+{
+DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), processor (p)
+{
+    reloadFromProcessor();
+    startThread (juce::Thread::Priority::high);
+}
+
+DmxOutput::~DmxOutput()
+{
+    stopThread (2000);
+    port.close();
+}
+
+void DmxOutput::reloadFromProcessor()
+{
+    const juce::ScopedLock sl (rigLock);
+    const auto previousPort = rig.port;
+    rig = Rig::fromTree (processor.getLightsState());
+    portChanged = portChanged || rig.port != previousPort;
+}
+
+void DmxOutput::setRig (const Rig& r)
+{
+    {
+        const juce::ScopedLock sl (rigLock);
+        portChanged = portChanged || r.port != rig.port;
+        rig = r;
+    }
+    processor.setLightsState (r.toTree());
+}
+
+Rig DmxOutput::getRig() const
+{
+    const juce::ScopedLock sl (rigLock);
+    return rig;
+}
+
+DmxOutput::Snapshot DmxOutput::snapshot() const
+{
+    const juce::ScopedLock sl (snapLock);
+    return snap;
+}
+
+Inputs DmxOutput::readInputs() const
+{
+    Inputs in;
+    in.beats = processor.livePpq.load();
+    in.bpm = processor.liveBpm.load();
+    in.kickCount = processor.features.kickCount.load();
+    in.hatCount = processor.features.hatCount.load();
+    in.kickStrength = processor.features.kickStrength.load();
+    for (size_t b = 0; b < in.bands.size(); ++b)
+        in.bands[b] = processor.features.bands[b].load();
+    in.palette = juce::roundToInt (processor.value ("palette"));
+    in.hue = processor.value ("hue");
+    in.intensity = processor.value ("intensity");
+    in.fade = processor.value ("fade");
+    in.flashSafe = processor.value ("safe") > 0.5f;
+    in.look = processor.activeLook();
+    in.blackout = processor.lightsBlackout.load();
+    return in;
+}
+
+void DmxOutput::run()
+{
+    const double period = 1000.0 / framesPerSecond;
+    double next = juce::Time::getMillisecondCounterHiRes();
+    double last = next, lastAttempt = -1.0e9, fpsWindowStart = next;
+    int framesInWindow = 0;
+    std::array<uint8_t, 512> universe {};
+    std::vector<FixtureView> views;
+    Status status = Status::simulator;
+    juce::String message = "SIMULATEUR (aucun boitier choisi)";
+    double fps = 0.0;
+
+    while (! threadShouldExit())
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        Rig current;
+        bool reopen = false;
+        {
+            const juce::ScopedLock sl (rigLock);
+            current = rig;
+            reopen = portChanged;
+            portChanged = false;
+        }
+        engine.testFixture = testFixture.load();
+        engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
+        last = now;
+
+        // Boîtier : (ré)ouverture du port, toutes les 2 s tant qu'il manque
+        if (reopen)
+        {
+            port.close();
+            lastAttempt = -1.0e9;
+        }
+        if (current.port.isEmpty())
+        {
+            port.close();
+            status = Status::simulator;
+            message = "SIMULATEUR (aucun boitier choisi)";
+        }
+        else
+        {
+            if (! port.isOpen() && now - lastAttempt > 2000.0)
+            {
+                lastAttempt = now;
+                status = Status::connecting;
+                if (! port.open (current.port.toStdString()))
+                {
+                    status = Status::error;
+                    message = current.port + " : " + juce::String (port.lastError());
+                }
+            }
+            if (port.isOpen())
+            {
+                encodeEnttecFrame (universe.data(), 512, frame);
+                if (port.write (frame.data(), frame.size()))
+                {
+                    status = Status::sending;
+                    message = current.port + " : ENVOI DMX";
+                    ++framesInWindow;
+                }
+                else
+                {
+                    status = Status::error;
+                    message = current.port + " : " + juce::String (port.lastError());
+                    port.close();
+                }
+            }
+        }
+        if (now - fpsWindowStart >= 1000.0)
+        {
+            fps = framesInWindow * 1000.0 / (now - fpsWindowStart);
+            framesInWindow = 0;
+            fpsWindowStart = now;
+        }
+
+        {
+            const juce::ScopedLock sl (snapLock);
+            snap.universe = universe;
+            snap.views = views;
+            snap.status = status;
+            snap.message = message;
+            snap.fps = status == Status::sending ? fps : 0.0;
+            snap.style = engine.currentStyle();
+        }
+
+        next += period;
+        const double wait = next - juce::Time::getMillisecondCounterHiRes();
+        if (wait < -100.0)
+            next = juce::Time::getMillisecondCounterHiRes(); // retard (veille, débogueur) : on repart
+        else if (wait > 0.0)
+            juce::Thread::wait ((int) wait);
+    }
+}
+} // namespace prism::lights

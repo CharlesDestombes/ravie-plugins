@@ -903,6 +903,46 @@ BARRE LIVE (en haut de la fenêtre)
   PAD TAP...      Choisir le pad MIDI du TAP : clique, puis frappe le pad (note ou CC).
                   Clic droit : oublier le pad. Ce pad ne change plus la scène.
 
+LUMIERES DMX (bouton LUMIERES... de la barre LIVE)
+  PRISM pilote tes lumières en DMX par un boîtier Enttec DMX USB Pro (1 univers, 512 canaux,
+  40 trames par seconde). Sans boîtier, tout marche en SIMULATEUR : le visualiseur montre
+  ce que feraient les lumières.
+  Brancher : installe le pilote FTDI « VCP » (site d'Enttec ou ftdichip.com) ; le boîtier
+  apparaît comme un port COM. Câble DMX du boîtier vers le 1er appareil, puis d'appareil en
+  appareil (DMX IN -> DMX OUT) ; un bouchon DMX (terminaison 120 ohms) sur le dernier
+  si la chaîne est longue. Un seul logiciel à la fois peut utiliser le boîtier.
+
+  BOITIER         SIMULATEUR ou le port COM du boîtier (R = relister après l'avoir branché).
+                  L'état indique « ENVOI DMX 40 TRAMES/S » quand tout va bien ; si le boîtier
+                  est débranché, PRISM réessaie tout seul toutes les 2 secondes.
+  BLACKOUT        Tout éteindre tout de suite (touche B, même en plein écran).
+  AMBIANCE        AUTO : PULSE et CHASE en alternance toutes les 8 mesures, STROBE sur les
+                  drops, CALME quand le kick s'arrête (break). PULSE : tout pulse sur le kick.
+                  CHASE : un appareil allumé par temps, à tour de rôle. STROBE DROP : rafale
+                  d'éclairs au retour du kick. CALME : couleurs qui glissent doucement.
+  PAR LOOK        Ambiance imposée quand un LOOK est actif (= : l'ambiance générale).
+  MASTER          Niveau général (FADE et INTENSITY du plugin s'appliquent aussi).
+  MOUVEMENT       Amplitude des mouvements des lyres et des lasers.
+  LASERS / STROBE Autoriser les lasers (jamais en CALME) et le strobe des drops.
+                  FLASH SAFE (plugin) s'applique aux lumières : au plus 3 éclairs par seconde,
+                  et le canal strobe des appareils n'est jamais utilisé.
+  Couleurs        Celles de la palette de PRISM (et HUE) : changer de palette ou de LOOK
+                  change aussi les lumières.
+
+  APPAREILS       AJOUTER... : choisis le profil, PRISM met l'adresse juste après le dernier
+                  appareil. Règle la même adresse sur l'appareil (afficheur : d001, A001...)
+                  et le même mode (nombre de canaux). Adresse en rouge = chevauchement.
+                  PAN / TILT REPOS : où regarde la lyre au repos. MIROIR : mouvements inversés.
+                  TESTER : l'appareil choisi en blanc qui clignote (pour le repérer).
+  PROFILS...      Si ton appareil n'est pas dans la liste : NOUVEAU (copie d'un profil
+                  proche), puis un canal par ligne dans l'ordre du manuel : ROUGE, VERT, BLEU,
+                  BLANC, AMBRE, UV, DIMMER, STROBE 10, PAN, PAN FIN, TILT, TILT FIN, VITESSE,
+                  ROUE COULEURS, GOBO, LASER MODE 200, LASER MOTIF, LASER TAILLE, LASER X,
+                  LASER Y, LASER ROTATION, LASER COULEUR, FIXE 0. Le nombre après le rôle est
+                  sa valeur (FIXE 0 = canal toujours à 0, par ex. un canal « mode » ;
+                  LASER MODE 200 = la valeur qui met le laser en mode DMX : voir son manuel).
+  UNIVERS DMX     Les 512 canaux envoyés (pour vérifier un appareil qui ne réagit pas).
+
 Le reste est l'interface du plugin, réduite pour tenir dans la fenêtre. PLEIN ECRAN envoie
 les visuels sur l'écran choisi (vidéoprojecteur) ; F11 met la fenêtre de contrôle en plein
 écran. Les réglages, looks, images et la carte son sont gardés d'une fois sur l'autre

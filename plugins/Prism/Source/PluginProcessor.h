@@ -99,6 +99,13 @@ public:
     std::atomic<bool> learnTapMidi { false };
     std::atomic<int> tapCount { 0 }; // nombre d'appuis de la série en cours (affichage)
 
+    /** Lumières DMX (appli autonome) : réglage gardé tel quel dans la session (voir Lights.h). */
+    juce::ValueTree getLightsState() const;
+    void setLightsState (const juce::ValueTree& tree);
+    std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
+    /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
+    std::atomic<bool> lightsBlackout { false };
+
     /** Détection du tempo dans le son (toujours active dans l'appli, pour l'afficher). */
     prism::TempoDetector tempoDetector;
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
@@ -185,6 +192,8 @@ private:
     void runLiveClock (const float* left, const float* right, int n, int midiTapOffset, double& ppq, double& bpm) noexcept;
     void tapAt (long long sample, double& ppq, double& bpm) noexcept;
     std::atomic<double> tapRequestMs { 0.0 };
+    mutable juce::CriticalSection lightsLock;
+    juce::ValueTree lightsState;
     long long liveSamples = 0;
     std::array<long long, 8> taps {};
     int numTaps = 0;

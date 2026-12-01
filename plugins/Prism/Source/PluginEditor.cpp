@@ -71,6 +71,13 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         feedback = "TAP";
         return true;
     }
+    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'B')
+    {
+        const bool on = ! p.lightsBlackout.load();
+        p.lightsBlackout.store (on);
+        feedback = on ? "LUMIERES : BLACKOUT" : "LUMIERES : ON";
+        return true;
+    }
     if (p.isLive() && code == juce::KeyPress::returnKey)
     {
         p.liveDownbeat.store (true);
@@ -594,7 +601,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fpsBox.setTooltip ("Images par seconde : 60 = plus fluide, 30 = fichier plus leger et export plus rapide");
     addAndMakeVisible (formatBox);
     addAndMakeVisible (fpsBox);
-    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTREE TEMPS 1" : ""), juce::dontSendNotification);
+    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTREE TEMPS 1  B BLACKOUT" : ""), juce::dontSendNotification);
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
     keysLabel.setJustificationType (juce::Justification::centredLeft);

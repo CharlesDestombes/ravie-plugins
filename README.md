@@ -794,6 +794,14 @@ horloge interne. Barre LIVE : entrée audio, vu-mètre avec alerte « PAS DE SIG
 - **LINK** : Ableton Link (sous-module `libs/link`, licence GPLv2+), tempo et mesures de
   rekordbox (mode Performance), Ableton, Traktor sur le même réseau.
 
+- **LUMIERES** : sortie DMX vers un Enttec DMX USB Pro (port COM du pilote FTDI, trame
+  « Output Only Send DMX », label 6, 40 trames/s, 1 univers) ou simulateur. `Lights.h`
+  (profils, appareils, moteur : palette + HUE, kick, charleys, énergie, tempo, LOOKS,
+  FLASH SAFE, ambiances AUTO / PULSE / CHASE / STROBE DROP / CALME, lyres, lasers),
+  `SerialPort.cpp`, `DmxOutput.cpp` (fil d'envoi, reconnexion), `LightsWindow.cpp`
+  (page Lumières, visualiseur, moniteur 512 canaux, éditeur de profils). Réglage sauvegardé
+  dans la session de l'appli (arbre `LIGHTS`), jamais dans le VST3.
+
 L'interface du plugin est mise à l'échelle pour tenir dans la fenêtre, F11 = plein écran,
 sauvegarde automatique toutes les 20 s, rapport de plantage dans le dossier temporaire.
 Le VST3 ne change pas (tout ça ne s'active que dans l'appli).

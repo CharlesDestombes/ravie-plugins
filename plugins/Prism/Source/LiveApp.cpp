@@ -7,6 +7,7 @@
 //   vers les enceintes, et l'entrée n'est jamais coupée (pas de risque de larsen) ;
 // - une barre LIVE en haut : entrée audio, vu-mètre, et le tempo : à la main (BPM, TAP, pad MIDI),
 //   détecté dans le son (AUTO), ou Ableton Link (rekordbox, Ableton, Traktor) ;
+// - LUMIERES... : sortie DMX vers un boîtier Enttec DMX USB Pro (page Lumières, simulateur) ;
 // - l'interface du plugin est mise à l'échelle pour tenir dans la fenêtre (écran de portable) ;
 // - F11 : fenêtre de contrôle en plein écran. Les visuels sur le vidéoprojecteur passent
 //   toujours par le bouton PLEIN ECRAN du plugin (choix de l'écran).
@@ -19,6 +20,8 @@
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
+#include "DmxOutput.h"
+#include "LightsWindow.h"
 #include "LinkClock.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
@@ -110,7 +113,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &audioButton, &lightsButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -122,6 +125,8 @@ public:
         }
         audioButton.setTooltip ("Carte son, canaux d'entree et appareils MIDI");
         audioButton.onClick = [this] { showAudioSettings(); };
+        lightsButton.setTooltip ("Lumieres DMX : boitier Enttec, appareils, ambiance, visualiseur (simulateur sans boitier)");
+        lightsButton.onClick = [this] { if (onLights) onLights(); };
 
         // D'où vient le tempo
         const std::pair<juce::TextButton*, int> sources[] = { { &manualButton, PrismAudioProcessor::sourceManual },
@@ -193,6 +198,9 @@ public:
     }
     ~LiveBar() override { stopTimer(); }
 
+    /** Ouvre la page Lumières (fournie par l'appli). */
+    std::function<void()> onLights;
+
     void showAudioSettings()
     {
         juce::DialogWindow::LaunchOptions o;
@@ -258,6 +266,8 @@ public:
         auto r = all.removeFromTop (rowHeight).reduced (0, 6);
         titleArea = r.removeFromLeft (r.getWidth() > 900 ? 175 : 0);
         audioButton.setBounds (r.removeFromLeft (125));
+        r.removeFromLeft (6);
+        lightsButton.setBounds (r.removeFromLeft (110));
         r.removeFromLeft (10);
         meter.setBounds (r.removeFromRight (180).reduced (0, 3));
         r.removeFromRight (10);
@@ -419,7 +429,7 @@ private:
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "PAD TAP..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -543,6 +553,25 @@ static void writeCrashReport (void*)
         .replaceWithText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace());
 }
 
+/** Fenêtre de la page Lumières (se ferme sans quitter l'appli). */
+class LightsWindow : public juce::DocumentWindow
+{
+public:
+    LightsWindow (prism::lights::DmxOutput& dmx, PrismAudioProcessor& p)
+        : juce::DocumentWindow ("PRISM LIVE - Lumieres DMX", juce::Colours::black, juce::DocumentWindow::allButtons)
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (prism::lights::createLightsPage (dmx, p).release(), true);
+        setResizable (true, false);
+        setResizeLimits (900, 640, 10000, 10000);
+        auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                        ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt().reduced (20)
+                        : juce::Rectangle<int> (0, 0, 1220, 800);
+        centreWithSize (juce::jmin (getWidth(), area.getWidth()), juce::jmin (getHeight(), area.getHeight()));
+    }
+    void closeButtonPressed() override { setVisible (false); }
+};
+
 class PrismLiveApp : public juce::JUCEApplication, private juce::Timer
 {
 public:
@@ -587,7 +616,16 @@ public:
         }
         link = createLinkClock();
         processor->externalClock.store (link.get());
+        dmx = std::make_unique<prism::lights::DmxOutput> (*processor);
         window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);
+        if (auto* content = window->getContent())
+            content->getBar().onLights = [this, processor]
+            {
+                if (lights == nullptr)
+                    lights = std::make_unique<LightsWindow> (*dmx, *processor);
+                lights->setVisible (true);
+                lights->toFront (true);
+            };
 
         // Premier lancement, ou carte son débranchée : on ouvre directement le choix de l'entrée
         auto* device = holder->deviceManager.getCurrentAudioDevice();
@@ -608,7 +646,9 @@ public:
         stopTimer();
         juce::Desktop::setScreenSaverEnabled (true);
         save();
+        lights.reset();
         window.reset();
+        dmx.reset(); // dernière trame envoyée, puis le port est fermé
         holder.reset(); // sauvegarde aussi les réglages audio
         appProperties.saveIfNeeded();
     }
@@ -629,7 +669,9 @@ private:
     juce::ApplicationProperties appProperties;
     std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
     std::unique_ptr<juce::StandalonePluginHolder> holder;
+    std::unique_ptr<prism::lights::DmxOutput> dmx;
     std::unique_ptr<MainWindow> window;
+    std::unique_ptr<LightsWindow> lights;
 };
 } // namespace prism::live
 
