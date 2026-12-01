@@ -67,6 +67,54 @@ const char* styleName (Style s)
     return "?";
 }
 
+const char* moveName (Move m)
+{
+    switch (m)
+    {
+        case Move::autoMove: return "AUTO";
+        case Move::circle: return "CERCLE";
+        case Move::figure8: return "HUIT";
+        case Move::sweep: return "BALAYAGE";
+        case Move::tiltWave: return "VAGUE";
+        case Move::fixed: return "FIXE";
+        case Move::numMoves: return "?";
+    }
+    return "?";
+}
+
+namespace
+{
+juce::ValueTree motionTree (const Motion& m, int look)
+{
+    juce::ValueTree t ("MOTION");
+    t.setProperty ("look", look, nullptr);
+    t.setProperty ("own", m.own, nullptr);
+    t.setProperty ("move", moveName (m.move), nullptr);
+    t.setProperty ("beats", m.beats, nullptr);
+    t.setProperty ("size", m.size, nullptr);
+    t.setProperty ("pan", m.pan, nullptr);
+    t.setProperty ("tilt", m.tilt, nullptr);
+    t.setProperty ("spread", m.spread, nullptr);
+    return t;
+}
+
+Motion motionFromTree (const juce::ValueTree& t)
+{
+    Motion m;
+    m.own = (bool) t.getProperty ("own", false);
+    const auto name = t.getProperty ("move").toString();
+    for (int i = 0; i < (int) Move::numMoves; ++i)
+        if (name == moveName ((Move) i))
+            m.move = (Move) i;
+    m.beats = juce::jlimit (1.0f, 64.0f, (float) t.getProperty ("beats", 8.0f));
+    m.size = juce::jlimit (0.0f, 1.0f, (float) t.getProperty ("size", 0.5f));
+    m.pan = juce::jlimit (-0.5f, 0.5f, (float) t.getProperty ("pan", 0.0f));
+    m.tilt = juce::jlimit (-0.5f, 0.5f, (float) t.getProperty ("tilt", 0.0f));
+    m.spread = (bool) t.getProperty ("spread", false);
+    return m;
+}
+} // namespace
+
 bool Profile::has (Role r) const
 {
     for (const auto& c : channels)
@@ -134,6 +182,10 @@ juce::ValueTree Rig::toTree() const
     for (auto v : lookStyle)
         looks.add (juce::String (v));
     t.setProperty ("lookstyles", looks.joinIntoString (","), nullptr);
+    t.appendChild (motionTree (motion, 0), nullptr);
+    for (int i = 0; i < (int) lookMotion.size(); ++i)
+        if (lookMotion[(size_t) i].own)
+            t.appendChild (motionTree (lookMotion[(size_t) i], i + 1), nullptr);
     for (const auto& p : customProfiles)
     {
         juce::ValueTree pt ("PROFILE");
@@ -187,6 +239,17 @@ Rig Rig::fromTree (const juce::ValueTree& t)
                 p.channels.push_back ({ roleFromName (ct.getProperty ("role").toString()), juce::jlimit (0, 255, (int) ct.getProperty ("value", 0)) });
             if (p.name.isNotEmpty() && ! p.channels.empty())
                 r.customProfiles.push_back (p);
+        }
+        else if (child.hasType ("MOTION"))
+        {
+            const int look = (int) child.getProperty ("look", 0);
+            if (look == 0)
+            {
+                r.motion = motionFromTree (child);
+                r.motion.own = false;
+            }
+            else if (look >= 1 && look <= (int) r.lookMotion.size())
+                r.lookMotion[(size_t) look - 1] = motionFromTree (child);
         }
         else if (child.hasType ("FIXTURE"))
         {
@@ -295,13 +358,18 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     calmLevel += ((0.25f + 0.6f * energy) - calmLevel) * (float) std::min (1.0, dt / 1.5);
 
     // Appareils éclairants (pour le chenillard) : PAR, lyres, autres
-    int numLit = 0;
+    int numLit = 0, numHeads = 0;
     for (const auto& f : rig.fixtures)
         if (auto* p = rig.findProfile (f.profile); p != nullptr && p->kind != Kind::laser)
+        {
             ++numLit;
+            numHeads += p->has (Role::pan) || p->has (Role::tilt) ? 1 : 0;
+        }
+    const Motion& motion = rig.motionFor (in.look);
+    const float moveSize = motion.own ? motion.size : rig.movement;
 
     views.assign (rig.fixtures.size(), {});
-    int litIndex = 0;
+    int litIndex = 0, headIndex = 0;
     for (size_t fi = 0; fi < rig.fixtures.size(); ++fi)
     {
         const auto& fx = rig.fixtures[fi];
@@ -366,11 +434,40 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         }
         level = juce::jlimit (0.0f, 1.0f, level * master);
 
-        // Lyres : mouvements calés sur le tempo
-        const float amp = 0.25f * rig.movement;
-        float pan = fx.panCentre, tilt = fx.tiltCentre;
+        // Lyres : mouvements calés sur le tempo (trajectoire du look, sinon la générale)
+        const float amp = 0.25f * moveSize;
+        float pan = fx.panCentre + motion.pan, tilt = fx.tiltCentre + motion.tilt;
         const double b = in.beats;
-        switch (style)
+        const bool isHead = profile->has (Role::pan) || profile->has (Role::tilt);
+        // Phase du tour : 0..1 ; « décalées » : chaque lyre a un temps d'avance sur la suivante
+        double phase = b / (double) juce::jmax (1.0f, motion.beats);
+        if (motion.spread && isHead && numHeads > 1)
+            phase += (double) headIndex / (double) numHeads;
+        if (isHead)
+            ++headIndex;
+        const auto angle = (float) (std::fmod (phase, 1.0) * juce::MathConstants<double>::twoPi);
+        switch (motion.move)
+        {
+            case Move::circle:
+                pan += amp * std::cos (angle);
+                tilt += 0.5f * amp * std::sin (angle);
+                break;
+            case Move::figure8:
+                pan += amp * std::sin (angle);
+                tilt += 0.5f * amp * std::sin (2.0f * angle);
+                break;
+            case Move::sweep: // gauche-droite, tilt fixe
+                pan += amp * std::sin (angle);
+                break;
+            case Move::tiltWave: // haut-bas, pan fixe
+                tilt += 0.6f * amp * std::sin (angle);
+                break;
+            case Move::fixed:
+            case Move::autoMove:
+            case Move::numMoves:
+                break;
+        }
+        switch (motion.move == Move::autoMove ? style : Style::numStyles)
         {
             case Style::pulse: // huit couché sur 2 mesures
                 pan += amp * (float) std::sin (b / 8.0 * juce::MathConstants<double>::twoPi);
@@ -395,6 +492,8 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         }
         if (mirror)
             pan = 2.0f * fx.panCentre - pan;
+        pan = juce::jlimit (0.0f, 1.0f, pan);
+        tilt = juce::jlimit (0.0f, 1.0f, tilt);
         const int gobo = (int) ((bar / 8 + dropCount) % 8);
 
         // Lasers : allumés quand ça joue (jamais en CALME, ni pendant un blackout)

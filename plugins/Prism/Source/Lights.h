@@ -72,6 +72,27 @@ struct Fixture
 enum class Style { autoStyle = 0, pulse, chase, drop, calm, numStyles };
 const char* styleName (Style s);
 
+/** Trajectoire des lyres. AUTO : celle de l'ambiance (huit en PULSE, 4 coins en CHASE, cercle lent en CALME, centre au drop). */
+enum class Move { autoMove = 0, circle, figure8, sweep, tiltWave, fixed, numMoves };
+const char* moveName (Move m);
+
+/** Mouvement des lyres : général, ou propre à un LOOK. */
+struct Motion
+{
+    bool own = false;          // LOOK : false = comme le réglage général
+    Move move = Move::autoMove;
+    float beats = 8.0f;        // durée d'un tour en temps (calé sur le tempo)
+    float size = 0.5f;         // amplitude 0..1 (le général utilise Rig::movement)
+    float pan = 0.0f, tilt = 0.0f; // décalage de la position de repos (-0.5..0.5) : où les lyres visent
+    bool spread = false;       // lyres décalées les unes des autres (vague) au lieu d'ensemble
+
+    bool operator== (const Motion& o) const noexcept
+    {
+        return own == o.own && move == o.move && juce::exactlyEqual (beats, o.beats) && juce::exactlyEqual (size, o.size)
+               && juce::exactlyEqual (pan, o.pan) && juce::exactlyEqual (tilt, o.tilt) && spread == o.spread;
+    }
+};
+
 /** Tout le réglage des lumières (sauvegardé dans la session de Prism Live). */
 struct Rig
 {
@@ -81,6 +102,13 @@ struct Rig
     std::array<int, 8> lookStyle {}; // par LOOK : 0 = comme l'ambiance générale, sinon Style + 1
     float master = 1.0f;
     float movement = 0.5f;     // amplitude des mouvements des lyres
+    Motion motion;             // trajectoire générale des lyres
+    std::array<Motion, 8> lookMotion {}; // par LOOK (own = false : la générale)
+    /** Mouvement utilisé pour un look (1..8, 0 = aucun). */
+    const Motion& motionFor (int look) const noexcept
+    {
+        return look >= 1 && look <= 8 && lookMotion[(size_t) look - 1].own ? lookMotion[(size_t) look - 1] : motion;
+    }
     bool lasers = true;        // lasers autorisés
     bool strobe = true;        // strobe autorisé (toujours limité par FLASH SAFE)
     juce::String port;         // "" = simulateur seulement
