@@ -135,8 +135,16 @@ public:
     void setlistStep (int direction);
     /** Va à une étape précise et lance son look. */
     void setlistGo (int index);
-    /** Nom de chaque étape (« INTRO », « DROP 1 »...) : fil des messages seulement. */
+    /** Nom de chaque étape (« INTRO », « DROP 1 »...) : modifié sur le fil des messages seulement ;
+        les autres fils (télécommande) lisent une copie avec getSetlistNames(). */
     juce::StringArray setlistNames;
+    juce::StringArray getSetlistNames() const { const juce::ScopedLock sl (setlistLock); return setlistNames; }
+    void setSetlistNames (const juce::StringArray& names) { const juce::ScopedLock sl (setlistLock); setlistNames = names; }
+
+    // --- Télécommande sur téléphone (appli autonome) : page web locale protégée par un code ---
+    std::atomic<bool> remoteEnabled { false };
+    std::atomic<int> remotePort { 8080 };
+    std::atomic<int> remoteCode { 0 }; // 4 chiffres, tiré au hasard au premier lancement
 
     // --- Drop cues (appli autonome) : break repéré (plus de kick depuis N temps), le kick revient -> drop ---
     std::atomic<bool> dropEnabled { true };
@@ -250,6 +258,7 @@ private:
     std::array<bool, 128> ccHeld {};
     void runDropCues (double ppq, int numSamples) noexcept;
     prism::DropDetector dropDetector;
+    juce::CriticalSection setlistLock;
     std::atomic<bool> dropRequest { false };
     int lookBeforeDrop = -1, dropLookShown = 0;
     double dropLookEnd = -1.0;

@@ -8,6 +8,7 @@
 
 #include <functional>
 #include <memory>
+#include <vector>
 
 class PrismAudioProcessor;
 
@@ -32,6 +33,13 @@ void showSetlistEditor (PrismAudioProcessor&);
 /** Écran de vérification : entrée audio, tempo, DMX, MIDI, écrans, looks. */
 void showCheckPage (PrismAudioProcessor&, juce::AudioDeviceManager&, lights::DmxOutput&, LiveActions,
                     bool showAtStartup, std::function<void (bool)> setShowAtStartup);
+
+class RemoteServer;
+/** Fenêtre de la télécommande sur téléphone (activer, adresse à taper, code). */
+void showRemotePage (PrismAudioProcessor&, RemoteServer&);
+
+/** QR code d'un texte (adresse de la télécommande) : modules noirs, ligne par ligne, size x size. */
+std::vector<bool> makeQr (const juce::String& text, int& size);
 
 /** Texte de l'état d'une ligne de vérification (aussi utilisé par les tests). */
 struct CheckLine

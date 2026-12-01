@@ -6,6 +6,9 @@
 
 #include "DmxOutput.h"
 #include "PluginProcessor.h"
+#include "RemoteControl.h"
+
+#include <qrcodegen.hpp>
 
 namespace prism::live
 {
@@ -427,7 +430,7 @@ private:
             processor.setlist[(size_t) i].store (steps[(size_t) i].look);
             names.add (steps[(size_t) i].name);
         }
-        processor.setlistNames = names;
+        processor.setSetlistNames (names);
         processor.setlistLength.store (n);
         if (processor.setlistPos.load() >= n)
             processor.setlistPos.store (n - 1);
@@ -576,6 +579,164 @@ private:
     juce::ToggleButton startButton { "AFFICHER A CHAQUE DEMARRAGE" };
 };
 
+//==============================================================================
+/** Le QR code de l'adresse : se scanne avec l'appareil photo du téléphone. */
+class QrView : public juce::Component
+{
+public:
+    void setText (const juce::String& t)
+    {
+        if (t == text)
+            return;
+        text = t;
+        modules = text.isEmpty() ? std::vector<bool>() : makeQr (text, size);
+        repaint();
+    }
+    void paint (juce::Graphics& g) override
+    {
+        if (modules.empty() || size <= 0)
+        {
+            g.setColour (colours::panelLight);
+            g.fillRect (getLocalBounds());
+            return;
+        }
+        const int quiet = 4; // marge blanche obligatoire autour du code
+        const int side = juce::jmin (getWidth(), getHeight());
+        const float cell = (float) side / (float) (size + 2 * quiet);
+        const auto area = juce::Rectangle<float> ((float) side, (float) side).withCentre (getLocalBounds().toFloat().getCentre());
+        g.setColour (juce::Colours::white);
+        g.fillRect (area);
+        g.setColour (juce::Colours::black);
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+                if (modules[(size_t) (y * size + x)])
+                    g.fillRect (juce::Rectangle<float> (area.getX() + (float) (x + quiet) * cell, area.getY() + (float) (y + quiet) * cell,
+                                                        cell + 0.5f, cell + 0.5f));
+    }
+
+private:
+    juce::String text;
+    std::vector<bool> modules;
+    int size = 0;
+};
+
+class RemotePage : public juce::Component, private juce::Timer
+{
+public:
+    RemotePage (PrismAudioProcessor& p, RemoteServer& r) : processor (p), server (r)
+    {
+        help.setText ("Telephone sur le meme wifi que ce PC : scanne le QR code avec l'appareil photo, ou tape l'adresse dans le navigateur. "
+                      "Gros boutons : LOOKS, setlist, BLACKOUT, STROBE, DROP, TAP. Le code evite qu'un autre telephone du wifi "
+                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le reseau : accepte.",
+                      juce::dontSendNotification);
+        help.setFont (monoFont (11.0f));
+        help.setColour (juce::Label::textColourId, colours::textDim);
+        help.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (help);
+        for (auto* b : { &enableButton, &newCodeButton })
+        {
+            b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
+            b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
+            b->setColour (juce::TextButton::textColourOffId, colours::text);
+            b->setColour (juce::TextButton::textColourOnId, colours::highlight);
+            addAndMakeVisible (*b);
+        }
+        enableButton.setClickingTogglesState (true);
+        enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
+        enableButton.onClick = [this]
+        {
+            const bool on = enableButton.getToggleState();
+            processor.remoteEnabled.store (on);
+            if (on)
+            {
+                if (! server.start (processor.remotePort.load()) && ! server.start (0))
+                    error = "IMPOSSIBLE D'OUVRIR LE PORT " + juce::String (processor.remotePort.load());
+                else
+                    error = {};
+            }
+            else
+                server.stop();
+            refresh();
+        };
+        newCodeButton.onClick = [this]
+        {
+            processor.remoteCode.store (juce::Random::getSystemRandom().nextInt (juce::Range<int> (1000, 10000)));
+            refresh();
+        };
+        urlLabel.setFont (monoFont (20.0f, true));
+        urlLabel.setColour (juce::Label::textColourId, colours::highlight);
+        urlLabel.setJustificationType (juce::Justification::centred);
+        urlLabel.setMinimumHorizontalScale (0.5f);
+        addAndMakeVisible (urlLabel);
+        stateLabel.setFont (monoFont (12.0f, true));
+        stateLabel.setColour (juce::Label::textColourId, colours::textDim);
+        stateLabel.setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (stateLabel);
+        addChildComponent (qr);
+        setSize (600, 440);
+        refresh();
+        startTimerHz (2);
+    }
+    ~RemotePage() override { stopTimer(); }
+
+    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (14);
+        help.setBounds (r.removeFromTop (60));
+        r.removeFromTop (8);
+        auto row = r.removeFromTop (30);
+        enableButton.setBounds (row.removeFromLeft (row.getWidth() / 2 - 4));
+        row.removeFromLeft (8);
+        newCodeButton.setBounds (row);
+        r.removeFromTop (10);
+        stateLabel.setBounds (r.removeFromBottom (24));
+        if (qr.isVisible())
+        {
+            qr.setBounds (r.removeFromLeft (r.getHeight()));
+            r.removeFromLeft (10);
+        }
+        urlLabel.setBounds (r);
+    }
+
+private:
+    void refresh()
+    {
+        enableButton.setButtonText (server.isRunning() ? "TELECOMMANDE ACTIVEE" : "ACTIVER LA TELECOMMANDE");
+        enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
+        if (server.isRunning())
+        {
+            const auto urls = server.urls();
+            urlLabel.setText (urls.isEmpty() ? "AUCUN RESEAU (wifi connecte ?)" : urls.joinIntoString ("\n"), juce::dontSendNotification);
+            qr.setText (urls.isEmpty() ? juce::String() : urls[0]);
+            qr.setVisible (! urls.isEmpty());
+        }
+        else
+        {
+            qr.setText ({});
+            qr.setVisible (false);
+            urlLabel.setText (error.isNotEmpty() ? error : "CODE " + juce::String (processor.remoteCode.load()), juce::dontSendNotification);
+        }
+        resized();
+        timerCallback();
+    }
+    void timerCallback() override
+    {
+        const auto text = server.isRunning() ? "CODE " + juce::String (processor.remoteCode.load()) + "   -   "
+                                                   + juce::String (server.requests.load()) + " REQUETES RECUES"
+                                             : juce::String ("ARRETEE");
+        if (text != stateLabel.getText())
+            stateLabel.setText (text, juce::dontSendNotification);
+    }
+
+    PrismAudioProcessor& processor;
+    RemoteServer& server;
+    juce::Label help, urlLabel, stateLabel;
+    QrView qr;
+    juce::TextButton enableButton, newCodeButton { "NOUVEAU CODE" };
+    juce::String error;
+};
+
 void launch (juce::Component* content, const juce::String& title)
 {
     juce::DialogWindow::LaunchOptions o;
@@ -590,6 +751,25 @@ void launch (juce::Component* content, const juce::String& title)
 } // namespace
 
 //==============================================================================
+std::vector<bool> makeQr (const juce::String& text, int& size)
+{
+    size = 0;
+    try
+    {
+        const auto code = qrcodegen::QrCode::encodeText (text.toRawUTF8(), qrcodegen::QrCode::Ecc::MEDIUM);
+        size = code.getSize();
+        std::vector<bool> out ((size_t) (size * size));
+        for (int y = 0; y < size; ++y)
+            for (int x = 0; x < size; ++x)
+                out[(size_t) (y * size + x)] = code.getModule (x, y);
+        return out;
+    }
+    catch (...)
+    {
+        return {};
+    }
+}
+
 std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManager* dm, lights::DmxOutput* dmx)
 {
     std::vector<CheckLine> out;
@@ -713,6 +893,8 @@ std::unique_ptr<juce::Component> createStagePanel (PrismAudioProcessor& p, juce:
 {
     return std::make_unique<StagePanel> (p, dm, d, std::move (a));
 }
+
+void showRemotePage (PrismAudioProcessor& p, RemoteServer& r) { launch (new RemotePage (p, r), "PRISM LIVE - Telecommande"); }
 
 void showSetlistEditor (PrismAudioProcessor& p) { launch (new SetlistPage (p), "PRISM LIVE - Setlist"); }
 

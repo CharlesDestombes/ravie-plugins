@@ -1,0 +1,235 @@
+// Télécommande de Prism Live (voir RemoteControl.h).
+
+#include "RemoteControl.h"
+
+#include "PluginProcessor.h"
+
+namespace prism::live
+{
+namespace
+{
+const char* remotePage = R"HTML(<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>Prism Live</title>
+<style>
+:root{--bg:#000;--fg:#fff;--dim:#8c8c99;--tile:#141418;--edge:#3a3a44;--acc:#8f00ff;--red:#ff2d55;--amber:#ffb020;--green:#3ce08a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent;user-select:none;-webkit-user-select:none}
+body{margin:0;background:var(--bg);color:var(--fg);font:600 15px ui-monospace,Menlo,Consolas,monospace;padding:12px 12px 24px}
+header{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:10px}
+#look{font-size:34px;letter-spacing:1px}#bpm{font-size:26px;text-align:right}
+.dots{display:flex;gap:6px;justify-content:flex-end;margin-top:4px}.dots i{width:12px;height:12px;border-radius:50%;background:#2a2a30}
+.dots i.on{background:var(--fg)}.dots i.one{background:var(--red)}
+.small{color:var(--dim);font-size:12px}
+.set{background:#101014;border-radius:10px;padding:10px;margin-bottom:10px}
+#now{font-size:18px;margin-top:2px}#next{color:var(--amber);font-size:14px;margin-top:4px}
+.grid{display:grid;gap:8px}.g2{grid-template-columns:1fr 2fr}.g4{grid-template-columns:repeat(4,1fr)}.g3{grid-template-columns:repeat(3,1fr)}
+button{background:var(--tile);color:var(--fg);border:1.5px solid var(--edge);border-radius:10px;font:inherit;font-size:20px;padding:0;min-height:64px;touch-action:manipulation}
+button.on{background:var(--acc);border-color:#c070ff}button.empty{color:#55555f;border-color:#24242a}
+button:active{filter:brightness(1.6)}
+#next-b{background:#1f5c3c;border-color:var(--green)}#bo.on{background:var(--red);border-color:#ff7090}
+#st.on{background:#ddd;color:#000}#drop.on{background:var(--amber);color:#000}
+.row{margin-top:8px}#err{color:var(--red);text-align:center;margin-top:10px;min-height:18px}
+</style></head><body>
+<header><div><div class="small">EN COURS</div><div id="look">-</div></div>
+<div><div class="small" id="src"></div><div id="bpm">-</div><div class="dots"><i></i><i></i><i></i><i></i></div></div></header>
+<div class="set"><div class="small" id="sett">SETLIST</div><div id="now"></div><div id="next"></div></div>
+<div class="grid g2"><button id="prev-b">&lt; PREC</button><button id="next-b">SUIVANT &gt;</button></div>
+<div class="grid g4 row" id="looks"></div>
+<div class="grid g3 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button></div>
+<div class="grid g3 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="drop">DROP</button></div>
+<div id="err"></div>
+<script>
+const code=new URLSearchParams(location.search).get('code')||'';
+const $=id=>document.getElementById(id);
+function act(a,n){fetch('/api/action?code='+code+'&do='+a+(n!==undefined?'&n='+n:''),{cache:'no-store'}).then(r=>{if(!r.ok)$('err').textContent='CODE REFUSE';}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE';});}
+const looks=$('looks');
+for(let i=1;i<=8;i++){const b=document.createElement('button');b.textContent=i;b.onclick=()=>act('look',i);looks.appendChild(b);}
+$('off').onclick=()=>act('look',0);$('tap').onclick=()=>act('tap');$('down').onclick=()=>act('downbeat');
+$('bo').onclick=()=>act('blackout');$('drop').onclick=()=>act('drop');
+$('prev-b').onclick=()=>act('prev');$('next-b').onclick=()=>act('next');
+const st=$('st');const sOn=e=>{e.preventDefault();act('strobe',1);st.classList.add('on');};const sOff=e=>{e.preventDefault();act('strobe',0);st.classList.remove('on');};
+st.addEventListener('touchstart',sOn);st.addEventListener('touchend',sOff);st.addEventListener('touchcancel',sOff);
+st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>{if(st.classList.contains('on'))sOff(e);});
+function step(s){return s?('LOOK '+s.look+(s.name?'  '+s.name:'')):'';}
+function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(s=>{
+$('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF';$('bpm').textContent=s.bpm.toFixed(1);$('src').textContent=s.source;
+document.querySelectorAll('.dots i').forEach((d,i)=>{d.className=i==s.beat?(i==0?'one':'on'):'';});
+[...looks.children].forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});
+$('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('drop').className=s.drop?'on':'';
+const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
+$('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCEE'):'';
+$('next').textContent=n?(s.pos+1<n?'ENSUITE : '+step(s.setlist[s.pos+1]):'FIN DE LA SETLIST'):'';
+}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE (meme wifi ? appli ouverte ?)';});}
+poll();setInterval(poll,400);
+</script></body></html>)HTML";
+
+juce::String jsonEscape (const juce::String& s) { return s.replace ("\\", "\\\\").replace ("\"", "\\\""); }
+
+juce::String queryValue (const juce::String& query, const juce::String& key)
+{
+    for (const auto& part : juce::StringArray::fromTokens (query, "&", ""))
+        if (part.upToFirstOccurrenceOf ("=", false, false) == key)
+            return juce::URL::removeEscapeChars (part.fromFirstOccurrenceOf ("=", false, false));
+    return {};
+}
+} // namespace
+
+RemoteServer::RemoteServer (PrismAudioProcessor& p) : juce::Thread ("Prism remote"), processor (p) {}
+
+RemoteServer::~RemoteServer() { stop(); }
+
+bool RemoteServer::start (int port)
+{
+    stop();
+    listener = std::make_unique<juce::StreamingSocket>();
+    if (! listener->createListener (port))
+    {
+        listener.reset();
+        return false;
+    }
+    listenPort = listener->getBoundPort();
+    running.store (true);
+    startThread();
+    return true;
+}
+
+void RemoteServer::stop()
+{
+    running.store (false);
+    if (listener != nullptr)
+        listener->close();
+    stopThread (2000);
+    listener.reset();
+}
+
+juce::StringArray RemoteServer::urls() const
+{
+    juce::StringArray out;
+    juce::Array<juce::IPAddress> addresses;
+    juce::IPAddress::findAllAddresses (addresses, false);
+    for (const auto& a : addresses)
+        if (a != juce::IPAddress::local() && ! a.toString().startsWith ("169.254"))
+            out.add ("http://" + a.toString() + ":" + juce::String (listenPort) + "/?code=" + juce::String (processor.remoteCode.load()));
+    return out;
+}
+
+juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::String& contentType, int& status)
+{
+    requests.fetch_add (1);
+    const auto path = pathAndQuery.upToFirstOccurrenceOf ("?", false, false);
+    const auto query = pathAndQuery.fromFirstOccurrenceOf ("?", false, false);
+    status = 200;
+    if (path == "/" || path == "/index.html")
+    {
+        contentType = "text/html; charset=utf-8";
+        return remotePage;
+    }
+    contentType = "application/json";
+    if (queryValue (query, "code") != juce::String (processor.remoteCode.load()))
+    {
+        status = 403;
+        return "{\"error\":\"code\"}";
+    }
+    if (path == "/api/action")
+    {
+        const auto what = queryValue (query, "do");
+        const int n = queryValue (query, "n").getIntValue();
+        if (what == "look")
+        {
+            if (n == 0 || processor.hasLook (n))
+                processor.selectLook (juce::jlimit (0, PrismAudioProcessor::numLooks, n));
+        }
+        else if (what == "next")
+            processor.setlistStep (1);
+        else if (what == "prev")
+            processor.setlistStep (-1);
+        else if (what == "blackout")
+            processor.lightsBlackout.store (! processor.lightsBlackout.load());
+        else if (what == "strobe")
+            processor.lightsStrobe.store (n != 0);
+        else if (what == "drop")
+            processor.triggerDrop();
+        else if (what == "tap")
+            processor.tap();
+        else if (what == "downbeat")
+            processor.liveDownbeat.store (true);
+        else
+        {
+            status = 400;
+            return "{\"error\":\"action\"}";
+        }
+        return "{\"ok\":true}";
+    }
+    if (path == "/api/state")
+    {
+        juce::String used;
+        for (int i = 1; i <= PrismAudioProcessor::numLooks; ++i)
+            used << (i > 1 ? "," : "") << (processor.hasLook (i) ? "true" : "false");
+        juce::String steps;
+        const int length = processor.setlistLength.load();
+        const auto names = processor.getSetlistNames();
+        for (int i = 0; i < length; ++i)
+        {
+            steps << (i > 0 ? "," : "") << "{\"look\":" << processor.setlist[(size_t) i].load() << ",\"name\":\""
+                  << jsonEscape (i < names.size() ? names[i] : juce::String()) << "\"}";
+        }
+        const int src = processor.liveSource.load();
+        const juce::String source = src == PrismAudioProcessor::sourceLink ? "LINK" : (src == PrismAudioProcessor::sourceAudio ? "AUTO" : "MANUEL");
+        const bool drop = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
+        juce::String json;
+        json << "{\"look\":" << processor.activeLook() << ",\"used\":[" << used << "],\"bpm\":" << juce::String (processor.liveBpm.load(), 2)
+             << ",\"beat\":" << (int) std::floor (std::fmod (juce::jmax (0.0, processor.livePpq.load()), 4.0)) << ",\"source\":\"" << source
+             << "\",\"blackout\":" << (processor.lightsBlackout.load() ? "true" : "false") << ",\"drop\":" << (drop ? "true" : "false")
+             << ",\"pos\":" << processor.setlistPos.load() << ",\"setlist\":[" << steps << "]}";
+        return json;
+    }
+    status = 404;
+    return "{\"error\":\"404\"}";
+}
+
+void RemoteServer::run()
+{
+    while (! threadShouldExit() && running.load())
+    {
+        std::unique_ptr<juce::StreamingSocket> client (listener != nullptr ? listener->waitForNextConnection() : nullptr);
+        if (client == nullptr)
+        {
+            if (! running.load())
+                break;
+            juce::Thread::sleep (20);
+            continue;
+        }
+        // Requête : on lit jusqu'à la fin des en-têtes (on n'attend pas de corps)
+        juce::MemoryBlock data;
+        char buffer[2048];
+        for (int tries = 0; tries < 20 && data.getSize() < 16384; ++tries)
+        {
+            if (client->waitUntilReady (true, 250) <= 0)
+                continue;
+            const int got = client->read (buffer, sizeof (buffer), false);
+            if (got <= 0)
+                break;
+            data.append (buffer, (size_t) got);
+            if (data.toString().contains ("\r\n\r\n"))
+                break;
+        }
+        const auto request = data.toString();
+        const auto firstLine = request.upToFirstOccurrenceOf ("\r\n", false, false);
+        const auto parts = juce::StringArray::fromTokens (firstLine, " ", "");
+        juce::String body, type = "text/plain";
+        int status = 400;
+        if (parts.size() >= 2 && (parts[0] == "GET" || parts[0] == "POST"))
+            body = handle (parts[1], type, status);
+        const auto bodyUtf8 = body.toStdString();
+        juce::String header;
+        header << "HTTP/1.1 " << status << (status == 200 ? " OK" : " Error") << "\r\nContent-Type: " << type
+               << "\r\nContent-Length: " << (int) bodyUtf8.size() << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+        const auto headerUtf8 = header.toStdString();
+        client->write (headerUtf8.data(), (int) headerUtf8.size());
+        client->write (bodyUtf8.data(), (int) bodyUtf8.size());
+        client->close();
+    }
+}
+} // namespace prism::live

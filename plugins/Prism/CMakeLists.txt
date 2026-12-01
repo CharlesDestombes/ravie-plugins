@@ -15,8 +15,14 @@ endif()
 # PRISM LIVE : l'appli autonome (DJ sets, VJing). Même code que le VST3, avec notre propre
 # fenêtre (Source/LiveApp.cpp) à la place de la fenêtre standalone de JUCE.
 target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp
-    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp)
+    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp Source/RemoteControl.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+
+# QR code de la télécommande (libs/qrcodegen, Project Nayuki, licence MIT)
+add_library(prism_qrcodegen STATIC ${CMAKE_SOURCE_DIR}/libs/qrcodegen/qrcodegen.cpp)
+target_include_directories(prism_qrcodegen PUBLIC ${CMAKE_SOURCE_DIR}/libs/qrcodegen)
+set_target_properties(prism_qrcodegen PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(Prism_Standalone PRIVATE prism_qrcodegen)
 
 # Ableton Link (libs/link, sous-module) : tempo de rekordbox / Ableton / Traktor sur le réseau.
 # Seulement dans l'appli : le VST3 suit déjà le tempo d'Ableton.

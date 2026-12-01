@@ -4,8 +4,8 @@ set(SRC ${CMAKE_SOURCE_DIR}/plugins/Prism/Source)
 ravie_add_render_tool(PrismRender PLUGIN_DIR ${SRC}
     SOURCES Main.cpp ${SRC}/PluginProcessor.cpp ${SRC}/PluginEditor.cpp ${SRC}/Visuals.cpp
             ${SRC}/TakeRecorder.cpp ${SRC}/VideoExport.cpp ${SRC}/VideoEncoder.cpp
-            ${SRC}/Lights.cpp ${SRC}/SerialPort.cpp ${SRC}/DmxOutput.cpp ${SRC}/LiveStage.cpp)
-target_link_libraries(PrismRender PRIVATE juce::juce_opengl)
+            ${SRC}/Lights.cpp ${SRC}/SerialPort.cpp ${SRC}/DmxOutput.cpp ${SRC}/LiveStage.cpp ${SRC}/RemoteControl.cpp)
+target_link_libraries(PrismRender PRIVATE juce::juce_opengl prism_qrcodegen)
 if(WIN32)
     target_link_libraries(PrismRender PRIVATE mfplat mfreadwrite mfuuid ole32)
 endif()
