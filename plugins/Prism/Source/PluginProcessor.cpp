@@ -169,6 +169,7 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         host.bpm = bpm;
         host.ppq = ppq;
         host.ppqBar = std::floor (ppq / 4.0) * 4.0;
+        runDropCues (ppq, n);
     }
     hostPpq.store (host.ppq);
     hostBpm.store (host.bpm);
@@ -195,6 +196,47 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Appli autonome : on écoute la table de mixage sans rien renvoyer vers les enceintes
     if (isLive())
         buffer.clear();
+}
+
+//==============================================================================
+// Drop cues : au drop, look du drop pendant N mesures (puis retour au look d'avant), éclair et rafale
+void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
+{
+    juce::ignoreUnused (numSamples);
+    dropDetector.breakBeats = 4.0 * juce::jlimit (1, 16, dropBreakBars.load());
+    const bool detected = dropDetector.process (ppq, features.kickCount.load (std::memory_order_acquire), features.level.load());
+    dropState.store ((int) dropDetector.state, std::memory_order_relaxed);
+    const bool manual = dropRequest.exchange (false);
+    if (manual || (detected && dropEnabled.load()))
+    {
+        // Le drop est le temps 1 (Link donne déjà les mesures)
+        if (dropRealign.load() && liveSource.load() != sourceLink)
+        {
+            const double bar = std::floor (ppq / 4.0 + 0.5) * 4.0;
+            livePpq.store (livePpq.load() - (ppq - bar));
+            ppq = bar;
+        }
+        dropFlashNow.store (dropFlash.load());
+        dropCount.fetch_add (1);
+        const int look = dropLook.load();
+        if (look >= 1 && hasLook (look))
+        {
+            const int current = juce::roundToInt (lookParam->load());
+            if (current != look)
+                lookBeforeDrop = current;
+            selectLook (look);
+            dropLookShown = look;
+            dropLookEnd = ppq + 4.0 * juce::jlimit (1, 64, dropBars.load());
+        }
+    }
+    // Fin du look du drop : retour au look d'avant, sauf si on en a choisi un autre entre-temps
+    if (dropLookEnd >= 0.0 && ppq >= dropLookEnd)
+    {
+        if (juce::roundToInt (lookParam->load()) == dropLookShown && lookBeforeDrop >= 0)
+            selectLook (lookBeforeDrop);
+        dropLookEnd = -1.0;
+        lookBeforeDrop = -1;
+    }
 }
 
 //==============================================================================
@@ -337,6 +379,7 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         case midiStrobe: return "STROBE (MAINTENU)";
         case midiBlackout: return "BLACKOUT";
         case midiDownbeat: return "TEMPS 1";
+        case midiDrop: return "DROP (A LA MAIN)";
         default: return "?";
     }
 }
@@ -458,6 +501,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         }
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
         case midiDownbeat: liveDownbeat.store (true); break;
+        case midiDrop: triggerDrop(); break;
         default: break;
     }
 }
@@ -710,6 +754,11 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             codes.add (juce::String (a.load()));
         state.setProperty ("midimap", codes.joinIntoString (","), nullptr);
         state.setProperty ("tempomin", tempoDetector.minBpm.load(), nullptr);
+        state.setProperty ("dropcue", juce::StringArray { juce::String ((int) dropEnabled.load()), juce::String (dropLook.load()),
+                                                          juce::String (dropBars.load()), juce::String (dropBreakBars.load()),
+                                                          juce::String ((int) dropFlash.load()), juce::String ((int) dropRealign.load()) }
+                                          .joinIntoString (","),
+                           nullptr);
     }
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
@@ -746,7 +795,18 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (int a = 0; a < numMidiActions; ++a)
             midiActions[(size_t) a].store (a < codes.size() ? codes[a].getIntValue() : 0);
         tempoDetector.minBpm.store (juce::jlimit (60.0, 125.0, (double) state.getProperty ("tempomin", 90.0)));
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap" })
+        if (state.hasProperty ("dropcue"))
+        {
+            const auto d = juce::StringArray::fromTokens (state.getProperty ("dropcue").toString(), ",", "");
+            auto at = [&d] (int i, int fallback) { return i < d.size() ? d[i].getIntValue() : fallback; };
+            dropEnabled.store (at (0, 1) != 0);
+            dropLook.store (juce::jlimit (0, numLooks, at (1, 0)));
+            dropBars.store (juce::jlimit (1, 64, at (2, 8)));
+            dropBreakBars.store (juce::jlimit (1, 16, at (3, 2)));
+            dropFlash.store (at (4, 1) != 0);
+            dropRealign.store (at (5, 1) != 0);
+        }
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue" })
             state.removeProperty (id, nullptr);
     }
     if (version < 4)

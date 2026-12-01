@@ -289,6 +289,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     {
         seenKicks = in.kickCount;
         seenHats = in.hatCount;
+        seenDropCues = in.dropCount;
         first = false;
     }
 
@@ -318,6 +319,16 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             ++strobeFlashes;
         }
     }
+    // Drop cue (appli) : rafale STROBE DROP pendant une mesure, quelle que soit l'ambiance
+    if (in.dropCount != seenDropCues)
+    {
+        if (in.dropBurst)
+        {
+            ++dropCount;
+            dropUntil = cueUntil = now + 4.0 * beatLen;
+        }
+        seenDropCues = in.dropCount;
+    }
     if (newHat)
         hatPulse = 1.0f;
     const float e = 0.45f * in.bands[0] + 0.35f * in.bands[1] + 0.2f * in.bands[2];
@@ -330,6 +341,8 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         style = (Style) (rig.lookStyle[(size_t) in.look - 1] - 1);
     const long long bar = (long long) std::floor (in.beats / 4.0);
     const bool inDrop = now < dropUntil;
+    if (now < cueUntil)
+        style = Style::drop;
     if (style == Style::autoStyle)
         style = inDrop ? Style::drop : (noKick ? Style::calm : ((bar / 8) % 2 == 0 ? Style::pulse : Style::chase));
     shownStyle = style;

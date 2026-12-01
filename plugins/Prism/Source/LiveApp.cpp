@@ -245,6 +245,168 @@ private:
     double flashUntil = 0.0;
 };
 
+/** Drop cues : break repéré, puis au retour du kick, look du drop, éclair et rafale des lumières. */
+class DropPage : public juce::Component, private juce::Timer
+{
+public:
+    explicit DropPage (PrismAudioProcessor& p) : processor (p)
+    {
+        help.setText ("Un break : plus de kick pendant quelques mesures, mais de la musique. Au retour du kick (le drop), "
+                      "Prism lance le look du drop pendant quelques mesures puis revient au look d'avant, "
+                      "avec un eclair et une rafale des lumieres (FLASH SAFE respecte).",
+                      juce::dontSendNotification);
+        help.setFont (monoFont (11.0f));
+        help.setColour (juce::Label::textColourId, colours::textDim);
+        help.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (help);
+
+        for (auto* b : { &enabledButton, &flashButton, &realignButton, &dropNowButton })
+        {
+            b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
+            b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
+            b->setColour (juce::TextButton::textColourOffId, colours::text);
+            b->setColour (juce::TextButton::textColourOnId, colours::highlight);
+            b->setWantsKeyboardFocus (false);
+            addAndMakeVisible (*b);
+        }
+        for (auto* b : { &enabledButton, &flashButton, &realignButton })
+            b->setClickingTogglesState (true);
+        enabledButton.setToggleState (processor.dropEnabled.load(), juce::dontSendNotification);
+        flashButton.setToggleState (processor.dropFlash.load(), juce::dontSendNotification);
+        realignButton.setToggleState (processor.dropRealign.load(), juce::dontSendNotification);
+        enabledButton.onClick = [this] { processor.dropEnabled.store (enabledButton.getToggleState()); };
+        flashButton.onClick = [this] { processor.dropFlash.store (flashButton.getToggleState()); };
+        realignButton.onClick = [this] { processor.dropRealign.store (realignButton.getToggleState()); };
+        enabledButton.setTooltip ("Detecter les drops tout seul (sinon : seulement le bouton ou le pad MIDI DROP)");
+        flashButton.setTooltip ("Eclair des visuels et rafale STROBE DROP des lumieres pendant une mesure");
+        realignButton.setTooltip ("Le drop tombe sur un « 1 » : on recale les mesures dessus (pas en LINK, qui donne deja les mesures)");
+        dropNowButton.setTooltip ("Lancer le drop maintenant (aussi au pad MIDI : DROP (A LA MAIN))");
+        dropNowButton.onClick = [this] { processor.triggerDrop(); };
+
+        breakBox.addItemList ({ "1 MESURE", "2 MESURES", "4 MESURES", "8 MESURES" }, 1);
+        breakBox.setSelectedId (indexOf (breakChoices, processor.dropBreakBars.load()) + 1, juce::dontSendNotification);
+        breakBox.onChange = [this] { processor.dropBreakBars.store (breakChoices[(size_t) breakBox.getSelectedId() - 1]); };
+        breakBox.setTooltip ("Combien de temps sans kick avant d'attendre un drop (un simple trou de 1 temps ne compte pas)");
+        lookBox.addItem ("GARDER LE LOOK", 1);
+        for (int i = 1; i <= PrismAudioProcessor::numLooks; ++i)
+            lookBox.addItem ("LOOK " + juce::String (i) + (processor.hasLook (i) ? "" : "  (VIDE)"), i + 1);
+        lookBox.setSelectedId (processor.dropLook.load() + 1, juce::dontSendNotification);
+        lookBox.onChange = [this] { processor.dropLook.store (lookBox.getSelectedId() - 1); };
+        lookBox.setTooltip ("Le look a lancer sur le drop (memorise-le d'abord dans LOOKS : un look vide est ignore)");
+        barsBox.addItemList ({ "4 MESURES", "8 MESURES", "16 MESURES", "32 MESURES" }, 1);
+        barsBox.setSelectedId (indexOf (barsChoices, processor.dropBars.load()) + 1, juce::dontSendNotification);
+        barsBox.onChange = [this] { processor.dropBars.store (barsChoices[(size_t) barsBox.getSelectedId() - 1]); };
+        barsBox.setTooltip ("Duree du look du drop, puis retour au look d'avant (sauf si tu en as choisi un autre entre-temps)");
+        for (auto* c : { &breakBox, &lookBox, &barsBox })
+        {
+            c->setWantsKeyboardFocus (false);
+            addAndMakeVisible (*c);
+        }
+        for (auto* l : { &breakLabel, &lookLabel, &barsLabel, &stateLabel })
+        {
+            l->setFont (monoFont (11.0f, true));
+            l->setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (*l);
+        }
+        breakLabel.setText ("BREAK", juce::dontSendNotification);
+        lookLabel.setText ("LOOK DU DROP", juce::dontSendNotification);
+        barsLabel.setText ("PENDANT", juce::dontSendNotification);
+        stateLabel.setFont (monoFont (13.0f, true));
+        stateLabel.setJustificationType (juce::Justification::centred);
+
+        seenDrops = processor.dropCount.load();
+        setSize (480, 330);
+        startTimerHz (15);
+        timerCallback();
+    }
+    ~DropPage() override { stopTimer(); }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        g.setColour (colours::outline);
+        g.drawRect (stateLabel.getBounds());
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12);
+        help.setBounds (r.removeFromTop (58));
+        r.removeFromTop (6);
+        auto line = [&r] { auto l = r.removeFromTop (28); r.removeFromTop (6); return l; };
+        auto l1 = line();
+        enabledButton.setBounds (l1.removeFromLeft (l1.getWidth() / 2 - 3));
+        l1.removeFromLeft (6);
+        dropNowButton.setBounds (l1);
+        auto l2 = line();
+        breakLabel.setBounds (l2.removeFromLeft (120));
+        breakBox.setBounds (l2);
+        auto l3 = line();
+        lookLabel.setBounds (l3.removeFromLeft (120));
+        lookBox.setBounds (l3);
+        auto l4 = line();
+        barsLabel.setBounds (l4.removeFromLeft (120));
+        barsBox.setBounds (l4);
+        auto l5 = line();
+        flashButton.setBounds (l5.removeFromLeft (l5.getWidth() / 2 - 3));
+        l5.removeFromLeft (6);
+        realignButton.setBounds (l5);
+        r.removeFromTop (4);
+        stateLabel.setBounds (r.removeFromTop (32));
+    }
+
+private:
+    static constexpr std::array<int, 4> breakChoices { 1, 2, 4, 8 }, barsChoices { 4, 8, 16, 32 };
+    static int indexOf (const std::array<int, 4>& a, int v)
+    {
+        for (size_t i = 0; i < a.size(); ++i)
+            if (a[i] == v)
+                return (int) i;
+        return 1;
+    }
+
+    void timerCallback() override
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        if (const int d = processor.dropCount.load(); d != seenDrops)
+        {
+            seenDrops = d;
+            dropShownUntil = now + 2.0;
+        }
+        juce::String text;
+        auto colour = colours::textDim;
+        if (now < dropShownUntil)
+        {
+            text = "DROP !";
+            colour = colours::highlight;
+        }
+        else if (! processor.dropEnabled.load())
+            text = "DETECTION COUPEE (BOUTON / PAD SEULEMENT)";
+        else
+            switch ((prism::DropDetector::State) processor.dropState.load())
+            {
+                case prism::DropDetector::State::armed:
+                    text = "BREAK : LE PROCHAIN KICK EST LE DROP";
+                    colour = colours::accentBright;
+                    break;
+                case prism::DropDetector::State::waiting: text = "PLUS DE KICK..."; break;
+                case prism::DropDetector::State::playing: text = "A L'ECOUTE"; break;
+            }
+        if (text != stateLabel.getText())
+            stateLabel.setText (text, juce::dontSendNotification);
+        stateLabel.setColour (juce::Label::textColourId, colour);
+        stateLabel.setColour (juce::Label::backgroundColourId, now < dropShownUntil ? colours::accent : juce::Colours::transparentBlack);
+    }
+
+    PrismAudioProcessor& processor;
+    juce::Label help, breakLabel, lookLabel, barsLabel, stateLabel;
+    juce::TextButton enabledButton { "DETECTION AUTO" }, flashButton { "ECLAIR + RAFALE" }, realignButton { "DROP = TEMPS 1" },
+        dropNowButton { "DROP MAINTENANT" };
+    juce::ComboBox breakBox, lookBox, barsBox;
+    int seenDrops = 0;
+    double dropShownUntil = 0.0;
+};
+
 /** Barre LIVE : entrée audio et vu-mètre (1re ligne), tempo (2e ligne). */
 class LiveBar : public juce::Component, private juce::Timer
 {
@@ -254,7 +416,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &lightsButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &audioButton, &lightsButton, &dropButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -327,6 +489,8 @@ public:
         learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / precedent, STROBE (tenu), BLACKOUT, TEMPS 1. "
                                 "Clique APPRENDRE puis appuie sur le pad du controleur.");
         learnButton.onClick = [this] { showMidiMap(); };
+        dropButton.setTooltip ("Drops : au retour du kick apres un break, look du drop, eclair et rafale des lumieres");
+        dropButton.onClick = [this] { showDrops(); };
 
         startTimerHz (30);
         applySource();
@@ -341,6 +505,18 @@ public:
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (new AudioSettings (deviceManager));
         o.dialogTitle = "PRISM LIVE - Entree audio";
+        o.dialogBackgroundColour = colours::panel;
+        o.escapeKeyTriggersCloseButton = true;
+        o.useNativeTitleBar = true;
+        o.resizable = false;
+        o.launchAsync();
+    }
+
+    void showDrops()
+    {
+        juce::DialogWindow::LaunchOptions o;
+        o.content.setOwned (new DropPage (processor));
+        o.dialogTitle = "PRISM LIVE - Drops";
         o.dialogBackgroundColour = colours::panel;
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;
@@ -415,6 +591,8 @@ public:
         audioButton.setBounds (r.removeFromLeft (125));
         r.removeFromLeft (6);
         lightsButton.setBounds (r.removeFromLeft (110));
+        r.removeFromLeft (6);
+        dropButton.setBounds (r.removeFromLeft (110));
         r.removeFromLeft (10);
         meter.setBounds (r.removeFromRight (180).reduced (0, 3));
         r.removeFromRight (10);
@@ -571,20 +749,32 @@ private:
             learnButton.setButtonText (padText);
         learnButton.setToggleState (learning || nowSec < midiShownUntil, juce::dontSendNotification);
 
+        // Drops : prêt (break en cours), ou drop qui vient de tomber
+        if (const int drops = processor.dropCount.load(); drops != seenDrops)
+        {
+            seenDrops = drops;
+            dropShownUntil = nowSec + 2.0;
+        }
+        const bool armed = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
+        const juce::String dropText = nowSec < dropShownUntil ? "DROP !" : (armed ? "DROP PRET" : "DROPS...");
+        if (dropButton.getButtonText() != dropText)
+            dropButton.setButtonText (dropText);
+        dropButton.setToggleState (nowSec < dropShownUntil || armed, juce::dontSendNotification);
+
         repaint (beatArea);
     }
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
     InputMeter meter;
     juce::Slider bpm { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Rectangle<int> titleArea, beatArea;
-    int shownSource = -1, seenMidiCount = 0;
-    double midiShownUntil = 0.0;
+    int shownSource = -1, seenMidiCount = 0, seenDrops = 0;
+    double midiShownUntil = 0.0, dropShownUntil = 0.0;
 };
 
 /** Contenu de la fenêtre : barre LIVE + interface du plugin mise à l'échelle. */
