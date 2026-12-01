@@ -11,3 +11,9 @@ if(WIN32)
     target_include_directories(PrismVideoCheck PRIVATE Source)
     target_link_libraries(PrismVideoCheck PRIVATE mfplat mfreadwrite mfuuid ole32 ravie_build_flags)
 endif()
+
+# PRISM LIVE : l'appli autonome (DJ sets, VJing). Même code que le VST3, avec notre propre
+# fenêtre (Source/LiveApp.cpp) à la place de la fenêtre standalone de JUCE.
+target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp)
+target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+set_target_properties(Prism_Standalone PROPERTIES OUTPUT_NAME "RAVIE Prism Live")

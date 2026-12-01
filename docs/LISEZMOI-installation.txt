@@ -864,6 +864,34 @@ LISTEN          Ce que PRISM entend : voyants KICK et HATS, énergie SUB, LOW, M
 
 Il faut une carte graphique compatible OpenGL 3.2 (tous les PC de moins de 10 ans environ).
 
+PRISM LIVE - Prism sans Ableton (DJ sets, VJing)
+------------------------------------------------
+« RAVIE Prism Live » est PRISM en appli autonome : il écoute une entrée de ta carte son (la
+sortie de la table de mixage) et affiche les mêmes visuels, sans Ableton. Il est installé
+dans C:\Program Files\RAVIE (menu Démarrer > RAVIE). Avec le zip : lance
+« RAVIE Prism Live.exe » directement.
+
+Brancher : sortie REC OUT / BOOTH / MASTER 2 de la table -> entrée ligne de la carte son.
+PRISM n'envoie aucun son : rien ne repart vers les enceintes.
+
+BARRE LIVE (en haut de la fenêtre)
+  ENTREE AUDIO... Carte son et canaux d'entrée (s'ouvre tout seul au premier lancement),
+                  appareils MIDI. Les contrôleurs MIDI branchés sont activés d'office :
+                  les notes choisissent la scène comme dans Ableton.
+  Vu-mètre        Le niveau qui arrive. « PAS DE SIGNAL » : rien depuis 3 secondes
+                  (mauvaise entrée, câble, volume REC OUT à zéro).
+  BPM             Tempo du set : les changements de scène et d'image toutes les N mesures
+                  le suivent. - / + = 1 BPM, glisser pour régler finement, double-clic
+                  pour taper une valeur.
+  TEMPS 1         Clique sur le premier temps d'une mesure : PRISM se recale dessus.
+  4 points        Les temps de la mesure (le blanc = le temps 1).
+
+Le reste est l'interface du plugin, réduite pour tenir dans la fenêtre. PLEIN ECRAN envoie
+les visuels sur l'écran choisi (vidéoprojecteur) ; F11 met la fenêtre de contrôle en plein
+écran. Les réglages, looks, images et la carte son sont gardés d'une fois sur l'autre
+(sauvegarde toutes les 20 secondes : un plantage ne fait pas tout perdre). L'écran ne se
+met pas en veille tant que Prism Live est ouvert.
+
 
 =========================================================================================
 GRIND - distorsion hardcore multibande

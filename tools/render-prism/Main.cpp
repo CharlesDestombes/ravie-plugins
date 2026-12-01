@@ -401,6 +401,49 @@ int main (int argc, char* argv[])
         check (lines.size() == 8 && lines[0] == "DJ CHARLES" && lines[1] == "HARDCORE NIGHT", "textes multiples : " + lines.joinIntoString (" | "));
     }
 
+    // Version live (appli autonome) : horloge interne au tempo réglé, sortie muette, crête d'entrée, tempo sauvegardé
+    {
+        juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+        PrismAudioProcessor live;
+        juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+        const double sr = 48000.0;
+        live.setRateAndBufferSizeDetails (sr, 512);
+        live.prepareToPlay (sr, 512);
+        live.liveBpm.store (150.0);
+        juce::AudioBuffer<float> buf (2, 512);
+        juce::MidiBuffer midi;
+        bool silentOut = true;
+        float peak = 0.0f;
+        for (int b = 0; b < 375; ++b) // 4 s
+        {
+            for (int i = 0; i < 512; ++i)
+                buf.setSample (0, i, 0.5f * std::sin ((float) (b * 512 + i) * 0.05f)), buf.setSample (1, i, buf.getSample (0, i));
+            live.processBlock (buf, midi);
+            silentOut = silentOut && buf.getMagnitude (0, 512) == 0.0f && buf.getMagnitude (1, 512) == 0.0f;
+            peak = juce::jmax (peak, live.inputPeak.exchange (0.0f));
+        }
+        const double beats = live.livePpq.load(); // 4 s à 150 BPM = 10 temps
+        const bool clockOk = std::abs (beats - 10.0) < 0.05 && live.hostPlaying.load() && std::abs (live.hostBpm.load() - 150.0) < 1e-9;
+        for (int b = 0; b < 60; ++b) // + 1,25 temps : 11,25 -> la mesure la plus proche commence à 12
+            live.processBlock (buf, midi);
+        live.liveDownbeat.store (true);
+        live.processBlock (buf, midi);
+        const bool downbeatOk = std::abs (live.hostPpq.load() - 12.0) < 1e-9;
+        juce::MemoryBlock mb;
+        live.getStateInformation (mb);
+        juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+        PrismAudioProcessor reopened;
+        juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+        reopened.setStateInformation (mb.getData(), (int) mb.getSize());
+        PrismAudioProcessor plugin; // le VST3 : rien ne change (son intact, horloge d'Ableton)
+        juce::MemoryBlock pmb;
+        plugin.getStateInformation (pmb);
+        const bool pluginClean = ! plugin.isLive() && ! juce::String::fromUTF8 ((const char*) pmb.getData(), (int) pmb.getSize()).contains ("livebpm");
+        check (clockOk && silentOut && peak > 0.45f && downbeatOk && std::abs (reopened.liveBpm.load() - 150.0) < 1e-9 && pluginClean,
+               "live : horloge " + juce::String (beats, 3) + " temps en 4 s a 150 BPM, sortie muette, crete " + juce::String (peak, 2)
+                   + ", recalage temps 1, tempo sauvegarde");
+    }
+
     // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
     auto imageDir = outDir.getChildFile ("images-test");
     imageDir.deleteRecursively();

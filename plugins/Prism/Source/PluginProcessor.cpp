@@ -149,7 +149,25 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     }
     ringWrite.store (w, std::memory_order_release);
 
-    const auto host = ravie::ui::HostPosition::read (getPlayHead());
+    auto host = ravie::ui::HostPosition::read (getPlayHead());
+    if (isLive())
+    {
+        // Appli autonome : horloge interne, toujours « en lecture »
+        float peak = 0.0f;
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            peak = juce::jmax (peak, buffer.getMagnitude (ch, 0, n));
+        if (peak > inputPeak.load (std::memory_order_relaxed))
+            inputPeak.store (peak, std::memory_order_relaxed);
+
+        double ppq = livePpq.load (std::memory_order_relaxed);
+        if (liveDownbeat.exchange (false))
+            ppq = std::round (ppq / 4.0) * 4.0; // maintenant = temps 1 (mesure la plus proche)
+        host.playing = true;
+        host.bpm = juce::jlimit (40.0, 250.0, liveBpm.load (std::memory_order_relaxed));
+        host.ppq = ppq;
+        host.ppqBar = std::floor (ppq / 4.0) * 4.0;
+        livePpq.store (ppq + n / currentSampleRate.load() * host.bpm / 60.0, std::memory_order_relaxed);
+    }
     hostPpq.store (host.ppq);
     hostBpm.store (host.bpm);
     hostPlaying.store (host.playing);
@@ -171,6 +189,10 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             snap.params[(size_t) i] = params[i]->getValue();
         recorder.process (left, right, n, currentSampleRate.load(), snap, isNonRealtime());
     }
+
+    // Appli autonome : on écoute la table de mixage sans rien renvoyer vers les enceintes
+    if (isLive())
+        buffer.clear();
 }
 
 juce::StringArray PrismAudioProcessor::getParameterIds() const
@@ -411,6 +433,8 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
     state.setProperty ("version", 5, nullptr);
+    if (isLive())
+        state.setProperty ("livebpm", liveBpm.load(), nullptr);
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -434,6 +458,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2) puis 8 (v3), il est maintenant à 10
     const int version = (int) state.getProperty ("version", 1);
+    if (state.hasProperty ("livebpm"))
+    {
+        liveBpm.store (juce::jlimit (40.0, 250.0, (double) state.getProperty ("livebpm")));
+        state.removeProperty ("livebpm", nullptr);
+    }
     if (version < 4)
         for (auto child : state)
             if (child.getProperty ("id").toString() == "scene")

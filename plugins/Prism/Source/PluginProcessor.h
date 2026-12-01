@@ -61,6 +61,18 @@ public:
 
     /** Position estimée maintenant (en noires), extrapolée entre deux blocs audio. */
     double currentPpq() const noexcept;
+    // --- Version live (Prisme en appli autonome) : pas d'Ableton, une horloge interne ---
+    /** Vrai dans l'appli autonome : horloge interne et sortie audio coupée (on écoute seulement). */
+    bool isLive() const noexcept { return wrapperType == wrapperType_Standalone; }
+    /** Tempo de l'horloge interne (BPM). */
+    std::atomic<double> liveBpm { 124.0 };
+    /** Position de l'horloge interne (noires), avancée à chaque bloc audio. */
+    std::atomic<double> livePpq { 0.0 };
+    /** Demande de recaler l'horloge : le prochain bloc tombe sur un temps 1 (début de mesure). */
+    std::atomic<bool> liveDownbeat { false };
+    /** Crête du signal entrant (le vu-mètre la relâche). */
+    std::atomic<float> inputPeak { 0.0f };
+
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
     std::atomic<double> hostPpqEnd { 0.0 };
