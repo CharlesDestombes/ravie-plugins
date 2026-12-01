@@ -1224,6 +1224,7 @@ Pas besoin de compiler soi-même :
   `git tag v0.1.0 && git push origin v0.1.0` (compile Windows + Mac et crée la release).
 
 Instructions d'installation : [`docs/LISEZMOI-installation.txt`](docs/LISEZMOI-installation.txt).
+Prism Live (appli autonome, DMX, MIDI, mapping) : [`docs/PRISM-LIVE-guide-de-test.md`](docs/PRISM-LIVE-guide-de-test.md).
 
 ## Structure
 
