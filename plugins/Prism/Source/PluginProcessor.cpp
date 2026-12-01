@@ -53,13 +53,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     for (int i = 1; i <= numLooks; ++i)
         lookChoices.add ("LOOK " + String (i));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "look", 1 }, "Look", lookChoices, 0));
+    // v6 : réaction par bandes (basses qui déforment, médiums qui colorent, aigus qui scintillent)
+    number ("bands", "Band FX", 0.4f);
     return layout;
 }
 
 // Réglages qu'un look mémorise (INTENSITY, FADE, SENS, FLASH SAFE restent toujours manuels)
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
-    "overlay", "ovsize", "ovopacity", "textover", "textline"
+    "overlay", "ovsize", "ovopacity", "textover", "textline", "bands"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()

@@ -1250,6 +1250,23 @@ int main (int argc, char* argv[])
     pump (1200);
     check (view.framesRendered.load() > 10, "rendu OpenGL actif (" + juce::String (view.framesRendered.load()) + " images en 2 s)");
 
+    // Transition de DROP : zoom + onde de choc, qui retombe en une mesure environ
+    {
+        setP (proc, "scene", 0.0f);
+        pump (300);
+        proc.dropFlashNow.store (true);
+        proc.dropCount.fetch_add (1);
+        pump (120);
+        const float peak = view.dropFxLevel.load();
+        view.requestCapture (outDir.getChildFile ("prism-drop.png"));
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (20);
+        pump (2500);
+        const float after = view.dropFxLevel.load();
+        proc.dropFlashNow.store (false);
+        check (peak > 0.5f && after < 0.1f, "transition de drop : " + juce::String (peak, 2) + " au drop, " + juce::String (after, 2) + " 2,5 s apres");
+    }
+
     // Limite de flashs : 8 kicks par seconde pendant 3 s
     {
         setP (proc, "scene", 0.0f);

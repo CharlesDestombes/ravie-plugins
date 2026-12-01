@@ -609,7 +609,10 @@ void VisualView::updateDrive (double now, float dt)
     {
         // Un « drop » : le kick revient après au moins 1,5 s de silence du kick
         if (now - lastKickTime > 1.5 && lastKickTime > 0.0)
+        {
             ++dropCount;
+            drive.dropFx = 1.0f; // transition de drop (zoom, onde de choc)
+        }
         lastKickTime = now;
         const float s = f.kickStrength.load();
         drive.kickStrength = s;
@@ -629,6 +632,7 @@ void VisualView::updateDrive (double now, float dt)
         if (seenDropCues >= 0 && processor.dropFlashNow.load())
         {
             drive.flash = juce::jmax (drive.flash, safe ? 0.6f : 1.0f);
+            drive.dropFx = 1.0f;
             if (now - lastKickTime > 0.05) // drop à la main, sans kick : il compte comme un éclair
                 drive.lastFlash = now;
         }
@@ -642,6 +646,12 @@ void VisualView::updateDrive (double now, float dt)
 
     drive.move *= std::exp (-dt / 0.12f);
     drive.flash *= std::exp (-dt / 0.09f);
+    {
+        // La transition de drop dure environ une mesure
+        const double bpm = juce::jlimit (60.0, 220.0, processor.hostBpm.load());
+        drive.dropFx *= std::exp (-dt / (float) (0.9 * 60.0 / bpm));
+        dropFxLevel.store (drive.dropFx);
+    }
     drive.hat *= std::exp (-dt / 0.07f);
     for (int b = 0; b < numBands; ++b)
     {
@@ -1301,6 +1311,12 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uHue", get ("hue") * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uFade", get ("fade"));
+    f1 (*postProg, "uBandFx", get ("bands"));
+    f1 (*postProg, "uLow", juce::jmax (drive.bands[0], drive.bands[1]));
+    f1 (*postProg, "uMidE", drive.bands[2]);
+    f1 (*postProg, "uHighE", juce::jmax (drive.bands[3], drive.bands[4]));
+    f1 (*postProg, "uDropFx", drive.dropFx);
+    f1 (*postProg, "uSafe", processor.value ("safe") > 0.5f ? 1.0f : 0.0f);
     // Mapping vidéo : seulement sur l'écran du plein écran (pas l'aperçu ni l'export)
     {
         const bool mapOutput = mappingOutput && target == nullptr;

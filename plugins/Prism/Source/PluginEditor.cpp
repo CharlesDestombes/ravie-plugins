@@ -484,6 +484,9 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     trailsKnob.attach (*this, s, "trails", "TRAILS");
     intensityKnob.attach (*this, s, "intensity", "INTENSITY");
     hueKnob.attach (*this, s, "hue", "HUE");
+    bandsKnob.attach (*this, s, "bands", "BANDS");
+    bandsKnob.slider.setTooltip ("Reaction par bandes : les basses deforment l'image, les mediums font tourner les couleurs, "
+                                 "les aigus font scintiller (0 % = aucune)");
     hueKnob.slider.setTooltip ("Fait tourner toutes les couleurs de la palette (0 % = couleurs d'origine)");
     safeToggle.attach (*this, s, "safe", "FLASH SAFE");
     sensKnob.slider.setTooltip ("Sensibilite de la detection : plus haut = des coups plus faibles font reagir les visuels");
@@ -1060,14 +1063,15 @@ void PrismAudioProcessorEditor::resized()
         paletteChoice.setBounds (r.removeFromLeft (170));
     }
     area.removeFromLeft (10);
-    reactPanel = area.removeFromLeft (44 + 5 * kw);
+    constexpr int rkw = 62; // 6 potards dans REACT
+    reactPanel = area.removeFromLeft (44 + 6 * rkw);
     {
         auto r = panelInner (reactPanel);
-        for (auto* k : { &sensKnob, &speedKnob, &trailsKnob, &intensityKnob, &hueKnob })
-            k->setBounds (r.removeFromLeft (kw));
+        for (auto* k : { &sensKnob, &speedKnob, &trailsKnob, &intensityKnob, &hueKnob, &bandsKnob })
+            k->setBounds (r.removeFromLeft (rkw));
     }
     area.removeFromLeft (10);
-    stagePanel = area.removeFromLeft (230);
+    stagePanel = area.removeFromLeft (212);
     {
         auto r = stagePanel.reduced (22, 8).withTrimmedTop (18);
         safeToggle.button.setBounds (r.removeFromTop (28));

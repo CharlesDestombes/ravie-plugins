@@ -59,6 +59,8 @@ uniform float uMap, uMapEdit;
 uniform mat3 uInvMap;
 uniform vec2 uC0, uC1, uC2, uC3; // coins à l'écran (haut gauche, haut droite, bas droite, bas gauche)
 uniform float uMapActive;        // coin sélectionné (0..3)
+// Réaction par bandes (BANDS) et transition de drop
+uniform float uBandFx, uLow, uMidE, uHighE, uDropFx, uSafe;
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -81,14 +83,42 @@ void main()
         mask = s.z > 0.0 ? smoothstep (0.0, 1.5 / min (uRes.x, uRes.y), edge) : 0.0;
         uv = clamp (uv, 0.0, 1.0);
     }
-    vec2 d = (uv - 0.5) * uAberr;
+    vec2 uvMap = uv;
+    // Basses : l'image respire (zoom et léger bombé) ; drop : coup de zoom qui se relâche en une mesure
+    {
+        vec2 c = uv - 0.5;
+        float r2 = dot (c, c);
+        float punch = 0.07 * uBandFx * uLow + 0.22 * uDropFx * uDropFx;
+        c *= (1.0 - punch) * (1.0 - 0.18 * uBandFx * uLow * r2);
+        uv = clamp (c + 0.5, 0.0, 1.0);
+    }
+    float aberr = uAberr + 0.03 * uDropFx;
+    vec2 d = (uv - 0.5) * aberr;
     vec3 col = vec3 (texture2D (uTex, uv + d).r, texture2D (uTex, uv).g, texture2D (uTex, uv - d).b);
     // MULTI : un arc-en-ciel qui traverse l'écran en diagonale et tourne lentement
     if (uRainbow > 0.5)
         col = max (hueRotate (col, 6.2831853 * (0.45 * uv.x + 0.3 * uv.y) + uHueShift * 0.5), 0.0);
     if (uHue > 0.001)
         col = max (hueRotate (col, uHue), 0.0);
+    // Médiums : les couleurs tournent un peu avec l'énergie
+    if (uBandFx > 0.001)
+        col = max (hueRotate (col, 1.2 * uBandFx * uMidE), 0.0);
     col += col * uFlash * 0.6 + vec3 (uFlash * 0.06);
+    // Aigus : étincelles fines (jamais un flash de tout l'écran)
+    if (uBandFx * uHighE > 0.02)
+    {
+        vec2 cell = floor (uv * uRes / 3.0);
+        float h = fract (sin (dot (cell + floor (uTime * 24.0), vec2 (91.7, 37.3))) * 43758.5453);
+        col += vec3 (step (1.0 - 0.012 * uBandFx * uHighE, h)) * 0.9;
+    }
+    // Drop : onde de choc qui part du centre
+    if (uDropFx > 0.01)
+    {
+        vec2 q0 = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
+        float radius = (1.0 - uDropFx) * 1.3;
+        float ring = exp (-pow ((length (q0) - radius) * 18.0, 2.0)) * uDropFx;
+        col += ring * (uSafe > 0.5 ? 0.35 : 0.8) * vec3 (1.0);
+    }
     vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
     col *= smoothstep (1.25, 0.35, length (q));
     col *= 0.94 + 0.06 * sin (uv.y * uRes.y * 1.5708);
@@ -99,7 +129,7 @@ void main()
     if (uMapEdit > 0.5)
     {
         // Réglage du mapping : grille 8 x 8 sur la surface, coins à attraper
-        vec2 g = abs (fract (uv * 8.0 + 0.5) - 0.5) / fwidth (uv * 8.0);
+        vec2 g = abs (fract (uvMap * 8.0 + 0.5) - 0.5) / fwidth (uvMap * 8.0);
         float line = (1.0 - clamp (min (g.x, g.y), 0.0, 1.0)) * mask;
         col = mix (col, vec3 (1.0), 0.45 * line);
         vec2 px = vUv * uRes;

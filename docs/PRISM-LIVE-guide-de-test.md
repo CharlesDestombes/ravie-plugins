@@ -52,6 +52,8 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 - **Scènes** : panneau SCENE, ou touches **1 à 0**. **A** active AUTO, qui change de scène toutes les N mesures.
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
+- **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
+- **Transition de DROP** : à chaque drop (retour du kick après un break, ou drop cue), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
 - **Raccourcis clavier** :
   - flèches gauche / droite : SPEED ;
   - flèches haut / bas : INTENSITY ;
@@ -244,7 +246,8 @@ Clique **DROPS...** dans la barre LIVE.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
-- [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick. Le look du drop tient N mesures puis on revient au look d'avant.
+- [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
+- [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
 
 ---
 

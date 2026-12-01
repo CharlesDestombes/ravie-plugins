@@ -42,6 +42,7 @@ constexpr int multiPalette = 6;
 struct Drive
 {
     float move = 0.0f, flash = 0.0f, hat = 0.0f, kickStrength = 0.0f;
+    float dropFx = 0.0f; // transition de drop : 1 au drop, retombe en une mesure
     std::array<float, numBands> bands {};
     double time = 0.0, lastFlash = -10.0;
     uint32_t seenKicks = 0, seenHats = 0;
@@ -134,6 +135,7 @@ public:
     /** Scène affichée en ce moment (utile en mode AUTO). */
     std::atomic<int> shownScene { 0 };
     std::atomic<int> framesRendered { 0 };
+    std::atomic<float> dropFxLevel { 0.0f }; // transition de drop en cours (tests)
     /** Vrai si la carte graphique n'a pas OpenGL 3.2 (rien n'est dessiné). */
     std::atomic<bool> glUnavailable { false };
     std::atomic<int> flashCount { 0 }; // flashs de lumière déclenchés (vérification de la limite)
