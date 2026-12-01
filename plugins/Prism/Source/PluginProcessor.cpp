@@ -68,6 +68,7 @@ PrismAudioProcessor::PrismAudioProcessor()
       juce::Thread ("Prism images"),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
+    remoteCode.store (juce::Random::getSystemRandom().nextInt (juce::Range<int> (1000, 10000)));
     for (size_t i = 0; i < lookParamIds.size(); ++i)
         lookRaw[i] = apvts.getRawParameterValue (lookParamIds[i]);
     lookParam = apvts.getRawParameterValue ("look");
@@ -799,6 +800,9 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             steps.add (juce::String (setlist[(size_t) i].load()) + ":" + setlistNames[i].replace (",", " ").replace (":", " "));
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
+        state.setProperty ("remote", remoteEnabled.load(), nullptr);
+        state.setProperty ("remoteport", remotePort.load(), nullptr);
+        state.setProperty ("remotecode", remoteCode.load(), nullptr);
         state.setProperty ("dropcue", juce::StringArray { juce::String ((int) dropEnabled.load()), juce::String (dropLook.load()),
                                                           juce::String (dropBars.load()), juce::String (dropBreakBars.load()),
                                                           juce::String ((int) dropFlash.load()), juce::String ((int) dropRealign.load()) }
@@ -860,20 +864,25 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         }
         {
             const auto steps = juce::StringArray::fromTokens (state.getProperty ("setlist").toString(), ",", "");
-            setlistNames.clear();
+            juce::StringArray names;
             int n = 0;
             for (const auto& step : steps)
             {
                 if (n >= maxSetlist || step.isEmpty())
                     continue;
                 setlist[(size_t) n].store (juce::jlimit (1, numLooks, step.upToFirstOccurrenceOf (":", false, false).getIntValue()));
-                setlistNames.add (step.fromFirstOccurrenceOf (":", false, false));
+                names.add (step.fromFirstOccurrenceOf (":", false, false));
                 ++n;
             }
+            setSetlistNames (names);
             setlistLength.store (n);
             setlistPos.store (juce::jlimit (-1, n - 1, (int) state.getProperty ("setlistpos", -1)));
+            remoteEnabled.store ((bool) state.getProperty ("remote", false));
+            remotePort.store (juce::jlimit (1024, 65535, (int) state.getProperty ("remoteport", 8080)));
+            if (const int code = (int) state.getProperty ("remotecode", 0); code >= 1000 && code <= 9999)
+                remoteCode.store (code);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode" })
             state.removeProperty (id, nullptr);
     }
     // Mapping vidéo du plein écran

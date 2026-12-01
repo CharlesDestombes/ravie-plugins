@@ -7,6 +7,7 @@
 #include "VideoExport.h"
 #include "DmxOutput.h"
 #include "LiveStage.h"
+#include "RemoteControl.h"
 #include "Lights.h"
 #include "SerialPort.h"
 
@@ -697,6 +698,54 @@ int main (int argc, char* argv[])
             const auto lines = prism::live::runChecks (*proc, nullptr, nullptr);
             const bool checks = lines.size() >= 6 && lines[0].level == 2 && lines.back().name == "FLASH SAFE" && lines.back().level == 0;
             check (stepsOk && back && saved && checks, "setlist : SUIVANT au pad (look vide saute, arret au bout), PRECEDENT, sauvegarde ; verification");
+        }
+
+        // Télécommande sur téléphone : vrai serveur HTTP local, page, état JSON, actions, code exigé
+        {
+            auto proc = makeLive();
+            proc->storeLook (2);
+            proc->remoteCode.store (4321);
+            prism::live::RemoteServer server (*proc);
+            const bool started = server.start (0);
+            auto get = [&] (const juce::String& path)
+            {
+                juce::StreamingSocket s;
+                if (! s.connect ("127.0.0.1", server.getPort(), 2000))
+                    return juce::String();
+                const auto req = ("GET " + path + " HTTP/1.1\r\nHost: x\r\n\r\n").toStdString();
+                s.write (req.data(), (int) req.size());
+                juce::MemoryBlock data;
+                char buf[4096];
+                for (int i = 0; i < 100; ++i)
+                {
+                    if (s.waitUntilReady (true, 100) <= 0)
+                        continue;
+                    const int got = s.read (buf, sizeof (buf), false);
+                    if (got <= 0)
+                        break;
+                    data.append (buf, (size_t) got);
+                }
+                return data.toString();
+            };
+            const auto page = get ("/?code=4321");
+            const auto refused = get ("/api/action?code=1111&do=look&n=2");
+            const bool notChanged = proc->activeLook() == 0;
+            const auto done = get ("/api/action?code=4321&do=look&n=2");
+            const bool look2 = proc->activeLook() == 2;
+            get ("/api/action?code=4321&do=blackout");
+            const auto state = get ("/api/state?code=4321");
+            const bool ok = started && page.startsWith ("HTTP/1.1 200") && page.contains ("<html") && refused.startsWith ("HTTP/1.1 403")
+                            && notChanged && done.contains ("\"ok\":true") && look2 && proc->lightsBlackout.load()
+                            && state.contains ("\"look\":2") && state.contains ("\"blackout\":true") && server.urls().size() >= 0;
+            server.stop();
+            // QR code de l'adresse : taille d'un vrai QR (21 + 4k modules), coins de repérage noirs
+            int qrSize = 0;
+            const auto qr = prism::live::makeQr ("http://192.168.1.23:8080/?code=4321", qrSize);
+            const bool qrOk = qrSize >= 21 && (qrSize - 21) % 4 == 0 && qr.size() == (size_t) (qrSize * qrSize) && qr[0]
+                              && qr[(size_t) (qrSize - 1)] && qr[(size_t) ((qrSize - 1) * qrSize)] && ! qr[(size_t) (qrSize * qrSize - 1)];
+            check (qrOk, "telecommande : QR code de l'adresse (" + juce::String (qrSize) + " x " + juce::String (qrSize) + " modules)");
+            check (ok, "telecommande : page, code refuse (403), LOOK 2 et BLACKOUT depuis le telephone, etat JSON (port "
+                           + juce::String (server.getPort()) + ")");
         }
 
         // Pads MIDI des LOOKS, STROBE (tenu) et BLACKOUT : apprentissage, action, sauvegarde

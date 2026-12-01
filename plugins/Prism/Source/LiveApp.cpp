@@ -24,6 +24,7 @@
 #include "LightsWindow.h"
 #include "LinkClock.h"
 #include "LiveStage.h"
+#include "RemoteControl.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -417,7 +418,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &phoneButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -498,6 +499,8 @@ public:
         stageButton.onClick = [this] { if (onStageMode) onStageMode(); };
         checkButton.setTooltip ("Verification : entree audio, tempo, boitier DMX, controleur MIDI, projecteur, looks");
         checkButton.onClick = [this] { if (onCheck) onCheck(); };
+        phoneButton.setTooltip ("Telecommande sur telephone (meme wifi) : looks, setlist, blackout, strobe, drop, tap");
+        phoneButton.onClick = [this] { if (onPhone) onPhone(); };
 
         startTimerHz (30);
         applySource();
@@ -505,7 +508,7 @@ public:
     ~LiveBar() override { stopTimer(); }
 
     /** Ouvre la page Lumières, bascule le mode SCENE, ouvre la vérification (fournis par l'appli). */
-    std::function<void()> onLights, onStageMode, onCheck;
+    std::function<void()> onLights, onStageMode, onCheck, onPhone;
     void setStageMode (bool on) { stageButton.setToggleState (on, juce::dontSendNotification); }
 
     void showAudioSettings()
@@ -634,6 +637,8 @@ public:
         beatArea = r.removeFromLeft (64);
         r.removeFromLeft (8);
         learnButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 64));
+        r.removeFromRight (6);
+        phoneButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 70));
         r.removeFromRight (6);
         const bool audio = shownSource == PrismAudioProcessor::sourceAudio;
         halfButton.setVisible (audio);
@@ -782,7 +787,7 @@ private:
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
     juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." },
-        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, phoneButton { "TELEPHONE..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -999,6 +1004,9 @@ public:
         link = createLinkClock();
         processor->externalClock.store (link.get());
         dmx = std::make_unique<prism::lights::DmxOutput> (*processor);
+        remote = std::make_unique<RemoteServer> (*processor);
+        if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
+            remote->start (0);
         window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);
         if (auto* content = window->getContent())
         {
@@ -1006,6 +1014,7 @@ public:
             bar.onLights = [this] { openLights(); };
             bar.onStageMode = [this] { toggleStage(); };
             bar.onCheck = [this] { showCheck(); };
+            bar.onPhone = [this] { if (remote != nullptr) showRemotePage (*proc(), *remote); };
         }
 
         // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours
@@ -1026,6 +1035,7 @@ public:
         save();
         lights.reset();
         window.reset();
+        remote.reset();
         dmx.reset(); // dernière trame envoyée, puis le port est fermé
         holder.reset(); // sauvegarde aussi les réglages audio
         appProperties.saveIfNeeded();
@@ -1089,6 +1099,7 @@ private:
     std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
     std::unique_ptr<juce::StandalonePluginHolder> holder;
     std::unique_ptr<prism::lights::DmxOutput> dmx;
+    std::unique_ptr<RemoteServer> remote;
     std::unique_ptr<MainWindow> window;
     std::unique_ptr<LightsWindow> lights;
 };

@@ -87,6 +87,16 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 > Pas d'aperçu du look suivant sur le portable avant de l'envoyer au projecteur : il faudrait un deuxième rendu des visuels. Le mode SCENE affiche son nom, pas son image.
 
+### Télécommande sur téléphone
+
+1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
+2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 8 LOOKS, OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé) et DROP.
+4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
+5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
+
+> Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte, au moins sur les réseaux privés. Sur le wifi d'un club, l'isolation entre appareils peut bloquer la page : passe alors par le partage de connexion du téléphone.
+
 ---
 
 ## 5. Le vidéoprojecteur : plein écran et mapping
@@ -230,6 +240,7 @@ Clique **DROPS...** dans la barre LIVE.
 **Setlist et mode SCENE**
 - [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
 - [ ] Mode SCENE (F2) : lisible de loin, les boutons LOOK, BLACKOUT et STROBE répondent.
+- [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
@@ -253,6 +264,7 @@ Clique **DROPS...** dans la barre LIVE.
 | Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
 | Un pad MIDI ne fait rien | Contrôleur coché dans ENTREE AUDIO... ? Assignation visible dans MIDI... ? Réapprends le pad. |
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
+| La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
 | Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` : envoie-le. |
 
