@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Analyzer.h"
+#include "TempoDetector.h"
 #include "TakeRecorder.h"
 
 #include <array>
@@ -72,6 +73,37 @@ public:
     std::atomic<bool> liveDownbeat { false };
     /** Crête du signal entrant (le vu-mètre la relâche). */
     std::atomic<float> inputPeak { 0.0f };
+
+    /** D'où vient le tempo : réglé à la main (et TAP), détecté dans le son, ou Ableton Link. */
+    enum LiveSource { sourceManual = 0, sourceAudio = 1, sourceLink = 2 };
+    std::atomic<int> liveSource { sourceManual };
+
+    /** Horloge extérieure (Ableton Link, fournie par l'appli). Appelée dans le fil audio. */
+    struct ExternalClock
+    {
+        virtual ~ExternalClock() = default;
+        /** Position (noires, mesures de 4 alignées) et tempo maintenant ; faux si personne d'autre n'est connecté. */
+        virtual bool read (double& beat, double& bpm) noexcept = 0;
+        virtual void setEnabled (bool) = 0;
+        virtual int numPeers() const noexcept = 0;
+    };
+    std::atomic<ExternalClock*> externalClock { nullptr };
+    /** Vrai quand le tempo vient vraiment de Link (au moins une autre appli connectée). */
+    std::atomic<bool> linkActive { false };
+
+    /** TAP : un appui = un temps. 2 appuis ou plus donnent le tempo ; chaque appui recale le temps. */
+    void tap() noexcept { tapRequestMs.store (juce::Time::getMillisecondCounterHiRes()); }
+    /** Pad MIDI du TAP : 0 = aucun, 0x100 + note, 0x200 + numéro de CC. */
+    std::atomic<int> tapMidi { 0 };
+    /** Le prochain message MIDI (note ou CC) devient le TAP. */
+    std::atomic<bool> learnTapMidi { false };
+    std::atomic<int> tapCount { 0 }; // nombre d'appuis de la série en cours (affichage)
+
+    /** Détection du tempo dans le son (toujours active dans l'appli, pour l'afficher). */
+    prism::TempoDetector tempoDetector;
+    std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
+    /** Le tempo détecté est-il calé (assez sûr et suivi par l'horloge) ? */
+    std::atomic<bool> detectedLocked { false };
 
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
@@ -150,6 +182,14 @@ public:
 
 private:
     void run() override; // chargement des images
+    void runLiveClock (const float* left, const float* right, int n, int midiTapOffset, double& ppq, double& bpm) noexcept;
+    void tapAt (long long sample, double& ppq, double& bpm) noexcept;
+    std::atomic<double> tapRequestMs { 0.0 };
+    long long liveSamples = 0;
+    std::array<long long, 8> taps {};
+    int numTaps = 0;
+    double jumpCandidate = 0.0;
+    int jumpVotes = 0;
     std::atomic<int> jumpEvent { -1 };
     std::array<std::array<std::atomic<float>, numLookParams>, numLooks> looks {};
     std::array<std::atomic<bool>, numLooks> lookUsed {};

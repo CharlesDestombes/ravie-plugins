@@ -444,6 +444,129 @@ int main (int argc, char* argv[])
                    + ", recalage temps 1, tempo sauvegarde");
     }
 
+    // Prism Live, tempo : détection dans le son, horloge qui se cale dessus, TAP au pad MIDI
+    {
+        const double sr = 48000.0;
+        // Boucle de batterie : kick sur les temps, charley sur les contretemps, basse sur le 2 et le 4
+        auto drums = [sr] (double bpm, double offsetSec, int sample) -> float
+        {
+            const double t = sample / sr - offsetSec;
+            if (t < 0.0)
+                return 0.0f;
+            const double beatLen = 60.0 / bpm;
+            const double inBeat = std::fmod (t, beatLen);
+            const auto beatIndex = (long long) (t / beatLen);
+            float x = 0.0f;
+            const double kickPhase = 2.0 * juce::MathConstants<double>::pi * (45.0 * inBeat + 60.0 * (1.0 - std::exp (-inBeat * 30.0)) / 30.0);
+            x += (float) (0.8 * std::exp (-inBeat * 9.0) * std::sin (kickPhase));
+            const double off = std::fmod (t + beatLen * 0.5, beatLen);
+            const uint32_t noise = (uint32_t) (sample * 1103515245u + 12345u);
+            x += (float) (0.15 * std::exp (-off * 60.0) * (((noise >> 16) & 0x7fff) / 16384.0 - 1.0));
+            if (beatIndex % 2 == 1)
+                x += (float) (0.2 * std::exp (-inBeat * 4.0) * std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t));
+            return x;
+        };
+        auto makeLive = []
+        {
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+            auto proc = std::make_unique<PrismAudioProcessor>();
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+            proc->setRateAndBufferSizeDetails (48000.0, 512);
+            proc->prepareToPlay (48000.0, 512);
+            return proc;
+        };
+        struct Case { double bpm, minBpm, offset; };
+        bool allOk = true;
+        juce::String report;
+        for (const auto& c : { Case { 128.0, 90.0, 0.13 }, Case { 150.0, 90.0, 0.31 }, Case { 174.0, 90.0, 0.05 }, Case { 200.0, 120.0, 0.2 } })
+        {
+            auto proc = makeLive();
+            proc->liveSource.store (PrismAudioProcessor::sourceAudio);
+            proc->tempoDetector.minBpm.store (c.minBpm);
+            proc->liveBpm.store (c.bpm * 0.97); // horloge un peu à côté, et pas en phase
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            const int blocks = (int) (20.0 * sr / 512);
+            double worstPhase = 0.0;
+            for (int b = 0; b < blocks; ++b)
+            {
+                for (int i = 0; i < 512; ++i)
+                {
+                    const float x = drums (c.bpm, c.offset, b * 512 + i);
+                    buf.setSample (0, i, x);
+                    buf.setSample (1, i, x);
+                }
+                proc->processBlock (buf, midi);
+                // 5 dernières secondes : où tombe l'horloge par rapport aux vrais temps ?
+                if (b * 512 > 15.0 * sr)
+                {
+                    const double tEnd = (b + 1) * 512 / sr - c.offset;
+                    const double trueBeats = tEnd * c.bpm / 60.0;
+                    double err = (proc->livePpq.load() - std::floor (proc->livePpq.load())) - (trueBeats - std::floor (trueBeats));
+                    err -= std::round (err);
+                    worstPhase = juce::jmax (worstPhase, std::abs (err));
+                }
+            }
+            const double got = proc->liveBpm.load(), det = proc->detectedBpm.load();
+            const bool ok = std::abs (got - c.bpm) < 0.5 && std::abs (det - c.bpm) < 1.0 && worstPhase < 0.08 && proc->detectedLocked.load();
+            allOk = allOk && ok;
+            report << juce::String (c.bpm, 0) << " -> " << juce::String (got, 2) << " (phase " << juce::String (worstPhase, 3) << ")  ";
+        }
+        check (allOk, "tempo detecte et horloge calee : " + report.trim());
+
+        // Silence : aucun tempo inventé
+        {
+            auto proc = makeLive();
+            proc->liveSource.store (PrismAudioProcessor::sourceAudio);
+            juce::AudioBuffer<float> buf (2, 512);
+            buf.clear();
+            juce::MidiBuffer midi;
+            for (int b = 0; b < (int) (8.0 * sr / 512); ++b)
+            {
+                buf.clear();
+                proc->processBlock (buf, midi);
+            }
+            check (proc->detectedBpm.load() == 0.0 && std::abs (proc->liveBpm.load() - 124.0) < 1e-9, "silence : pas de tempo invente");
+        }
+
+        // TAP au pad MIDI : apprentissage du pad, 4 appuis à 140 BPM, le dernier tombe sur un temps
+        {
+            auto proc = makeLive();
+            proc->liveSource.store (PrismAudioProcessor::sourceAudio);
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            proc->learnTapMidi.store (true);
+            midi.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), 0);
+            proc->processBlock (buf, midi);
+            const bool learned = proc->tapMidi.load() == 0x100 + 36 && ! proc->learnTapMidi.load();
+            const double interval = 60.0 / 140.0 * sr;
+            long long pos = 512;
+            double ppqAtLastTap = -1.0;
+            int tapsDone = 0;
+            const int sceneBefore = proc->midiScene.load();
+            for (int b = 1; b < 200; ++b, pos += 512)
+            {
+                midi.clear();
+                buf.clear();
+                const long long nextTap = (long long) (sr * 0.5 + tapsDone * interval);
+                if (tapsDone < 4 && nextTap >= pos && nextTap < pos + 512)
+                {
+                    midi.addEvent (juce::MidiMessage::noteOn (10, 36, (juce::uint8) 100), (int) (nextTap - pos));
+                    ++tapsDone;
+                    proc->processBlock (buf, midi);
+                    if (tapsDone == 4)
+                        ppqAtLastTap = proc->hostPpq.load() + (double) (nextTap - pos) / sr * proc->liveBpm.load() / 60.0;
+                }
+                else
+                    proc->processBlock (buf, midi);
+            }
+            const bool tapOk = std::abs (proc->liveBpm.load() - 140.0) < 0.05 && std::abs (ppqAtLastTap - std::round (ppqAtLastTap)) < 0.01
+                               && proc->liveSource.load() == PrismAudioProcessor::sourceManual && proc->midiScene.load() == sceneBefore;
+            check (learned && tapOk, "TAP au pad MIDI : " + juce::String (proc->liveBpm.load(), 2) + " BPM, recale sur le temps, "
+                                         "repasse en MANUEL, la note ne change pas la scene");
+        }
+    }
+
     // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
     auto imageDir = outDir.getChildFile ("images-test");
     imageDir.deleteRecursively();

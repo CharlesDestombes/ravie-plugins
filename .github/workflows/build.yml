@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -65,7 +65,11 @@ jobs:
           $exe = "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.exe"
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 10
-          if ($p.HasExited) { Write-Error "Prism Live s'est ferme tout seul (code $($p.ExitCode))"; exit 1 }
+          if ($p.HasExited) {
+            $crash = Join-Path $env:TEMP "RAVIE Prism Live crash.txt"
+            if (Test-Path $crash) { Get-Content $crash }
+            Write-Error "Prism Live s'est ferme tout seul (code $($p.ExitCode))"; exit 1
+          }
           Stop-Process -Id $p.Id -Force
 
       - name: Cache stats
@@ -129,7 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - name: Dépendances Linux
         run: |
@@ -174,7 +178,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 

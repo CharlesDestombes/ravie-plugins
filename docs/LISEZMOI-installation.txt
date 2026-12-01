@@ -880,11 +880,28 @@ BARRE LIVE (en haut de la fenêtre)
                   les notes choisissent la scène comme dans Ableton.
   Vu-mètre        Le niveau qui arrive. « PAS DE SIGNAL » : rien depuis 3 secondes
                   (mauvaise entrée, câble, volume REC OUT à zéro).
-  BPM             Tempo du set : les changements de scène et d'image toutes les N mesures
-                  le suivent. - / + = 1 BPM, glisser pour régler finement, double-clic
-                  pour taper une valeur.
-  TEMPS 1         Clique sur le premier temps d'une mesure : PRISM se recale dessus.
+
+  TEMPO : d'où vient le tempo (les changements de scène et d'image toutes les N mesures,
+  et les mouvements calés sur le tempo le suivent)
+  MANUEL          Tu règles le BPM : - / + = 1 BPM, glisser pour régler finement,
+                  double-clic pour taper une valeur. Ou TAP.
+  AUTO            PRISM trouve le tempo dans le son (vinyles, table sans Link) et recale
+                  les temps tout seul. « CALE » = il suit ; « INCERTAIN » = il hésite
+                  (break, intro sans kick) et garde le dernier tempo. La plage (90-180 par
+                  défaut) se décale avec /2 et x2 : si PRISM trouve 87 au lieu de 174, x2.
+                  Pour le gabber / hardcore, x2 donne 120-240.
+  LINK            Ableton Link : PRISM suit le tempo ET les mesures de rekordbox (mode
+                  Performance, bouton LINK activé), Ableton, Traktor... Les deux
+                  ordinateurs doivent être sur le même réseau (wifi ou câble). Windows
+                  demande la première fois d'autoriser PRISM sur le réseau : accepte
+                  (réseau privé). « LINK : 1 APPLI » = connecté.
+  TAP             Tape sur chaque temps (bouton, barre d'espace, ou un pad MIDI) :
+                  2 appuis ou plus donnent le tempo, chaque appui recale le temps.
+                  Taper en mode AUTO repasse en MANUEL.
+  TEMPS 1         Clique (ou Entrée) sur le premier temps d'une mesure : PRISM s'y recale.
   4 points        Les temps de la mesure (le blanc = le temps 1).
+  PAD TAP...      Choisir le pad MIDI du TAP : clique, puis frappe le pad (note ou CC).
+                  Clic droit : oublier le pad. Ce pad ne change plus la scène.
 
 Le reste est l'interface du plugin, réduite pour tenir dans la fenêtre. PLEIN ECRAN envoie
 les visuels sur l'écran choisi (vidéoprojecteur) ; F11 met la fenêtre de contrôle en plein

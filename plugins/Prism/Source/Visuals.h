@@ -134,6 +134,8 @@ public:
     /** Scène affichée en ce moment (utile en mode AUTO). */
     std::atomic<int> shownScene { 0 };
     std::atomic<int> framesRendered { 0 };
+    /** Vrai si la carte graphique n'a pas OpenGL 3.2 (rien n'est dessiné). */
+    std::atomic<bool> glUnavailable { false };
     std::atomic<int> flashCount { 0 }; // flashs de lumière déclenchés (vérification de la limite)
 
     std::function<void()> onDoubleClick, onClick;

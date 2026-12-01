@@ -5,7 +5,8 @@
 // standalone de JUCE par la nôtre :
 // - on écoute une entrée audio (sortie de la table DJ via la carte son) ; rien n'est renvoyé
 //   vers les enceintes, et l'entrée n'est jamais coupée (pas de risque de larsen) ;
-// - une barre LIVE en haut : entrée audio, vu-mètre, tempo de l'horloge interne ;
+// - une barre LIVE en haut : entrée audio, vu-mètre, et le tempo : à la main (BPM, TAP, pad MIDI),
+//   détecté dans le son (AUTO), ou Ableton Link (rekordbox, Ableton, Traktor) ;
 // - l'interface du plugin est mise à l'échelle pour tenir dans la fenêtre (écran de portable) ;
 // - F11 : fenêtre de contrôle en plein écran. Les visuels sur le vidéoprojecteur passent
 //   toujours par le bouton PLEIN ECRAN du plugin (choix de l'écran).
@@ -18,6 +19,7 @@
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
+#include "LinkClock.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -99,25 +101,54 @@ private:
     bool silent = false;
 };
 
-/** Barre LIVE : entrée audio, vu-mètre, tempo. */
+/** Barre LIVE : entrée audio et vu-mètre (1re ligne), tempo (2e ligne). */
 class LiveBar : public juce::Component, private juce::Timer
 {
 public:
+    static constexpr int rowHeight = 38;
+    static constexpr int height = 2 * rowHeight + 4;
+
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &minusButton, &plusButton, &downbeatButton })
+        for (auto* b : { &audioButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+                         &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
+            b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
             b->setColour (juce::TextButton::textColourOffId, colours::text);
+            b->setColour (juce::TextButton::textColourOnId, colours::highlight);
+            b->setWantsKeyboardFocus (false); // la barre d'espace reste au TAP
             addAndMakeVisible (*b);
         }
         audioButton.setTooltip ("Carte son, canaux d'entree et appareils MIDI");
         audioButton.onClick = [this] { showAudioSettings(); };
 
-        deviceLabel.setFont (monoFont (11.0f, true));
-        deviceLabel.setColour (juce::Label::textColourId, colours::textDim);
-        deviceLabel.setMinimumHorizontalScale (0.6f);
-        addAndMakeVisible (deviceLabel);
+        // D'où vient le tempo
+        const std::pair<juce::TextButton*, int> sources[] = { { &manualButton, PrismAudioProcessor::sourceManual },
+                                                              { &autoButton, PrismAudioProcessor::sourceAudio },
+                                                              { &linkButton, PrismAudioProcessor::sourceLink } };
+        for (auto [b, src] : sources)
+        {
+            b->setClickingTogglesState (false);
+            b->onClick = [this, src = src] { setSource (src); };
+        }
+        manualButton.setConnectedEdges (juce::Button::ConnectedOnRight);
+        autoButton.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+        linkButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
+        manualButton.setTooltip ("Tempo regle a la main : BPM, TAP (barre d'espace ou pad MIDI) et TEMPS 1");
+        autoButton.setTooltip ("Tempo detecte dans le son (vinyles, table sans Link). Les temps se recalent tout seuls ; "
+                               "TEMPS 1 dit ou commence la mesure.");
+        linkButton.setTooltip ("Ableton Link : suit le tempo et les mesures de rekordbox (mode Performance, Link active), "
+                               "Ableton, Traktor... sur le meme reseau (wifi ou cable)");
+
+        for (auto* l : { &deviceLabel, &statusLabel, &tempoLabel })
+        {
+            l->setFont (monoFont (11.0f, true));
+            l->setColour (juce::Label::textColourId, colours::textDim);
+            l->setMinimumHorizontalScale (0.6f);
+            addAndMakeVisible (*l);
+        }
+        tempoLabel.setText ("TEMPO", juce::dontSendNotification);
         addAndMakeVisible (meter);
 
         bpm.setSliderStyle (juce::Slider::LinearBar);
@@ -128,18 +159,37 @@ public:
         bpm.setColour (juce::Slider::textBoxTextColourId, colours::highlight);
         bpm.setColour (juce::Slider::textBoxOutlineColourId, colours::outlineStrong);
         bpm.setValue (processor.liveBpm.load(), juce::dontSendNotification);
+        bpm.setWantsKeyboardFocus (false);
         bpm.setTooltip ("Tempo du set (glisser, double-clic pour taper une valeur). Les changements de scene, d'image "
-                        "et les mouvements calés sur le tempo le suivent.");
-        bpm.onValueChange = [this] { processor.liveBpm.store (bpm.getValue()); };
+                        "et les mouvements cales sur le tempo le suivent.");
+        bpm.onValueChange = [this] { setManualBpm (bpm.getValue()); };
         addAndMakeVisible (bpm);
-        minusButton.onClick = [this] { bpm.setValue (bpm.getValue() - 1.0); };
-        plusButton.onClick = [this] { bpm.setValue (bpm.getValue() + 1.0); };
+        minusButton.onClick = [this] { setManualBpm (processor.liveBpm.load() - 1.0); };
+        plusButton.onClick = [this] { setManualBpm (processor.liveBpm.load() + 1.0); };
         minusButton.setTooltip ("-1 BPM");
         plusButton.setTooltip ("+1 BPM");
-        downbeatButton.setTooltip ("Recaler : clique sur le premier temps d'une mesure (le « 1 »)");
+        downbeatButton.setTooltip ("Recaler : clique sur le premier temps d'une mesure, le « 1 » (touche Entree)");
         downbeatButton.onClick = [this] { processor.liveDownbeat.store (true); };
+        tapButton.setTooltip ("Tape sur chaque temps (barre d'espace, ou un pad MIDI : bouton PAD). 2 appuis ou plus "
+                              "donnent le tempo, chaque appui recale le temps.");
+        tapButton.setTriggeredOnMouseDown (true);
+        tapButton.onClick = [this] { processor.tap(); };
+        halfButton.setTooltip ("Le tempo detecte est le double du vrai : on divise par 2 (plage de detection plus basse)");
+        doubleButton.setTooltip ("Le tempo detecte est la moitie du vrai : on multiplie par 2 (plage plus haute, ex. gabber)");
+        halfButton.onClick = [this] { shiftRange (0.5); };
+        doubleButton.onClick = [this] { shiftRange (2.0); };
+        learnButton.setTooltip ("Choisir le pad (ou bouton) MIDI qui sert de TAP : clique, puis appuie sur le pad. "
+                                "Clic droit : oublier le pad.");
+        learnButton.onClick = [this]
+        {
+            if (juce::ModifierKeys::currentModifiers.isPopupMenu())
+                processor.tapMidi.store (0);
+            else
+                processor.learnTapMidi.store (! processor.learnTapMidi.load());
+        };
 
         startTimerHz (30);
+        applySource();
     }
     ~LiveBar() override { stopTimer(); }
 
@@ -155,10 +205,24 @@ public:
         o.launchAsync();
     }
 
+    /** Branche Link selon la source (à l'ouverture et à chaque changement). */
+    void applySource()
+    {
+        const int src = processor.liveSource.load();
+        if (auto* ext = processor.externalClock.load())
+            ext->setEnabled (src == PrismAudioProcessor::sourceLink);
+        manualButton.setToggleState (src == PrismAudioProcessor::sourceManual, juce::dontSendNotification);
+        autoButton.setToggleState (src == PrismAudioProcessor::sourceAudio, juce::dontSendNotification);
+        linkButton.setToggleState (src == PrismAudioProcessor::sourceLink, juce::dontSendNotification);
+        shownSource = src;
+        resized();
+    }
+
     void paint (juce::Graphics& g) override
     {
         g.fillAll (colours::panel);
         g.setColour (colours::outline);
+        g.drawHorizontalLine (rowHeight + 1, 10.0f, (float) getWidth() - 10.0f);
         g.drawHorizontalLine (getHeight() - 1, 0.0f, (float) getWidth());
         if (! titleArea.isEmpty())
         {
@@ -171,7 +235,7 @@ public:
 
         // Les 4 temps de la mesure
         const double ppq = processor.livePpq.load();
-        const int beat = (int) std::floor (std::fmod (ppq, 4.0));
+        const int beat = (int) std::floor (std::fmod (ppq, 4.0) + (ppq < 0.0 ? 4.0 : 0.0)) % 4;
         const float pulse = 1.0f - (float) (ppq - std::floor (ppq));
         for (int i = 0; i < 4; ++i)
         {
@@ -189,35 +253,101 @@ public:
 
     void resized() override
     {
-        // De gauche à droite : titre, entrée audio, nom de la carte (prend la place qui reste),
-        // vu-mètre, tempo, recalage, temps de la mesure
-        auto r = getLocalBounds().reduced (10, 7);
-        titleArea = r.removeFromLeft (r.getWidth() > 1000 ? 175 : 0);
+        auto all = getLocalBounds().reduced (10, 0);
+        // 1re ligne : titre, entrée audio, nom de la carte (prend la place qui reste), vu-mètre
+        auto r = all.removeFromTop (rowHeight).reduced (0, 6);
+        titleArea = r.removeFromLeft (r.getWidth() > 900 ? 175 : 0);
         audioButton.setBounds (r.removeFromLeft (125));
-        r.removeFromLeft (8);
-        beatArea = r.removeFromRight (64);
-        r.removeFromRight (8);
-        downbeatButton.setBounds (r.removeFromRight (70));
-        r.removeFromRight (8);
-        plusButton.setBounds (r.removeFromRight (28));
-        r.removeFromRight (3);
-        bpm.setBounds (r.removeFromRight (120));
-        r.removeFromRight (3);
-        minusButton.setBounds (r.removeFromRight (28));
-        r.removeFromRight (14);
-        meter.setBounds (r.removeFromRight (120).reduced (0, 4));
-        r.removeFromRight (8);
+        r.removeFromLeft (10);
+        meter.setBounds (r.removeFromRight (180).reduced (0, 3));
+        r.removeFromRight (10);
         deviceLabel.setBounds (r);
-        deviceLabel.setVisible (r.getWidth() > 60);
+
+        // 2e ligne : source du tempo, BPM, TAP, TEMPS 1, temps de la mesure, état
+        all.removeFromTop (4);
+        r = all.removeFromTop (rowHeight).reduced (0, 6);
+        tempoLabel.setBounds (r.removeFromLeft (r.getWidth() > 900 ? 52 : 0));
+        manualButton.setBounds (r.removeFromLeft (70));
+        autoButton.setBounds (r.removeFromLeft (64));
+        linkButton.setBounds (r.removeFromLeft (56));
+        r.removeFromLeft (12);
+        minusButton.setBounds (r.removeFromLeft (26));
+        r.removeFromLeft (3);
+        bpm.setBounds (r.removeFromLeft (112));
+        r.removeFromLeft (3);
+        plusButton.setBounds (r.removeFromLeft (26));
+        r.removeFromLeft (8);
+        tapButton.setBounds (r.removeFromLeft (52));
+        r.removeFromLeft (6);
+        downbeatButton.setBounds (r.removeFromLeft (70));
+        r.removeFromLeft (8);
+        beatArea = r.removeFromLeft (64);
+        r.removeFromLeft (8);
+        learnButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 64));
+        r.removeFromRight (6);
+        const bool audio = shownSource == PrismAudioProcessor::sourceAudio;
+        halfButton.setVisible (audio);
+        doubleButton.setVisible (audio);
+        if (audio)
+        {
+            doubleButton.setBounds (r.removeFromRight (34));
+            r.removeFromRight (3);
+            halfButton.setBounds (r.removeFromRight (34));
+            r.removeFromRight (6);
+        }
+        statusLabel.setBounds (r);
     }
 
 private:
+    void setSource (int src)
+    {
+        processor.liveSource.store (src);
+        applySource();
+    }
+
+    /** BPM tapé ou glissé : le tempo reprend la main (on quitte la détection automatique). */
+    void setManualBpm (double v)
+    {
+        if (processor.liveSource.load() == PrismAudioProcessor::sourceLink && processor.linkActive.load())
+            return; // c'est la session Link qui décide
+        if (processor.liveSource.load() == PrismAudioProcessor::sourceAudio)
+            setSource (PrismAudioProcessor::sourceManual);
+        processor.liveBpm.store (juce::jlimit (40.0, 250.0, v));
+    }
+
+    void shiftRange (double factor)
+    {
+        auto& lo = processor.tempoDetector.minBpm;
+        const double next = juce::jlimit (60.0, 125.0, lo.load() * factor);
+        lo.store (next);
+        // Le tempo actuel suit tout de suite (sans attendre la prochaine estimation)
+        processor.liveBpm.store (prism::TempoDetector::fold (processor.liveBpm.load() * factor, next));
+    }
+
+    static juce::String midiName (int code)
+    {
+        if (code >= 0x200)
+            return "CC " + juce::String (code - 0x200);
+        if (code >= 0x100)
+            return "NOTE " + juce::MidiMessage::getMidiNoteName (code - 0x100, true, true, 3);
+        return {};
+    }
+
     void timerCallback() override
     {
         meter.update (processor.inputPeak.exchange (0.0f), juce::Time::getMillisecondCounterHiRes() / 1000.0);
-        if (! bpm.isMouseButtonDown() && std::abs (bpm.getValue() - processor.liveBpm.load()) > 0.001)
+        if (processor.liveSource.load() != shownSource)
+            applySource(); // TAP pendant la détection : repasse en MANUEL
+        const bool linkLocked = processor.liveSource.load() == PrismAudioProcessor::sourceLink && processor.linkActive.load();
+        bpm.setEnabled (! linkLocked);
+        minusButton.setEnabled (! linkLocked);
+        plusButton.setEnabled (! linkLocked);
+        tapButton.setEnabled (! linkLocked);
+        downbeatButton.setEnabled (! linkLocked);
+        if (! bpm.isMouseButtonDown() && std::abs (bpm.getValue() - processor.liveBpm.load()) > 0.04)
             bpm.setValue (processor.liveBpm.load(), juce::dontSendNotification);
 
+        // Entrée audio utilisée
         juce::String text = "AUCUNE ENTREE";
         if (auto* device = deviceManager.getCurrentAudioDevice())
         {
@@ -230,18 +360,73 @@ private:
             if (! used.isEmpty())
                 text = device->getName() + "  /  " + used.joinIntoString (" + ");
         }
-        if (text != deviceLabel.getText())
+        if (text.toUpperCase() != deviceLabel.getText())
             deviceLabel.setText (text.toUpperCase(), juce::dontSendNotification);
+
+        // État du tempo
+        juce::String status;
+        auto colour = colours::textDim;
+        switch (processor.liveSource.load())
+        {
+            case PrismAudioProcessor::sourceAudio:
+            {
+                const double d = processor.detectedBpm.load(), conf = processor.detectedConfidence.load();
+                const double lo = processor.tempoDetector.minBpm.load();
+                if (d <= 0.0 || meter.isSilent())
+                    status = "ECOUTE... (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
+                else
+                {
+                    status = "SON " + juce::String (d, 1) + "  " + (processor.detectedLocked.load() ? "CALE" : "INCERTAIN")
+                             + "  (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
+                    colour = processor.detectedLocked.load() ? colours::accentBright : colours::textDim;
+                    juce::ignoreUnused (conf);
+                }
+                break;
+            }
+            case PrismAudioProcessor::sourceLink:
+            {
+                const int peers = processor.externalClock.load() != nullptr ? processor.externalClock.load()->numPeers() : 0;
+                if (peers > 0 && processor.linkActive.load())
+                {
+                    status = "LINK : " + juce::String (peers) + (peers > 1 ? " APPLIS" : " APPLI");
+                    colour = colours::accentBright;
+                }
+                else
+                    status = "LINK : PERSONNE (active Link dans rekordbox, meme reseau)";
+                break;
+            }
+            default:
+            {
+                const int taps = processor.tapCount.load();
+                status = taps >= 2 ? "TAP x" + juce::String (taps) : "ESPACE = TAP  ENTREE = TEMPS 1";
+                break;
+            }
+        }
+        if (status != statusLabel.getText())
+            statusLabel.setText (status, juce::dontSendNotification);
+        statusLabel.setColour (juce::Label::textColourId, colour);
+
+        // Pad MIDI du TAP
+        const bool learning = processor.learnTapMidi.load();
+        const auto pad = midiName (processor.tapMidi.load());
+        const juce::String padText = learning ? "APPUIE SUR UN PAD" : (pad.isEmpty() ? "PAD TAP..." : "PAD " + pad);
+        if (learnButton.getButtonText() != padText)
+            learnButton.setButtonText (padText);
+        learnButton.setToggleState (learning, juce::dontSendNotification);
+
         repaint (beatArea);
     }
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" };
-    juce::Label deviceLabel;
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+        tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "PAD TAP..." },
+        manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
+    juce::Label deviceLabel, statusLabel, tempoLabel;
     InputMeter meter;
     juce::Slider bpm { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Rectangle<int> titleArea, beatArea;
+    int shownSource = -1;
 };
 
 /** Contenu de la fenêtre : barre LIVE + interface du plugin mise à l'échelle. */
@@ -271,7 +456,7 @@ public:
 
     LiveBar& getBar() { return bar; }
 
-    static constexpr int barHeight = 44;
+    static constexpr int barHeight = LiveBar::height;
 
     void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }
     void resized() override
@@ -350,6 +535,14 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
 
+/** Plantage : la pile d'appels est écrite dans le dossier temporaire (« RAVIE Prism Live crash.txt »). */
+static void writeCrashReport (void*)
+{
+    juce::File::getSpecialLocation (juce::File::tempDirectory)
+        .getChildFile ("RAVIE Prism Live crash.txt")
+        .replaceWithText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace());
+}
+
 class PrismLiveApp : public juce::JUCEApplication, private juce::Timer
 {
 public:
@@ -378,6 +571,7 @@ public:
 
     void initialise (const juce::String&) override
     {
+        juce::SystemStats::setApplicationCrashHandler (writeCrashReport);
         // Ouvre la carte son (réglages de la dernière fois) et tous les appareils MIDI branchés
         holder = std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(), false, juce::String(), nullptr,
                                                                  juce::Array<juce::StandalonePluginHolder::PluginInOuts>(), true);
@@ -391,6 +585,8 @@ public:
             quit();
             return;
         }
+        link = createLinkClock();
+        processor->externalClock.store (link.get());
         window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);
 
         // Premier lancement, ou carte son débranchée : on ouvre directement le choix de l'entrée
@@ -431,6 +627,7 @@ private:
     void timerCallback() override { save(); }
 
     juce::ApplicationProperties appProperties;
+    std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
     std::unique_ptr<juce::StandalonePluginHolder> holder;
     std::unique_ptr<MainWindow> window;
 };

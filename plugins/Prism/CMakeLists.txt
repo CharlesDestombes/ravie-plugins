@@ -14,6 +14,21 @@ endif()
 
 # PRISM LIVE : l'appli autonome (DJ sets, VJing). Même code que le VST3, avec notre propre
 # fenêtre (Source/LiveApp.cpp) à la place de la fenêtre standalone de JUCE.
-target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp)
+target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+
+# Ableton Link (libs/link, sous-module) : tempo de rekordbox / Ableton / Traktor sur le réseau.
+# Seulement dans l'appli : le VST3 suit déjà le tempo d'Ableton.
+include(${CMAKE_SOURCE_DIR}/libs/link/AbletonLinkConfig.cmake)
+set(CMAKE_CXX_STANDARD 20) # AbletonLinkConfig le remet à 17
+target_link_libraries(Prism_Standalone PRIVATE Ableton::Link)
+if(MSVC)
+    # Symboles (.pdb) : un plantage écrit une pile d'appels lisible (fichier « crash » du dossier temporaire)
+    target_compile_options(Prism PRIVATE /Z7)
+    target_compile_options(Prism_Standalone PRIVATE /Z7)
+    target_link_options(Prism_Standalone PRIVATE /DEBUG /OPT:REF /OPT:ICF)
+endif()
+if(WIN32)
+    set_source_files_properties(Source/LinkClock.cpp PROPERTIES COMPILE_DEFINITIONS "_WIN32_WINNT=0x0601")
+endif()
 set_target_properties(Prism_Standalone PROPERTIES OUTPUT_NAME "RAVIE Prism Live")

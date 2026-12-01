@@ -785,10 +785,18 @@ une qui fait vivre tes propres images et une qui affiche ton texte.
 `RAVIE Prism Live.exe` est le même Prism en appli autonome (cible JUCE `Prism_Standalone`,
 fenêtre maison dans `plugins/Prism/Source/LiveApp.cpp`) : il écoute une entrée de la carte
 son (la sortie de la table DJ), n'envoie aucun son, et remplace l'horloge d'Ableton par une
-horloge interne (BPM réglable, bouton TEMPS 1 pour se recaler). Barre LIVE : entrée audio,
-vu-mètre avec alerte « PAS DE SIGNAL », tempo. L'interface du plugin est mise à l'échelle
-pour tenir dans la fenêtre, F11 = plein écran, sauvegarde automatique toutes les 20 s.
-Le VST3 ne change pas (l'horloge interne et la sortie muette ne s'activent que dans l'appli).
+horloge interne. Barre LIVE : entrée audio, vu-mètre avec alerte « PAS DE SIGNAL », et le tempo :
+
+- **MANUEL** : BPM, TAP (bouton, barre d'espace ou pad MIDI appris), TEMPS 1 (Entrée) pour se recaler.
+- **AUTO** : tempo détecté dans le son (`TempoDetector.h` : attaques du grave et du signal à
+  200 trames/s, autocorrélation sur 6 s renforcée par la mesure, plage repliable /2 x2, phase
+  par peigne) ; l'horloge lisse le tempo et recale les temps en douceur.
+- **LINK** : Ableton Link (sous-module `libs/link`, licence GPLv2+), tempo et mesures de
+  rekordbox (mode Performance), Ableton, Traktor sur le même réseau.
+
+L'interface du plugin est mise à l'échelle pour tenir dans la fenêtre, F11 = plein écran,
+sauvegarde automatique toutes les 20 s, rapport de plantage dans le dossier temporaire.
+Le VST3 ne change pas (tout ça ne s'active que dans l'appli).
 
 ### Jouer au clavier (live)
 
