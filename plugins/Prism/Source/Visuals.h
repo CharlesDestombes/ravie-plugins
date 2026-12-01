@@ -240,9 +240,17 @@ private:
     long long lastImageBlock = -1;
     float imageTransition = 1.0f;
     double lastKickTime = 0.0;
+    // MOSAIC : nombre de vignettes (BEAT : 2, 4, 8, 4... sur les kicks), remis à 2 x 2 au drop
+    void updateMosaic (float speedParam);
+    int mosaicStep = 0, kicksSinceMosaic = 0;
+    float mosaicTiles = 2.0f, mosaicPop = 0.0f;
+    double lastMosaicBeat = 0.0;
+    bool dropThisFrame = false;
+    std::atomic<float> mosaicTilesShown { 2.0f };
 
 public:
     std::atomic<int> shownImage { -1 }; // image affichée (vignette surlignée dans l'interface)
+    float mosaicTilesNow() const noexcept { return mosaicTilesShown.load(); } // MOSAIC : vignettes par côté (tests)
 
 private:
 

@@ -495,13 +495,14 @@ void main()
     gl_FragColor = vec4 (col * uGain, 1.0);
 }
 )";
-// --- IMAGE : les images importées, avec 5 effets et une transition glitch --------------------
+// --- IMAGE : les images importées, avec 6 effets et une transition glitch --------------------
 inline const char* imageFragment = R"(
 varying vec2 vUv;
 uniform sampler2D uImgA;
 uniform sampler2D uImgB;
 uniform vec2 uRes;
 uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
+uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -579,7 +580,7 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
         col = mix (col, uCol1 * 0.6, corrupt * 0.4);
         col *= 0.92 + 0.08 * step (0.5, fract (vUv.y * uRes.y * 0.25));
     }
-    else                   // HALFTONE : trame de points aux couleurs de la palette
+    else if (fx < 4.5)     // HALFTONE : trame de points aux couleurs de la palette
     {
         float cell = 0.016;
         vec2 id = floor (p / cell);
@@ -590,6 +591,45 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
         float d = length (p - centre);
         float dotMask = smoothstep (rad, rad - cell * 0.12, d);
         col = pal (lum) * dotMask * 1.3 + uCol1 * 0.04;
+    }
+    else                   // MOSAIC : l'image répétée en grille de petites vignettes
+    {
+        vec2 s = vec2 (screenAsp, 1.0);
+        vec2 g = (p / s + 0.5) * uTiles;                 // coordonnées dans la grille (0..uTiles)
+        if (uTileMove > 0.5 && uTileMove < 1.5)          // SCROLL : une ligne sur deux dans l'autre sens
+            g.x += uTileScroll * (mod (floor (g.y), 2.0) < 0.5 ? 1.0 : -1.0);
+        vec2 id = floor (g);
+        vec2 f = fract (g) - 0.5;
+        vec2 q = f * s;                                  // une vignette = un petit écran
+        float parity = mod (id.x + id.y, 2.0);
+        if (uTileMirror > 0.5)                           // miroirs : les vignettes voisines se reflètent
+        {
+            if (mod (id.x, 2.0) > 0.5) q.x = -q.x;
+            if (mod (id.y, 2.0) > 0.5) q.y = -q.y;
+        }
+        if (uTileMove > 1.5 && uTileMove < 2.5)          // SPIN : un quart de tour par mesure, en damier
+        {
+            float a = uTileSpin * (parity < 0.5 ? 1.0 : -1.0);
+            q = mat2 (cos (a), sin (a), -sin (a), cos (a)) * q;
+        }
+        float zoom = 1.0 + 0.08 * uMove + 0.05 * uBass;
+        if (uTileMove > 2.5)                             // WAVE : une vague de zoom part du centre à chaque temps
+        {
+            float d = length ((id + 0.5) / uTiles - 0.5);
+            zoom += 0.45 * max (0.0, sin (6.2831853 * (uTileWave - d * 1.2))) * (0.6 + 0.4 * uMove);
+        }
+        q /= zoom;
+        vec2 uv = toImage (q, asp, uFit, screenAsp);
+        if (uTileMove > 1.5 && uTileMove < 2.5 && uFit < 0.5)
+            uv = 1.0 - abs (1.0 - mod (uv, 2.0));        // en tournant, les coins se remplissent en miroir
+        col = tap (tex, uv);
+        // Quelques vignettes s'allument sur le kick, d'autres prennent la couleur de la palette
+        float h = hash (id + vec2 (uTilePop, 7.0));
+        col *= 1.0 + 0.9 * uFlash * step (0.7, h);
+        col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.2, 0.55 * uMid * step (0.82, hash (id + 3.3)));
+        // Fines lignes noires entre les vignettes
+        vec2 e = (0.5 - abs (f)) * s / uTiles;           // distance au bord, en hauteur d'écran
+        col *= smoothstep (0.0, 0.0025, min (e.x, e.y));
     }
     return col;
 }

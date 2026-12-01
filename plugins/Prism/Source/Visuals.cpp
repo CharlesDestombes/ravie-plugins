@@ -604,6 +604,7 @@ void VisualView::updateDrive (double now, float dt)
     auto& f = processor.features;
     const bool safe = processor.value ("safe") > 0.5f;
 
+    dropThisFrame = false;
     const auto kicks = f.kickCount.load (std::memory_order_acquire);
     drive.newKicks = (int) juce::jmin (4u, kicks - drive.seenKicks);
     drive.seenKicks = kicks;
@@ -614,6 +615,7 @@ void VisualView::updateDrive (double now, float dt)
         {
             ++dropCount;
             drive.dropFx = 1.0f; // transition de drop (zoom, onde de choc)
+            dropThisFrame = true;
         }
         lastKickTime = now;
         const float s = f.kickStrength.load();
@@ -635,6 +637,7 @@ void VisualView::updateDrive (double now, float dt)
         {
             drive.flash = juce::jmax (drive.flash, safe ? 0.6f : 1.0f);
             drive.dropFx = 1.0f;
+            dropThisFrame = true;
             if (now - lastKickTime > 0.05) // drop à la main, sans kick : il compte comme un éclair
                 drive.lastFlash = now;
         }
@@ -670,6 +673,35 @@ void VisualView::updateDrive (double now, float dt)
         drive.beats = freeBeats;
     }
     drive.time = now;
+}
+
+void VisualView::updateMosaic (float speedParam)
+{
+    static constexpr float fixedGrid[] = { 2.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
+    static constexpr float beatGrid[] = { 2.0f, 4.0f, 8.0f, 4.0f };
+    const int gridParam = juce::jlimit (0, 5, juce::roundToInt (processor.value ("mosgrid")));
+    if (dropThisFrame)
+    {
+        mosaicStep = 0; // au drop : retour aux grandes vignettes
+        lastMosaicBeat = drive.beats;
+    }
+    else if (drive.newKicks > 0 || drive.beats - lastMosaicBeat >= 4.0 || drive.beats < lastMosaicBeat)
+    {
+        // SPEED : toutes les 4 kicks (lent), toutes les 2, ou à chaque kick ; sans kick, une fois par mesure
+        const int every = speedParam < 0.34f ? 4 : (speedParam < 0.67f ? 2 : 1);
+        if (drive.newKicks > 0)
+            ++kicksSinceMosaic;
+        if (kicksSinceMosaic >= every || drive.beats - lastMosaicBeat >= 4.0 || drive.beats < lastMosaicBeat)
+        {
+            ++mosaicStep;
+            kicksSinceMosaic = 0;
+            lastMosaicBeat = drive.beats;
+        }
+    }
+    if (drive.newKicks > 0)
+        mosaicPop = std::fmod (mosaicPop + 1.0f, 997.0f); // autres vignettes allumées à chaque kick
+    mosaicTiles = gridParam == 0 ? beatGrid[mosaicStep % 4] : fixedGrid[gridParam];
+    mosaicTilesShown.store (mosaicTiles);
 }
 
 VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismImage>& img)
@@ -1102,6 +1134,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         if (drive.newKicks > 0)
             lastSegmentChange = now;
     }
+    updateMosaic (get ("speed"));
     field.update (dt, drive, aspect, speed, rng);
     spectrumFrac = spectrum.update (processor, dt, speed); // SPEED règle le défilement du terrain
     scopeSpin += dt * (0.05f + 0.25f * b[mid]) * speed;
@@ -1274,8 +1307,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         auto* a = n > 0 ? textureFor (glImages[(size_t) imageIndex]) : nullptr;
         auto* prevTex = (n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
         const int fxParam = (int) get ("imgfx");
-        const int fx = fxParam == 5 ? changeCount % 5 : fxParam;              // MIX : un effet par image
-        const int fxB = fxParam == 5 ? (changeCount + 4) % 5 : fxParam;
+        // MIX (5) : un effet différent par image, MOSAIC compris ; MOSAIC (6) est l'effet n° 5 du shader
+        const int fx = fxParam == 5 ? changeCount % 6 : (fxParam == 6 ? 5 : fxParam);
+        const int fxB = fxParam == 5 ? (changeCount + 5) % 6 : fx;
         glBlendEquation (GL_MAX);
         imageProg->use();
         common (*imageProg);
@@ -1297,6 +1331,21 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uSeed", glitchSeed);
         f1 (*imageProg, "uSegments", segments);
         f1 (*imageProg, "uRot", kRot);
+        {
+            // MOSAIC : défilement d'une vignette toutes les 4 temps, quart de tour en début de mesure, vague à chaque temps
+            const double rate = get ("speed") < 0.34f ? 0.5 : (get ("speed") < 0.67f ? 1.0 : 2.0);
+            const double bars = drive.beats / 4.0;
+            const double barFrac = bars - std::floor (bars);
+            const double ease = juce::jlimit (0.0, 1.0, barFrac * 4.0);
+            const double turn = std::floor (bars) + ease * ease * (3.0 - 2.0 * ease);
+            f1 (*imageProg, "uTiles", mosaicTiles);
+            f1 (*imageProg, "uTileMove", (float) juce::roundToInt (get ("mosmove")));
+            f1 (*imageProg, "uTileMirror", get ("mosmirror"));
+            f1 (*imageProg, "uTileScroll", (float) std::fmod (drive.beats * 0.25 * rate, 64.0));
+            f1 (*imageProg, "uTileSpin", (float) std::fmod (turn * juce::MathConstants<double>::halfPi, juce::MathConstants<double>::twoPi));
+            f1 (*imageProg, "uTileWave", (float) std::fmod (drive.beats * rate, 1.0));
+            f1 (*imageProg, "uTilePop", mosaicPop);
+        }
         drawQuad (*imageProg);
     }
 
