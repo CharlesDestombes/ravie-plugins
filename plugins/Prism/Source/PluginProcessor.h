@@ -4,6 +4,7 @@
 
 #include "Analyzer.h"
 #include "TempoDetector.h"
+#include "DropDetector.h"
 #include "TakeRecorder.h"
 
 #include <array>
@@ -112,7 +113,7 @@ public:
     enum MidiAction
     {
         midiLook1 = 0, // .. midiLook1 + 7
-        midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat,
+        midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat, midiDrop,
         numMidiActions
     };
     static juce::String midiActionName (int action);
@@ -124,6 +125,19 @@ public:
     std::atomic<int> lastMidiAction { -1 }, midiActionCount { 0 };
     /** Code MIDI (note / CC) en texte : « NOTE C3 », « CC 21 ». */
     static juce::String midiCodeName (int code);
+
+    // --- Drop cues (appli autonome) : break repéré (plus de kick depuis N temps), le kick revient -> drop ---
+    std::atomic<bool> dropEnabled { true };
+    std::atomic<int> dropLook { 0 };          // look lancé sur le drop (0 = on garde le look)
+    std::atomic<int> dropBars { 8 };          // durée du look du drop, en mesures, puis retour au look d'avant
+    std::atomic<int> dropBreakBars { 2 };     // mesures sans kick avant d'attendre un drop
+    std::atomic<bool> dropFlash { true };     // éclair des visuels et rafale des lumières (FLASH SAFE respecté)
+    std::atomic<bool> dropRealign { true };   // le drop devient le temps 1 (sauf Link, qui donne déjà les mesures)
+    std::atomic<int> dropState { 0 };         // DropDetector::State (affichage)
+    std::atomic<int> dropCount { 0 };         // change à chaque drop (lumières, visuels, affichage)
+    std::atomic<bool> dropFlashNow { false }; // le dernier drop demande l'éclair / la rafale
+    /** Drop à la main (pad MIDI, bouton) : comme un drop détecté. */
+    void triggerDrop() { dropRequest.store (true); }
 
     /** Détection du tempo dans le son (toujours active dans l'appli, pour l'afficher). */
     prism::TempoDetector tempoDetector;
@@ -214,6 +228,11 @@ private:
     bool handleLiveMidi (const juce::MidiMessage& m, int samplePosition, int& midiTapOffset);
     void runMidiAction (int action, bool pressed);
     std::array<bool, 128> ccHeld {};
+    void runDropCues (double ppq, int numSamples) noexcept;
+    prism::DropDetector dropDetector;
+    std::atomic<bool> dropRequest { false };
+    int lookBeforeDrop = -1, dropLookShown = 0;
+    double dropLookEnd = -1.0;
     std::atomic<double> tapRequestMs { 0.0 };
     mutable juce::CriticalSection lightsLock;
     juce::ValueTree lightsState;

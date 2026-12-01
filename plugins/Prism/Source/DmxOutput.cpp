@@ -62,6 +62,8 @@ Inputs DmxOutput::readInputs() const
     in.look = processor.activeLook();
     in.blackout = processor.lightsBlackout.load();
     in.strobe = processor.lightsStrobe.load();
+    in.dropCount = processor.dropCount.load();
+    in.dropBurst = processor.dropFlashNow.load();
     return in;
 }
 

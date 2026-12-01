@@ -135,6 +135,8 @@ struct Inputs
     int look = 0;          // look actif 1..8, 0 = aucun
     bool blackout = false;
     bool strobe = false;   // STROBE tenu à la main (pad MIDI)
+    int dropCount = 0;     // drop cues de l'appli : change à chaque drop
+    bool dropBurst = true; // le drop demande la rafale
 };
 
 /** État d'un appareil pour le visualiseur. */
@@ -171,6 +173,8 @@ private:
     bool first = true;
     double lastKickTime = -10.0, lastFlash = -10.0, dropUntil = -1.0, strobeStart = 0.0;
     bool strobeWasOn = false;
+    int seenDropCues = 0;
+    double cueUntil = -1.0;
     float kickPulse = 0.0f, hatPulse = 0.0f, flash = 0.0f, energy = 0.0f, calmLevel = 0.0f;
     int dropCount = 0, strobeFlashes = 0;
     Style shownStyle = Style::pulse;

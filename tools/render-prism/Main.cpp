@@ -575,6 +575,88 @@ int main (int argc, char* argv[])
                                          "repasse en MANUEL, la note ne change pas la scene");
         }
 
+        // Drop cues : 4 mesures avec kick, break de 4,5 mesures (charleys et nappe), le kick revient sur le
+        // « 3 » de l'horloge -> drop : recalé sur un 1, LOOK 3 pendant 4 mesures, puis retour au LOOK 1
+        {
+            auto run = [&] (bool enabled, int& drops, bool& armedBefore, int& lookAfterDrop, double& barPhase, int& lookAtEnd)
+            {
+                auto proc = makeLive();
+                proc->liveBpm.store (128.0);
+                proc->storeLook (1);
+                proc->storeLook (3);
+                proc->selectLook (1);
+                proc->dropEnabled.store (enabled);
+                proc->dropLook.store (3);
+                proc->dropBars.store (4);
+                juce::AudioBuffer<float> buf (2, 512);
+                juce::MidiBuffer midi;
+                const double beatLen = 60.0 / 128.0;
+                const int startDrop = proc->dropCount.load();
+                armedBefore = false;
+                lookAfterDrop = -1;
+                barPhase = -1.0;
+                for (int b = 0; b < (int) (60.0 * beatLen * sr / 512); ++b)
+                {
+                    for (int i = 0; i < 512; ++i)
+                    {
+                        const int sample = b * 512 + i;
+                        const double t = sample / sr;
+                        const auto beat = (long long) (t / beatLen);
+                        float x = 0.1f * (float) std::sin (2.0 * juce::MathConstants<double>::pi * 440.0 * t);
+                        if (beat < 16 || beat >= 34)
+                            x += drums (128.0, 0.0, sample);
+                        else
+                        {
+                            const double off = std::fmod (t + beatLen * 0.5, beatLen);
+                            const uint32_t noise = (uint32_t) (sample * 1103515245u + 12345u);
+                            x += (float) (0.15 * std::exp (-off * 60.0) * (((noise >> 16) & 0x7fff) / 16384.0 - 1.0));
+                        }
+                        buf.setSample (0, i, x);
+                        buf.setSample (1, i, x);
+                    }
+                    const int before = proc->dropCount.load();
+                    proc->processBlock (buf, midi);
+                    const double t = (b + 1) * 512 / sr;
+                    if (t > 33.5 * beatLen && t < 33.9 * beatLen)
+                        armedBefore = proc->dropState.load() == (int) prism::DropDetector::State::armed;
+                    if (proc->dropCount.load() != before && lookAfterDrop < 0)
+                    {
+                        lookAfterDrop = proc->activeLook();
+                        const double ppq = proc->livePpq.load();
+                        barPhase = ppq - 4.0 * std::floor (ppq / 4.0);
+                    }
+                }
+                drops = proc->dropCount.load() - startDrop;
+                lookAtEnd = proc->activeLook();
+            };
+            int drops = 0, lookAfter = 0, lookEnd = 0, offDrops = 0, offLookAfter = 0, offLookEnd = 0;
+            bool armed = false, offArmed = false;
+            double phase = 0.0, offPhase = 0.0;
+            run (true, drops, armed, lookAfter, phase, lookEnd);
+            run (false, offDrops, offArmed, offLookAfter, offPhase, offLookEnd);
+            // Drop à la main, et sauvegarde des réglages
+            auto proc = makeLive();
+            proc->dropLook.store (5);
+            proc->dropBars.store (16);
+            proc->dropRealign.store (false);
+            juce::AudioBuffer<float> buf (2, 512);
+            buf.clear();
+            juce::MidiBuffer midi;
+            const int c0 = proc->dropCount.load();
+            proc->triggerDrop();
+            proc->processBlock (buf, midi);
+            const bool manual = proc->dropCount.load() == c0 + 1;
+            juce::MemoryBlock state;
+            proc->getStateInformation (state);
+            auto other = makeLive();
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            const bool saved = other->dropLook.load() == 5 && other->dropBars.load() == 16 && ! other->dropRealign.load() && other->dropEnabled.load();
+            // phase = position dans la mesure à la fin du bloc du drop (quelques centièmes de temps après le 1)
+            check (drops == 1 && armed && lookAfter == 3 && phase < 0.1 && lookEnd == 1 && offDrops == 0 && offLookEnd == 1 && manual && saved,
+                   "drops : break repere, 1 drop recale sur le 1 (phase " + juce::String (phase, 3) + "), LOOK 3 puis retour au LOOK 1, "
+                       "detection coupee : rien, drop a la main, sauvegarde");
+        }
+
         // Pads MIDI des LOOKS, STROBE (tenu) et BLACKOUT : apprentissage, action, sauvegarde
         {
             auto proc = makeLive();
@@ -830,6 +912,25 @@ int main (int argc, char* argv[])
             check (sweepOk && radiusErr < 0.02f && std::abs (tiltSum / (float) n - 0.55f) < 0.02f && phaseGap < 0.02f && loopErr < 0.03 && saved,
                    "lyres : BALAYAGE general, CERCLE du LOOK 3 (1 mesure, visee +20 %, decalees), sauvegarde (rayon "
                        + juce::String (radiusErr, 3) + ")");
+        }
+
+        // Drop cue : une mesure de rafale STROBE DROP, même en ambiance CALME
+        {
+            Engine e;
+            rig.style = Style::calm;
+            in.dropCount = 0;
+            Style during = Style::calm, after = Style::drop;
+            play (e, rig, in, 0.5, 0.0, 80.0, [] (const auto&, const auto&, double) {});
+            in.dropCount = 1;
+            play (e, rig, in, 1.0, 0.0, 80.5, [&] (const auto&, const auto&, double t)
+            {
+                if (t < 81.0)
+                    during = e.currentStyle();
+            });
+            play (e, rig, in, 1.0, 0.0, 81.5, [&] (const auto&, const auto&, double) { after = e.currentStyle(); });
+            in.dropCount = 0;
+            rig.style = Style::pulse;
+            check (during == Style::drop && after == Style::calm, "drop cue : rafale STROBE DROP pendant une mesure, puis CALME");
         }
 
         // STROBE tenu à la main : sans FLASH SAFE canal strobe ouvert ; avec, 3 éclairs / s au plus, canal jamais utilisé

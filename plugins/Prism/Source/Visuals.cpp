@@ -556,6 +556,17 @@ void VisualView::updateDrive (double now, float dt)
             flashCount.fetch_add (1);
         }
     }
+    // Drop cue de l'appli : éclair plein sur le drop (le kick du drop a déjà compté pour FLASH SAFE)
+    if (const int drops = processor.dropCount.load(); drops != seenDropCues)
+    {
+        if (seenDropCues >= 0 && processor.dropFlashNow.load())
+        {
+            drive.flash = juce::jmax (drive.flash, safe ? 0.6f : 1.0f);
+            if (now - lastKickTime > 0.05) // drop à la main, sans kick : il compte comme un éclair
+                drive.lastFlash = now;
+        }
+        seenDropCues = drops;
+    }
     const auto hats = f.hatCount.load (std::memory_order_acquire);
     drive.newHats = (int) juce::jmin (4u, hats - drive.seenHats);
     drive.seenHats = hats;
