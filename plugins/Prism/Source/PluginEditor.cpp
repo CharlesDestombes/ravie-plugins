@@ -78,6 +78,15 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         feedback = on ? "LUMIERES : BLACKOUT" : "LUMIERES : ON";
         return true;
     }
+    // Setlist : N = étape suivante, MAJ+N = précédente
+    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'N' && p.setlistLength.load() > 0)
+    {
+        p.setlistStep (mods.isShiftDown() ? -1 : 1);
+        const int pos = p.setlistPos.load();
+        feedback = "SETLIST " + juce::String (pos + 1) + "/" + juce::String (p.setlistLength.load()) + "  LOOK "
+                   + juce::String (p.setlist[(size_t) juce::jmax (0, pos)].load());
+        return true;
+    }
     if (p.isLive() && code == juce::KeyPress::returnKey)
     {
         p.liveDownbeat.store (true);
@@ -622,7 +631,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fpsBox.setTooltip ("Images par seconde : 60 = plus fluide, 30 = fichier plus leger et export plus rapide");
     addAndMakeVisible (formatBox);
     addAndMakeVisible (fpsBox);
-    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTREE TEMPS 1  B BLACKOUT" : ""), juce::dontSendNotification);
+    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTREE TEMPS 1  B BLACKOUT  N SETLIST  F2 MODE SCENE" : ""), juce::dontSendNotification);
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
     keysLabel.setJustificationType (juce::Justification::centredLeft);

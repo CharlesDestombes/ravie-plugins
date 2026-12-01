@@ -15,7 +15,7 @@ endif()
 # PRISM LIVE : l'appli autonome (DJ sets, VJing). Même code que le VST3, avec notre propre
 # fenêtre (Source/LiveApp.cpp) à la place de la fenêtre standalone de JUCE.
 target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp
-    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp)
+    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
 
 # Ableton Link (libs/link, sous-module) : tempo de rekordbox / Ableton / Traktor sur le réseau.
