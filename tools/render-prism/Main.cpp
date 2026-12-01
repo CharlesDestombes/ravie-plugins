@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "VideoExport.h"
 #include "DmxOutput.h"
+#include "LiveStage.h"
 #include "Lights.h"
 #include "SerialPort.h"
 
@@ -655,6 +656,47 @@ int main (int argc, char* argv[])
             check (drops == 1 && armed && lookAfter == 3 && phase < 0.1 && lookEnd == 1 && offDrops == 0 && offLookEnd == 1 && manual && saved,
                    "drops : break repere, 1 drop recale sur le 1 (phase " + juce::String (phase, 3) + "), LOOK 3 puis retour au LOOK 1, "
                        "detection coupee : rien, drop a la main, sauvegarde");
+        }
+
+        // Setlist : étapes, SUIVANT au pad MIDI (s'arrête au bout), look vide sauté, sauvegarde ; vérification
+        {
+            auto proc = makeLive();
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            auto send = [&] (const juce::MidiMessage& m)
+            {
+                midi.clear();
+                buf.clear();
+                midi.addEvent (m, 0);
+                proc->processBlock (buf, midi);
+            };
+            proc->storeLook (2);
+            proc->storeLook (5);
+            const int steps[] = { 5, 2, 7, 5 }; // le LOOK 7 est vide
+            for (int i = 0; i < 4; ++i)
+                proc->setlist[(size_t) i].store (steps[i]);
+            proc->setlistNames = { "INTRO", "MONTEE", "VIDE", "DROP 1" };
+            proc->setlistLength.store (4);
+            proc->learnMidiAction.store (PrismAudioProcessor::midiSetNext);
+            send (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 100));
+            std::vector<int> looksSeen;
+            for (int i = 0; i < 5; ++i)
+            {
+                send (juce::MidiMessage::noteOn (1, 50, (juce::uint8) 100));
+                looksSeen.push_back (proc->activeLook());
+            }
+            const bool stepsOk = looksSeen == std::vector<int> { 5, 2, 2, 5, 5 } && proc->setlistPos.load() == 3;
+            proc->setlistStep (-1);
+            const bool back = proc->setlistPos.load() == 2;
+            juce::MemoryBlock state;
+            proc->getStateInformation (state);
+            auto other = makeLive();
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            const bool saved = other->setlistLength.load() == 4 && other->setlist[3].load() == 5 && other->setlistNames[3] == "DROP 1"
+                               && other->setlistPos.load() == 2;
+            const auto lines = prism::live::runChecks (*proc, nullptr, nullptr);
+            const bool checks = lines.size() >= 6 && lines[0].level == 2 && lines.back().name == "FLASH SAFE" && lines.back().level == 0;
+            check (stepsOk && back && saved && checks, "setlist : SUIVANT au pad (look vide saute, arret au bout), PRECEDENT, sauvegarde ; verification");
         }
 
         // Pads MIDI des LOOKS, STROBE (tenu) et BLACKOUT : apprentissage, action, sauvegarde

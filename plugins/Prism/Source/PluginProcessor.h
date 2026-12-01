@@ -113,7 +113,7 @@ public:
     enum MidiAction
     {
         midiLook1 = 0, // .. midiLook1 + 7
-        midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat, midiDrop,
+        midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat, midiDrop, midiSetNext, midiSetPrev,
         numMidiActions
     };
     static juce::String midiActionName (int action);
@@ -125,6 +125,18 @@ public:
     std::atomic<int> lastMidiAction { -1 }, midiActionCount { 0 };
     /** Code MIDI (note / CC) en texte : « NOTE C3 », « CC 21 ». */
     static juce::String midiCodeName (int code);
+
+    // --- Setlist (appli autonome) : enchaînement de looks préparé, on avance d'un pad / d'une touche ---
+    static constexpr int maxSetlist = 64;
+    std::array<std::atomic<int>, maxSetlist> setlist {}; // look (1..8) de chaque étape
+    std::atomic<int> setlistLength { 0 };
+    std::atomic<int> setlistPos { -1 };                  // étape en cours (-1 = pas commencée)
+    /** Avance (+1) ou recule (-1) d'une étape et lance son look ; s'arrête au bout. */
+    void setlistStep (int direction);
+    /** Va à une étape précise et lance son look. */
+    void setlistGo (int index);
+    /** Nom de chaque étape (« INTRO », « DROP 1 »...) : fil des messages seulement. */
+    juce::StringArray setlistNames;
 
     // --- Drop cues (appli autonome) : break repéré (plus de kick depuis N temps), le kick revient -> drop ---
     std::atomic<bool> dropEnabled { true };

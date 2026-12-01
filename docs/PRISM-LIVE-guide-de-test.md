@@ -16,6 +16,8 @@ Ce guide accompagne le premier essai de **RAVIE Prism Live** avec le vrai matér
 3. L'appli est installée dans `C:\Program Files\RAVIE\RAVIE Prism Live.exe`, avec un raccourci dans le menu Démarrer (et sur le bureau si tu l'as coché).
 4. **Pare-feu** : au premier lancement, Windows demande si Prism Live peut utiliser le réseau. Réponds **Autoriser**, sur les réseaux privés au minimum, sinon Ableton Link ne trouvera pas rekordbox.
 
+**Écran de vérification** : au démarrage, Prism Live affiche une page **VERIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTREE AUDIO... et LUMIERES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VERIF** de la barre LIVE, ou décocher « AFFICHER A CHAQUE DEMARRAGE ».
+
 **Sauvegarde automatique** : Prism Live garde tout seul tous les réglages : looks, lumières, pads MIDI, drops, mapping, tempo. Il enregistre toutes les 20 secondes et à la fermeture, puis rouvre la dernière session au démarrage.
 
 ---
@@ -57,13 +59,33 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **O** : calque (logo) ;
   - **F** : plein écran ;
   - **M** : mapping ;
-  - **B** : blackout des lumières.
+  - **B** : blackout des lumières ;
+  - **N** : setlist, étape suivante (MAJ+N : précédente) ;
+  - **F2** : mode SCENE.
 - **LOOKS** : un look mémorise l'ensemble des réglages visuels.
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
   - Clic droit : mémoriser à nouveau ou effacer.
   - **OFF** reprend la main.
 - **FLASH SAFE** (panneau STAGE, activé par défaut) : jamais plus de 3 flashs de lumière par seconde, pour les visuels comme pour les lumières DMX. Laisse-le activé en public : c'est une protection contre les crises d'épilepsie photosensible.
+
+### Setlist (enchaînement de looks)
+
+1. **SETLIST...** dans la barre LIVE : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
+2. Pendant le set, la **touche N** (MAJ+N : précédente), le pad MIDI **SETLIST SUIVANT** ou le bouton **SUIVANT** du mode SCENE lancent l'étape suivante. Prism s'arrête à la dernière étape. Une étape sur un look vide ne change rien : la page VERIF le signale.
+
+### Mode SCENE (pour jouer dans le noir)
+
+Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros boutons contrastés :
+- le look en cours en très grand, le BPM et les temps de la mesure (le « 1 » en rouge) ;
+- la setlist : étape en cours, la suivante en orange, et les gros boutons **< PREC** et **SUIVANT >** ;
+- les 8 LOOKS et OFF (un look vide est grisé) ;
+- **BLACKOUT**, **STROBE** (tant que tu appuies), **DROP**, **TAP**, **TEMPS 1** ;
+- en bas, l'état : son, DMX, FLASH SAFE, drops.
+
+**QUITTER** (ou F2) revient à l'interface complète.
+
+> Pas d'aperçu du look suivant sur le portable avant de l'envoyer au projecteur : il faudrait un deuxième rendu des visuels. Le mode SCENE affiche son nom, pas son image.
 
 ---
 
@@ -149,7 +171,7 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
 1. Branche le contrôleur. Dans **ENTREE AUDIO...**, coche-le dans la liste des entrées MIDI.
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
-   - Les actions : TAP, LOOK 1 à 8, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN).
+   - Les actions : TAP, LOOK 1 à 8, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT.
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
 4. **Fonctionnement** :
@@ -182,7 +204,7 @@ Clique **DROPS...** dans la barre LIVE.
 ## 9. Checklist du jour du test
 
 **Installation et son**
-- [ ] Prism Live se lance. Le pare-feu est autorisé.
+- [ ] Prism Live se lance et affiche la page VERIFICATION. Le pare-feu est autorisé.
 - [ ] ENTREE AUDIO : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
 
 **Tempo**
@@ -204,6 +226,10 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Strobe : avec FLASH SAFE coupé, le canal strobe de l'appareil est utilisé. Avec FLASH SAFE activé, 3 éclairs par seconde au plus.
 - [ ] BLACKOUT (B) éteint tout.
 - [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
+
+**Setlist et mode SCENE**
+- [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
+- [ ] Mode SCENE (F2) : lisible de loin, les boutons LOOK, BLACKOUT et STROBE répondent.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.

@@ -397,6 +397,8 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         case midiBlackout: return "BLACKOUT";
         case midiDownbeat: return "TEMPS 1";
         case midiDrop: return "DROP (A LA MAIN)";
+        case midiSetNext: return "SETLIST SUIVANT";
+        case midiSetPrev: return "SETLIST PRECEDENT";
         default: return "?";
     }
 }
@@ -519,8 +521,29 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
         case midiDownbeat: liveDownbeat.store (true); break;
         case midiDrop: triggerDrop(); break;
+        case midiSetNext: setlistStep (1); break;
+        case midiSetPrev: setlistStep (-1); break;
         default: break;
     }
+}
+
+void PrismAudioProcessor::setlistStep (int direction)
+{
+    const int length = setlistLength.load();
+    if (length <= 0)
+        return;
+    setlistGo (juce::jlimit (0, length - 1, setlistPos.load() + (direction >= 0 ? 1 : -1)));
+}
+
+void PrismAudioProcessor::setlistGo (int index)
+{
+    const int length = setlistLength.load();
+    if (index < 0 || index >= length)
+        return;
+    setlistPos.store (index);
+    const int look = setlist[(size_t) index].load();
+    if (hasLook (look))
+        selectLook (look);
 }
 
 juce::StringArray PrismAudioProcessor::getParameterIds() const
@@ -771,6 +794,11 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             codes.add (juce::String (a.load()));
         state.setProperty ("midimap", codes.joinIntoString (","), nullptr);
         state.setProperty ("tempomin", tempoDetector.minBpm.load(), nullptr);
+        juce::StringArray steps;
+        for (int i = 0; i < setlistLength.load(); ++i)
+            steps.add (juce::String (setlist[(size_t) i].load()) + ":" + setlistNames[i].replace (",", " ").replace (":", " "));
+        state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
+        state.setProperty ("setlistpos", setlistPos.load(), nullptr);
         state.setProperty ("dropcue", juce::StringArray { juce::String ((int) dropEnabled.load()), juce::String (dropLook.load()),
                                                           juce::String (dropBars.load()), juce::String (dropBreakBars.load()),
                                                           juce::String ((int) dropFlash.load()), juce::String ((int) dropRealign.load()) }
@@ -830,7 +858,22 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             dropFlash.store (at (4, 1) != 0);
             dropRealign.store (at (5, 1) != 0);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue" })
+        {
+            const auto steps = juce::StringArray::fromTokens (state.getProperty ("setlist").toString(), ",", "");
+            setlistNames.clear();
+            int n = 0;
+            for (const auto& step : steps)
+            {
+                if (n >= maxSetlist || step.isEmpty())
+                    continue;
+                setlist[(size_t) n].store (juce::jlimit (1, numLooks, step.upToFirstOccurrenceOf (":", false, false).getIntValue()));
+                setlistNames.add (step.fromFirstOccurrenceOf (":", false, false));
+                ++n;
+            }
+            setlistLength.store (n);
+            setlistPos.store (juce::jlimit (-1, n - 1, (int) state.getProperty ("setlistpos", -1)));
+        }
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos" })
             state.removeProperty (id, nullptr);
     }
     // Mapping vidéo du plein écran

@@ -23,6 +23,7 @@
 #include "DmxOutput.h"
 #include "LightsWindow.h"
 #include "LinkClock.h"
+#include "LiveStage.h"
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 
@@ -416,7 +417,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &lightsButton, &dropButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -491,14 +492,21 @@ public:
         learnButton.onClick = [this] { showMidiMap(); };
         dropButton.setTooltip ("Drops : au retour du kick apres un break, look du drop, eclair et rafale des lumieres");
         dropButton.onClick = [this] { showDrops(); };
+        setlistButton.setTooltip ("Setlist : l'enchainement des looks de ton set (touche N ou pad MIDI pour passer au suivant)");
+        setlistButton.onClick = [this] { showSetlistEditor (processor); };
+        stageButton.setTooltip ("Mode SCENE : gros boutons lisibles dans le noir, look en cours et suivant (F2)");
+        stageButton.onClick = [this] { if (onStageMode) onStageMode(); };
+        checkButton.setTooltip ("Verification : entree audio, tempo, boitier DMX, controleur MIDI, projecteur, looks");
+        checkButton.onClick = [this] { if (onCheck) onCheck(); };
 
         startTimerHz (30);
         applySource();
     }
     ~LiveBar() override { stopTimer(); }
 
-    /** Ouvre la page Lumières (fournie par l'appli). */
-    std::function<void()> onLights;
+    /** Ouvre la page Lumières, bascule le mode SCENE, ouvre la vérification (fournis par l'appli). */
+    std::function<void()> onLights, onStageMode, onCheck;
+    void setStageMode (bool on) { stageButton.setToggleState (on, juce::dontSendNotification); }
 
     void showAudioSettings()
     {
@@ -587,14 +595,21 @@ public:
         auto all = getLocalBounds().reduced (10, 0);
         // 1re ligne : titre, entrée audio, nom de la carte (prend la place qui reste), vu-mètre
         auto r = all.removeFromTop (rowHeight).reduced (0, 6);
-        titleArea = r.removeFromLeft (r.getWidth() > 900 ? 175 : 0);
-        audioButton.setBounds (r.removeFromLeft (125));
+        titleArea = r.removeFromLeft (r.getWidth() > 1250 ? 175 : 0);
+        const bool narrow = r.getWidth() < 1150;
+        audioButton.setBounds (r.removeFromLeft (narrow ? 110 : 125));
         r.removeFromLeft (6);
-        lightsButton.setBounds (r.removeFromLeft (110));
+        lightsButton.setBounds (r.removeFromLeft (narrow ? 96 : 110));
         r.removeFromLeft (6);
-        dropButton.setBounds (r.removeFromLeft (110));
+        dropButton.setBounds (r.removeFromLeft (narrow ? 90 : 110));
+        r.removeFromLeft (6);
+        setlistButton.setBounds (r.removeFromLeft (narrow ? 90 : 110));
+        r.removeFromLeft (6);
+        stageButton.setBounds (r.removeFromLeft (narrow ? 100 : 120));
+        r.removeFromLeft (6);
+        checkButton.setBounds (r.removeFromLeft (narrow ? 60 : 70));
         r.removeFromLeft (10);
-        meter.setBounds (r.removeFromRight (180).reduced (0, 3));
+        meter.setBounds (r.removeFromRight (narrow ? 120 : 180).reduced (0, 3));
         r.removeFromRight (10);
         deviceLabel.setBounds (r);
 
@@ -766,7 +781,8 @@ private:
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." },
+        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -804,6 +820,25 @@ public:
 
     LiveBar& getBar() { return bar; }
 
+    /** Mode SCENE : gros boutons à la place de l'interface du plugin. */
+    void setStageMode (bool on, std::function<std::unique_ptr<juce::Component>()> make = {})
+    {
+        if (on == (stage != nullptr))
+            return;
+        if (on && make)
+        {
+            stage = make();
+            addAndMakeVisible (*stage);
+        }
+        else
+            stage.reset();
+        if (editor != nullptr)
+            editor->setVisible (stage == nullptr);
+        bar.setStageMode (stage != nullptr);
+        resized();
+    }
+    bool isStageMode() const { return stage != nullptr; }
+
     static constexpr int barHeight = LiveBar::height;
 
     void paint (juce::Graphics& g) override { g.fillAll (juce::Colours::black); }
@@ -811,6 +846,8 @@ public:
     {
         auto r = getLocalBounds();
         bar.setBounds (r.removeFromTop (barHeight));
+        if (stage != nullptr)
+            stage->setBounds (r);
         if (editor == nullptr || editorSize.isEmpty())
             return;
         // L'interface du plugin fait 1280 x 1012 : on la réduit (ou l'agrandit) pour qu'elle tienne
@@ -824,6 +861,12 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        if (key == juce::KeyPress::F2Key)
+        {
+            if (bar.onStageMode)
+                bar.onStageMode();
+            return true;
+        }
         if (key == juce::KeyPress::F11Key)
         {
             if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
@@ -849,6 +892,7 @@ private:
 
     LiveBar bar;
     std::unique_ptr<juce::AudioProcessorEditor> editor;
+    std::unique_ptr<juce::Component> stage;
     juce::Rectangle<int> editorSize;
 };
 
@@ -957,22 +1001,18 @@ public:
         dmx = std::make_unique<prism::lights::DmxOutput> (*processor);
         window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);
         if (auto* content = window->getContent())
-            content->getBar().onLights = [this, processor]
-            {
-                if (lights == nullptr)
-                    lights = std::make_unique<LightsWindow> (*dmx, *processor);
-                lights->setVisible (true);
-                lights->toFront (true);
-            };
+        {
+            auto& bar = content->getBar();
+            bar.onLights = [this] { openLights(); };
+            bar.onStageMode = [this] { toggleStage(); };
+            bar.onCheck = [this] { showCheck(); };
+        }
 
-        // Premier lancement, ou carte son débranchée : on ouvre directement le choix de l'entrée
+        // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours
         auto* device = holder->deviceManager.getCurrentAudioDevice();
-        if (device == nullptr || device->getActiveInputChannels().isZero())
-            juce::MessageManager::callAsync ([this] {
-                if (window != nullptr)
-                    if (auto* content = window->getContent())
-                        content->getBar().showAudioSettings();
-            });
+        const bool noInput = device == nullptr || device->getActiveInputChannels().isZero();
+        if (noInput || appProperties.getUserSettings()->getBoolValue ("checkAtStartup", true))
+            juce::MessageManager::callAsync ([this] { showCheck(); });
 
         // Pas d'économiseur d'écran ni de mise en veille de l'écran pendant le set
         juce::Desktop::setScreenSaverEnabled (false);
@@ -1003,6 +1043,47 @@ private:
         appProperties.saveIfNeeded();
     }
     void timerCallback() override { save(); }
+
+    PrismAudioProcessor* proc() const { return holder != nullptr ? dynamic_cast<PrismAudioProcessor*> (holder->processor.get()) : nullptr; }
+
+    LiveActions actions()
+    {
+        LiveActions a;
+        a.openAudio = [this] { if (window != nullptr) if (auto* c = window->getContent()) c->getBar().showAudioSettings(); };
+        a.openLights = [this] { openLights(); };
+        a.openSetlist = [this] { if (auto* p = proc()) showSetlistEditor (*p); };
+        a.leaveStage = [this] { juce::MessageManager::callAsync ([this] { toggleStage(); }); };
+        return a;
+    }
+
+    void openLights()
+    {
+        auto* p = proc();
+        if (p == nullptr || dmx == nullptr)
+            return;
+        if (lights == nullptr)
+            lights = std::make_unique<LightsWindow> (*dmx, *p);
+        lights->setVisible (true);
+        lights->toFront (true);
+    }
+
+    void toggleStage()
+    {
+        auto* p = proc();
+        auto* content = window != nullptr ? window->getContent() : nullptr;
+        if (p == nullptr || content == nullptr || dmx == nullptr)
+            return;
+        content->setStageMode (! content->isStageMode(), [this, p] { return createStagePanel (*p, holder->deviceManager, *dmx, actions()); });
+    }
+
+    void showCheck()
+    {
+        auto* p = proc();
+        if (p == nullptr || dmx == nullptr)
+            return;
+        showCheckPage (*p, holder->deviceManager, *dmx, actions(), appProperties.getUserSettings()->getBoolValue ("checkAtStartup", true),
+                       [this] (bool on) { appProperties.getUserSettings()->setValue ("checkAtStartup", on); });
+    }
 
     juce::ApplicationProperties appProperties;
     std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
