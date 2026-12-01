@@ -315,7 +315,7 @@ public:
         stateLabel.setJustificationType (juce::Justification::centred);
 
         seenDrops = processor.dropCount.load();
-        setSize (480, 330);
+        setSize (480, 292);
         startTimerHz (15);
         timerCallback();
     }
