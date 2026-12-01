@@ -64,6 +64,20 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         return setIndex ("scene", sceneKey);
     }
 
+    // Appli autonome : barre d'espace = TAP (tempo), Entrée = TEMPS 1 (recaler la mesure)
+    if (p.isLive() && code == juce::KeyPress::spaceKey)
+    {
+        p.tap();
+        feedback = "TAP";
+        return true;
+    }
+    if (p.isLive() && code == juce::KeyPress::returnKey)
+    {
+        p.liveDownbeat.store (true);
+        feedback = "TEMPS 1";
+        return true;
+    }
+
     const bool shift = mods.isShiftDown();
     if (code == juce::KeyPress::rightKey) return nudge (shift ? "sens" : "speed", 0.05f);
     if (code == juce::KeyPress::leftKey) return nudge (shift ? "sens" : "speed", -0.05f);
@@ -580,11 +594,11 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fpsBox.setTooltip ("Images par seconde : 60 = plus fluide, 30 = fichier plus leger et export plus rapide");
     addAndMakeVisible (formatBox);
     addAndMakeVisible (fpsBox);
-    keysLabel.setText (prismShortcutHelp, juce::dontSendNotification);
+    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTREE TEMPS 1" : ""), juce::dontSendNotification);
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
     keysLabel.setJustificationType (juce::Justification::centredLeft);
-    keysLabel.setMinimumHorizontalScale (1.0f);
+    keysLabel.setMinimumHorizontalScale (processor.isLive() ? 0.7f : 1.0f); // l'appli a 2 raccourcis de plus
     keysLabel.setTooltip ("Clique sur la vue pour activer le clavier. En plein ecran, les memes touches marchent ; Echap ou F pour sortir. "
                           "Clavier AZERTY : les chiffres marchent avec ou sans Maj.");
     addAndMakeVisible (keysLabel);

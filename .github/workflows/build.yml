@@ -33,7 +33,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -52,6 +52,25 @@ jobs:
       - name: Build VST3
         shell: pwsh
         run: cmake --build build --target ravie_vst3
+
+      # Prism Live : Prism en appli autonome (écoute une entrée audio, pour les DJ sets)
+      - name: Build Prism Live
+        shell: pwsh
+        run: cmake --build build --target Prism_Standalone
+
+      # L'appli doit démarrer et tenir quelques secondes (même sans carte son sur le runner)
+      - name: Test demarrage Prism Live
+        shell: pwsh
+        run: |
+          $exe = "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) {
+            $crash = Join-Path $env:TEMP "RAVIE Prism Live crash.txt"
+            if (Test-Path $crash) { Get-Content $crash }
+            Write-Error "Prism Live s'est ferme tout seul (code $($p.ExitCode))"; exit 1
+          }
+          Stop-Process -Id $p.Id -Force
 
       - name: Cache stats
         shell: pwsh
@@ -84,6 +103,7 @@ jobs:
         run: |
           mkdir -p dist/RAVIE-plugins
           cp -r build/plugins/*/*_artefacts/Release/VST3/*.vst3 dist/RAVIE-plugins/
+          cp "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.exe" dist/RAVIE-plugins/
           cp docs/LISEZMOI-installation.txt dist/RAVIE-plugins/
           cd dist && 7z a -tzip RAVIE-plugins-Windows.zip RAVIE-plugins > /dev/null
 
@@ -113,7 +133,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - name: Dépendances Linux
         run: |
@@ -158,7 +178,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          submodules: true
+          submodules: recursive
 
       - uses: mozilla-actions/sccache-action@v0.0.11
 

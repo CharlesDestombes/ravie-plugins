@@ -88,6 +88,7 @@ bool PrismAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) co
 void PrismAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
+    tempoDetector.prepare (sampleRate);
     currentSampleRate.store (sampleRate);
 }
 
@@ -118,9 +119,30 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 {
     juce::ScopedNoDenormals noDenormals;
     // Notes MIDI (toutes octaves) : C..G choisissent la scène, G# rend la main au réglage SCENE
+    int midiTapOffset = -1;
     for (const auto meta : midi)
     {
         const auto m = meta.getMessage();
+        if (isLive())
+        {
+            // Appli autonome : un pad ou un bouton MIDI peut servir de TAP (appris avec le bouton PAD)
+            int code = 0;
+            if (m.isNoteOn())
+                code = 0x100 + m.getNoteNumber();
+            else if (m.isController() && m.getControllerValue() >= 64)
+                code = 0x200 + m.getControllerNumber();
+            if (code != 0 && learnTapMidi.exchange (false))
+            {
+                tapMidi.store (code);
+                continue;
+            }
+            if (code != 0 && code == tapMidi.load())
+            {
+                if (midiTapOffset < 0)
+                    midiTapOffset = meta.samplePosition;
+                continue;
+            }
+        }
         if (! m.isNoteOn())
             continue;
         const int pc = m.getNoteNumber() % 12;
@@ -149,7 +171,23 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     }
     ringWrite.store (w, std::memory_order_release);
 
-    const auto host = ravie::ui::HostPosition::read (getPlayHead());
+    auto host = ravie::ui::HostPosition::read (getPlayHead());
+    if (isLive())
+    {
+        // Appli autonome : horloge interne, toujours « en lecture »
+        float peak = 0.0f;
+        for (int ch = 0; ch < buffer.getNumChannels(); ++ch)
+            peak = juce::jmax (peak, buffer.getMagnitude (ch, 0, n));
+        if (peak > inputPeak.load (std::memory_order_relaxed))
+            inputPeak.store (peak, std::memory_order_relaxed);
+
+        double ppq = 0.0, bpm = 120.0;
+        runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        host.playing = true;
+        host.bpm = bpm;
+        host.ppq = ppq;
+        host.ppqBar = std::floor (ppq / 4.0) * 4.0;
+    }
     hostPpq.store (host.ppq);
     hostBpm.store (host.bpm);
     hostPlaying.store (host.playing);
@@ -171,6 +209,124 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             snap.params[(size_t) i] = params[i]->getValue();
         recorder.process (left, right, n, currentSampleRate.load(), snap, isNonRealtime());
     }
+
+    // Appli autonome : on écoute la table de mixage sans rien renvoyer vers les enceintes
+    if (isLive())
+        buffer.clear();
+}
+
+//==============================================================================
+// Horloge de l'appli autonome : tempo à la main / TAP, détecté dans le son, ou Ableton Link.
+void PrismAudioProcessor::runLiveClock (const float* left, const float* right, int n, int midiTapOffset, double& ppq, double& bpm) noexcept
+{
+    const double sr = currentSampleRate.load();
+    const bool fresh = tempoDetector.process (left, right, n);
+    const auto& est = tempoDetector.latest();
+    if (fresh)
+    {
+        detectedBpm.store (est.bpm, std::memory_order_relaxed);
+        detectedConfidence.store (est.confidence, std::memory_order_relaxed);
+    }
+
+    ppq = livePpq.load (std::memory_order_relaxed);
+    bpm = juce::jlimit (40.0, 250.0, liveBpm.load (std::memory_order_relaxed));
+    const int source = liveSource.load (std::memory_order_relaxed);
+
+    // Ableton Link : position et tempo de la session (rekordbox, Ableton, Traktor...)
+    auto* ext = externalClock.load (std::memory_order_acquire);
+    double linkBeat = 0.0, linkBpm = 0.0;
+    const bool useLink = source == sourceLink && ext != nullptr && ext->read (linkBeat, linkBpm);
+    linkActive.store (useLink, std::memory_order_relaxed);
+    if (useLink)
+    {
+        liveDownbeat.store (false); // c'est la session Link qui donne les mesures
+        tapRequestMs.store (0.0);
+        ppq = linkBeat;
+        bpm = juce::jlimit (20.0, 400.0, linkBpm);
+        liveBpm.store (bpm, std::memory_order_relaxed);
+        livePpq.store (ppq + n / sr * bpm / 60.0, std::memory_order_relaxed);
+        liveSamples += n;
+        return;
+    }
+
+    if (liveDownbeat.exchange (false))
+        ppq = std::round (ppq / 4.0) * 4.0; // maintenant = temps 1 (mesure la plus proche)
+
+    // TAP (souris, clavier : position estimée d'après l'heure ; pad MIDI : à l'échantillon près)
+    if (const double tapMs = tapRequestMs.exchange (0.0); tapMs > 0.0)
+    {
+        const double ago = juce::jmax (0.0, juce::Time::getMillisecondCounterHiRes() - tapMs) / 1000.0;
+        tapAt (liveSamples - (long long) (ago * sr), ppq, bpm);
+    }
+    if (midiTapOffset >= 0)
+        tapAt (liveSamples + midiTapOffset, ppq, bpm);
+
+    // Tempo détecté dans le son : l'horloge le suit (tempo lissé, temps recalés en douceur)
+    bool locked = false;
+    if (source == sourceAudio && fresh && est.confidence > 0.12)
+    {
+        const double d = est.bpm;
+        if (std::abs (d - bpm) / bpm < 0.03)
+        {
+            bpm += 0.35 * (d - bpm);
+            jumpVotes = 0;
+            locked = true;
+        }
+        else
+        {
+            // Nouveau tempo (enchaînement, autre morceau) : il faut 3 estimations d'accord (1,5 s)
+            jumpVotes = std::abs (d - jumpCandidate) / d < 0.02 ? jumpVotes + 1 : 1;
+            jumpCandidate = d;
+            if (jumpVotes >= 3)
+            {
+                bpm = d;
+                jumpVotes = 0;
+                locked = true;
+            }
+        }
+        if (locked)
+        {
+            // Phase : le temps détecté doit tomber sur un temps de l'horloge (fin du bloc)
+            const double ppqEnd = ppq + n / sr * bpm / 60.0;
+            double err = est.phase - (ppqEnd - std::floor (ppqEnd));
+            err -= std::round (err);
+            ppq += juce::jlimit (-0.15, 0.15, 0.5 * err);
+        }
+        detectedLocked.store (locked, std::memory_order_relaxed);
+    }
+    else if (source != sourceAudio)
+        detectedLocked.store (false, std::memory_order_relaxed);
+
+    bpm = juce::jlimit (40.0, 250.0, bpm);
+    liveBpm.store (bpm, std::memory_order_relaxed);
+    livePpq.store (ppq + n / sr * bpm / 60.0, std::memory_order_relaxed);
+    liveSamples += n;
+}
+
+void PrismAudioProcessor::tapAt (long long sample, double& ppq, double& bpm) noexcept
+{
+    const double sr = currentSampleRate.load();
+    // Plus de 2 s depuis le dernier appui : nouvelle série
+    if (numTaps > 0 && (sample - taps[(size_t) (numTaps - 1)] > (long long) (2.0 * sr) || sample <= taps[(size_t) (numTaps - 1)]))
+        numTaps = 0;
+    if (numTaps == (int) taps.size())
+    {
+        std::copy (taps.begin() + 1, taps.end(), taps.begin());
+        --numTaps;
+    }
+    taps[(size_t) numTaps++] = sample;
+    tapCount.store (numTaps, std::memory_order_relaxed);
+    if (numTaps >= 2)
+    {
+        const double interval = (double) (taps[(size_t) (numTaps - 1)] - taps[0]) / (numTaps - 1);
+        bpm = juce::jlimit (40.0, 250.0, 60.0 * sr / interval);
+        // Taper, c'est reprendre la main : on quitte la détection automatique
+        if (liveSource.load() == sourceAudio)
+            liveSource.store (sourceManual);
+    }
+    // L'appui tombe sur un temps : on décale l'horloge pour qu'il soit entier
+    const double ppqAtTap = ppq + (double) (sample - liveSamples) / sr * bpm / 60.0;
+    ppq += std::round (ppqAtTap) - ppqAtTap;
 }
 
 juce::StringArray PrismAudioProcessor::getParameterIds() const
@@ -411,6 +567,13 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
     state.setProperty ("version", 5, nullptr);
+    if (isLive())
+    {
+        state.setProperty ("livebpm", liveBpm.load(), nullptr);
+        state.setProperty ("livesource", liveSource.load(), nullptr);
+        state.setProperty ("tapmidi", tapMidi.load(), nullptr);
+        state.setProperty ("tempomin", tempoDetector.minBpm.load(), nullptr);
+    }
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -434,6 +597,15 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     auto state = juce::ValueTree::fromXml (*xml);
     // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2) puis 8 (v3), il est maintenant à 10
     const int version = (int) state.getProperty ("version", 1);
+    if (state.hasProperty ("livebpm"))
+    {
+        liveBpm.store (juce::jlimit (40.0, 250.0, (double) state.getProperty ("livebpm")));
+        liveSource.store (juce::jlimit (0, 2, (int) state.getProperty ("livesource", 0)));
+        tapMidi.store ((int) state.getProperty ("tapmidi", 0));
+        tempoDetector.minBpm.store (juce::jlimit (60.0, 125.0, (double) state.getProperty ("tempomin", 90.0)));
+        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin" })
+            state.removeProperty (id, nullptr);
+    }
     if (version < 4)
         for (auto child : state)
             if (child.getProperty ("id").toString() == "scene")

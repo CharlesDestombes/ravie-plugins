@@ -1,6 +1,7 @@
 ; Installeur Windows des plugins RAVIE (Inno Setup 6).
 ; Compile par la CI : iscc /DAppVersion=x.y.z /DStageDir=<dossier des .vst3> installer\RAVIE.iss
-; Installe les VST3 dans C:\Program Files\Common Files\VST3, le dossier qu'Ableton scanne par defaut.
+; Installe les VST3 dans C:\Program Files\Common Files\VST3, le dossier qu'Ableton scanne par defaut,
+; et l'appli Prism Live dans C:\Program Files\RAVIE (raccourci dans le menu Demarrer).
 
 #ifndef AppVersion
   #define AppVersion "0.0.0"
@@ -46,6 +47,7 @@ Name: "verdict"; Description: "Verdict - analyse de mastering"; Types: full cust
 Name: "hoover"; Description: "Hoover - leads hardcore / gabber / tekno"; Types: full custom
 Name: "euclide"; Description: "Euclide - boite a rythmes euclidienne"; Types: full custom
 Name: "prism"; Description: "Prism - visuels qui reagissent au son"; Types: full custom
+Name: "prismlive"; Description: "Prism Live - Prism en appli autonome (DJ sets, VJing)"; Types: full custom
 Name: "grind"; Description: "Grind - distorsion hardcore multibande"; Types: full custom
 Name: "stab"; Description: "Stab - stabs et voix rave annees 90"; Types: full custom
 Name: "orbit"; Description: "Orbit - delai et reverbe psychedeliques"; Types: full custom
@@ -66,4 +68,12 @@ Source: "{#StageDir}\RAVIE Prism.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Pris
 Source: "{#StageDir}\RAVIE Grind.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Grind.vst3"; Components: grind; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Stab.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Stab.vst3"; Components: stab; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Orbit.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Orbit.vst3"; Components: orbit; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Prism Live.exe"; DestDir: "{commonpf64}\RAVIE"; Components: prismlive; Flags: ignoreversion
 Source: "{#StageDir}\RAVIE Surge.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge.vst3"; Components: surge; Flags: recursesubdirs createallsubdirs ignoreversion
+
+[Tasks]
+Name: "desktopicon"; Description: "Raccourci de Prism Live sur le bureau"; Components: prismlive
+
+[Icons]
+Name: "{commonprograms}\RAVIE\RAVIE Prism Live"; Filename: "{commonpf64}\RAVIE\RAVIE Prism Live.exe"; Components: prismlive
+Name: "{commondesktop}\RAVIE Prism Live"; Filename: "{commonpf64}\RAVIE\RAVIE Prism Live.exe"; Components: prismlive; Tasks: desktopicon

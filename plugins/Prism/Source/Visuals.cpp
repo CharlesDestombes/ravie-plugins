@@ -439,6 +439,22 @@ std::unique_ptr<juce::OpenGLShaderProgram> VisualView::makeProgram (const char* 
 
 void VisualView::newOpenGLContextCreated()
 {
+    // Pilote trop ancien (ou carte graphique de base de Windows, OpenGL 1.1) : les fonctions
+    // OpenGL modernes n'existent pas, les appeler planterait. On reste sur un écran noir.
+    {
+        int major = 0, minor = 0;
+        if (const auto* version = reinterpret_cast<const char*> (glGetString (GL_VERSION)))
+        {
+            const juce::String v (version);
+            major = v.upToFirstOccurrenceOf (".", false, false).getIntValue();
+            minor = v.fromFirstOccurrenceOf (".", false, false).getIntValue();
+        }
+        const bool modern = (major > 3 || (major == 3 && minor >= 2)) && juce::gl::glCreateShader != nullptr
+                            && juce::gl::glGenBuffers != nullptr && juce::gl::glGenFramebuffers != nullptr;
+        glUnavailable.store (! modern);
+        if (! modern)
+            return;
+    }
     if (juce::OpenGLShaderProgram::getLanguageVersion() >= 1.3 && context.extensions.glGenVertexArrays != nullptr)
     {
         glGenVertexArrays (1, &vao);
