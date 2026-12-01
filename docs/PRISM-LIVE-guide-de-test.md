@@ -1,0 +1,233 @@
+# Prism Live : guide de prise en main et de test
+
+Ce guide accompagne le premier essai de **RAVIE Prism Live** avec le vrai matériel : table de mixage, contrôleur MIDI, boîtier Enttec DMX USB Pro, PAR, lyres, laser et vidéoprojecteur. Suis-le dans l'ordre. La checklist de la fin récapitule tout ce qu'il faut vérifier.
+
+> Repères : les noms en MAJUSCULES sont les boutons de l'appli. Laisse la souris sur un bouton : une infobulle rappelle à quoi il sert.
+
+---
+
+## 1. Installer
+
+1. **Récupérer l'installeur** :
+   - dernière version : onglet **Actions** du dépôt GitHub, dernier build vert, section *Artifacts*, archive `RAVIE-plugins-Windows` ;
+   - ou version publiée : onglet **Releases**.
+2. **Lancer** `RAVIE-plugins-Setup.exe` et laisser cochée la case **Prism Live**.
+   - Windows peut afficher « Windows a protégé votre ordinateur » : clique sur *Informations complémentaires* puis *Exécuter quand même*.
+3. L'appli est installée dans `C:\Program Files\RAVIE\RAVIE Prism Live.exe`, avec un raccourci dans le menu Démarrer (et sur le bureau si tu l'as coché).
+4. **Pare-feu** : au premier lancement, Windows demande si Prism Live peut utiliser le réseau. Réponds **Autoriser**, sur les réseaux privés au minimum, sinon Ableton Link ne trouvera pas rekordbox.
+
+**Sauvegarde automatique** : Prism Live garde tout seul tous les réglages : looks, lumières, pads MIDI, drops, mapping, tempo. Il enregistre toutes les 20 secondes et à la fermeture, puis rouvre la dernière session au démarrage.
+
+---
+
+## 2. Le son : entrée audio
+
+Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charleys, énergie, tempo).
+
+1. Branche une sortie de la table (REC, BOOTH ou une sortie ligne libre) sur l'entrée de ta carte son.
+2. Clique **ENTREE AUDIO...**, choisis la carte son et coche le ou les canaux d'entrée utilisés. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
+3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
+4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
+   - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT).
+
+---
+
+## 3. Le tempo
+
+Choisis la source dans la 2e ligne de la barre LIVE.
+
+| Source | Quand | Comment |
+|---|---|---|
+| **LINK** | rekordbox (ou Ableton, Traktor) sur le même réseau | Dans rekordbox : mode **Performance**, active **LINK**. L'ordinateur de rekordbox et celui de Prism doivent être sur le même wifi ou le même câble réseau (ou être le même ordinateur). La barre affiche « LINK : 1 APPLI ». Le tempo et les mesures suivent rekordbox. |
+| **AUTO** | vinyles, table sans Link | Prism détecte le tempo dans le son (« SON 128.0 CALE »). Si le tempo trouvé est le double ou la moitié du vrai, utilise **/2** ou **x2**. Puis frappe **TEMPS 1** (touche Entrée) sur le premier temps d'une mesure. |
+| **MANUEL** | tout le reste | BPM à la souris (double-clic pour taper une valeur), **-** et **+**, **TAP** (barre d'espace ou pad MIDI) sur chaque temps, **TEMPS 1** (Entrée) sur le « 1 ». |
+
+Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit s'allumer sur le « 1 » de la musique.
+
+---
+
+## 4. Les visuels
+
+- **Scènes** : panneau SCENE, ou touches **1 à 0**. **A** active AUTO, qui change de scène toutes les N mesures.
+- **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
+- **Raccourcis clavier** :
+  - flèches gauche / droite : SPEED ;
+  - flèches haut / bas : INTENSITY ;
+  - **T** : texte ;
+  - **O** : calque (logo) ;
+  - **F** : plein écran ;
+  - **M** : mapping ;
+  - **B** : blackout des lumières.
+- **LOOKS** : un look mémorise l'ensemble des réglages visuels.
+  - Clic sur un emplacement vide : mémorise.
+  - Clic sur un emplacement plein : rappelle.
+  - Clic droit : mémoriser à nouveau ou effacer.
+  - **OFF** reprend la main.
+- **FLASH SAFE** (panneau STAGE, activé par défaut) : jamais plus de 3 flashs de lumière par seconde, pour les visuels comme pour les lumières DMX. Laisse-le activé en public : c'est une protection contre les crises d'épilepsie photosensible.
+
+---
+
+## 5. Le vidéoprojecteur : plein écran et mapping
+
+1. Branche le projecteur en HDMI et règle Windows en **Étendre** ces affichages (touche Windows + P).
+2. Panneau **STAGE**, liste **SCREEN** : choisis l'écran du projecteur, puis **PLEIN ECRAN** (ou touche **F**). Pour fermer : Échap, F ou double-clic.
+3. **Mapping (4 coins)**, pour projeter de biais sur un mur, un écran tendu ou une face de structure :
+   - Touche **M**, dans la fenêtre du plein écran ou dans la fenêtre principale tant que le plein écran est ouvert : une grille et 4 poignées apparaissent.
+   - Attrape un coin à la souris et pose-le sur le coin de ta surface. Le coin sélectionné est rose.
+   - **Flèches** : ajustement au pixel (10 pixels avec MAJ). **TAB** : coin suivant. **R** : remise à zéro.
+   - **M** ou **Échap** termine le réglage. Tout ce qui est en dehors de la surface reste noir.
+   - Le mapping n'agit que sur le projecteur : l'aperçu dans l'appli et l'export vidéo restent droits.
+   - Cette version gère **une seule surface** (4 coins). Pour plusieurs faces (cube) ou une grille de déformation, demande la version suivante.
+
+---
+
+## 6. Les lumières DMX
+
+### 6.1 Brancher le boîtier Enttec DMX USB Pro
+
+1. Branche l'Enttec en USB. Windows installe en général tout seul le pilote **FTDI**.
+2. Vérifie dans le **Gestionnaire de périphériques**, rubrique *Ports (COM et LPT)* : il doit y avoir un « USB Serial Port (COMx) ».
+   - S'il n'apparaît pas, installe le pilote **FTDI VCP** depuis le site de FTDI.
+   - Puis, dans *Contrôleurs de bus USB* > *USB Serial Converter* > *Propriétés* > *Avancé*, coche **Charger VCP** (Load VCP), débranche et rebranche le boîtier.
+3. Câblage : sortie DMX de l'Enttec (XLR 5 broches), puis appareil 1, appareil 2, etc. en chaîne.
+   - Adaptateur 5 vers 3 broches si tes appareils sont en XLR 3.
+   - Si possible, mets un **bouchon DMX** (terminaison 120 ohms) sur la sortie DMX du dernier appareil.
+
+### 6.2 Choisir le boîtier dans Prism
+
+1. Clique **LUMIERES...** dans la barre LIVE.
+2. Dans la liste **BOITIER**, choisis le port COM de l'Enttec. Le bouton **R** relit la liste si tu as branché le boîtier après l'ouverture de la fenêtre.
+3. L'état affiche environ **40 TRAMES/S** : le DMX part.
+   - **SIMULATEUR** n'envoie rien : le visualiseur montre ce que les lumières feraient, pratique pour préparer sans matériel.
+
+### 6.3 Déclarer les appareils (patch)
+
+Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d001, A001...) ainsi que le **nombre de canaux**, d'après son manuel. Ensuite :
+
+1. **AJOUTER...** et choisis le profil : PAR LED RGB 3/7 CH, PAR LED RGBW 8 CH, PAR LED RGBWA+UV 6/10 CH, LYRE SPOT 11 CH, LYRE WASH RGBW 14 CH, LASER DMX 7 CH, STROBE 2 CH ou DIMMER 1 CH.
+2. Prism propose l'adresse libre suivante. Corrige **ADRESSE DMX** pour qu'elle corresponde à celle réglée sur l'appareil. Une adresse en **rouge** chevauche un autre appareil.
+3. **TESTER** : l'appareil sélectionné passe en blanc plein et clignote. Une lyre se met au centre, un laser s'allume. Tu repères ainsi lequel est lequel, même pendant un blackout.
+4. Lyres :
+   - **PAN REPOS** et **TILT REPOS** : position de base, par exemple vers la piste ;
+   - **MIROIR** : lyre montée à l'envers, ou pour faire des symétries.
+5. **Appareil absent de la liste** : **PROFILS...**, **NOUVEAU (COPIE)...** (copie d'un profil proche), puis un canal par ligne, dans l'ordre du manuel, et **ENREGISTRER**.
+   - Les rôles s'écrivent en clair : DIMMER, ROUGE, VERT, BLEU, BLANC, AMBRE, UV, STROBE, PAN, PAN FIN, TILT, TILT FIN, VITESSE, ROUE COULEURS, GOBO, LASER MODE...
+   - **FIXE 0** est un canal toujours à 0.
+   - **STROBE 10** indique où commence la plage strobe.
+   - **LASER MODE 200** est la valeur qui allume le laser en mode DMX.
+   - Les valeurs des profils fournis sont génériques. Vérifie dans le manuel de chaque appareil le **canal strobe**, la **roue de couleurs**, les **gobos** et le **mode DMX du laser**, et adapte le profil si besoin.
+
+Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque canal : c'est l'outil idéal pour vérifier qu'un appareil reçoit bien ce qu'on attend.
+
+### 6.4 Ambiances et réglages
+
+- **AMBIANCE** :
+  - **AUTO** alterne PULSE et CHASE toutes les 8 mesures, avec STROBE DROP sur les drops et CALME sans kick ;
+  - on peut aussi forcer PULSE, CHASE, STROBE DROP ou CALME.
+- **PAR LOOK** : une ambiance propre à chaque LOOK des visuels (« = » : l'ambiance générale).
+- **MASTER** : niveau général. **LASERS** et **STROBE** autorisent ou interdisent ces effets.
+- **BLACKOUT (B)** éteint tout immédiatement. Les lyres gardent leur position.
+- Les couleurs suivent la **palette** et le **HUE** des visuels.
+
+### 6.5 Trajectoires des lyres (ligne LYRES)
+
+1. Choisis **GENERAL** ou un **LOOK** : un look garde la trajectoire générale (« = GENERAL ») tant que tu ne changes rien. Si tu es sur un look, la ligne suit le look actif.
+2. **Trajectoire** :
+   - AUTO : selon l'ambiance ;
+   - CERCLE, HUIT, BALAYAGE (gauche-droite), VAGUE (haut-bas) ;
+   - FIXE.
+3. **Durée d'un tour** : de 1/2 mesure à 8 mesures, calée sur le tempo.
+4. **TAILLE** : amplitude. **VISEE** : décale le centre du mouvement, vers le public ou vers la boule à facettes par exemple (double-clic pour revenir à 0).
+5. **DECALEES** : les lyres bougent en vague au lieu de bouger ensemble.
+
+Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux du public ou ne tape dans un obstacle.
+
+---
+
+## 7. Le contrôleur MIDI (pads)
+
+1. Branche le contrôleur. Dans **ENTREE AUDIO...**, coche-le dans la liste des entrées MIDI.
+2. Clique **MIDI...** dans la barre LIVE.
+3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
+   - Les actions : TAP, LOOK 1 à 8, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN).
+   - **X** oublie l'assignation.
+   - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
+4. **Fonctionnement** :
+   - **STROBE** n'agit que tant que le pad est tenu (3 éclairs par seconde au plus avec FLASH SAFE) ;
+   - **BLACKOUT** s'allume au premier appui et s'éteint au second ;
+   - un **LOOK** vide est ignoré ;
+   - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés.
+5. Quand tu frappes un pad, le bouton MIDI... affiche l'action reçue pendant un instant.
+
+---
+
+## 8. Les drops
+
+Clique **DROPS...** dans la barre LIVE.
+
+- **Comment Prism repère un drop** :
+  - un **break**, c'est plus de kick pendant N mesures (réglage BREAK, 2 par défaut) alors que la musique continue ;
+  - quand le kick revient, c'est le **drop** ;
+  - après un silence complet, entre deux morceaux par exemple, rien ne se déclenche.
+- **Ce qui se passe au drop** :
+  - **DROP = TEMPS 1** : les mesures sont recalées pour que le drop tombe sur un « 1 » (sauf en LINK, qui donne déjà les mesures) ;
+  - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant, sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
+  - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté.
+- **Contrôles** :
+  - **DETECTION AUTO** coupée : seuls le bouton **DROP MAINTENANT** et le pad MIDI DROP déclenchent ;
+  - pendant le break, la fenêtre et le bouton de la barre affichent **DROP PRET**, puis **DROP !** au moment du drop.
+
+---
+
+## 9. Checklist du jour du test
+
+**Installation et son**
+- [ ] Prism Live se lance. Le pare-feu est autorisé.
+- [ ] ENTREE AUDIO : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
+
+**Tempo**
+- [ ] LINK : rekordbox est vu (« LINK : 1 APPLI »), le BPM suit et le 1er point s'allume sur le « 1 ».
+- [ ] AUTO : avec un vinyle, le tempo est trouvé (« CALE »). /2 ou x2 si besoin, puis TEMPS 1.
+- [ ] TAP : 4 frappes donnent le bon tempo.
+
+**Vidéo**
+- [ ] Le plein écran s'affiche sur le projecteur (SCREEN + F).
+- [ ] Mapping : M, les 4 coins posés sur la surface, M pour finir. Le réglage est retrouvé après avoir fermé puis rouvert l'appli.
+
+**DMX**
+- [ ] Le port COM de l'Enttec est visible et choisi, l'état affiche environ 40 TRAMES/S.
+- [ ] Chaque appareil est ajouté avec la bonne adresse, aucune adresse en rouge.
+- [ ] TESTER sur chaque appareil : c'est le bon qui clignote.
+- [ ] PAR : les couleurs correspondent (rouge = rouge). Sinon, l'ordre des canaux du profil est faux.
+- [ ] Lyres : pan et tilt dans le bon sens (MIROIR sinon), la position de repos est correcte, la roue et les gobos changent.
+- [ ] Laser : il s'allume quand ça joue et s'éteint en CALME et en blackout. Sinon, ajuste la valeur LASER MODE du profil.
+- [ ] Strobe : avec FLASH SAFE coupé, le canal strobe de l'appareil est utilisé. Avec FLASH SAFE activé, 3 éclairs par seconde au plus.
+- [ ] BLACKOUT (B) éteint tout.
+- [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
+
+**MIDI et drops**
+- [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
+- [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick. Le look du drop tient N mesures puis on revient au look d'avant.
+
+---
+
+## 10. Dépannage
+
+| Problème | Que faire |
+|---|---|
+| Rien ne bouge avec la musique | ENTREE AUDIO : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
+| LINK : « PERSONNE » | Link est-il activé dans rekordbox (mode Performance) ? Les deux ordinateurs sont-ils sur le même réseau ? Le pare-feu autorise-t-il Prism Live (Paramètres Windows > Pare-feu > Autoriser une application) ? |
+| Tempo AUTO double ou moitié | Boutons **/2** ou **x2**. |
+| Le « 1 » est décalé | **TEMPS 1** (Entrée) sur le premier temps. Avec les drops, active DROP = TEMPS 1. |
+| Le port COM n'apparaît pas | Pilote FTDI VCP, option *Charger VCP*, puis débrancher et rebrancher. Bouton **R**. Essaie un autre port USB. |
+| TRAMES/S mais aucun appareil ne réagit | Appareil en mode DMX ? Bonne adresse ? Câble ou adaptateur 5 vers 3 broches ? Bouchon DMX en bout de chaîne ? Regarde le tableau UNIVERS DMX : les valeurs bougent-elles aux bonnes adresses ? |
+| Couleurs fausses ou appareil qui fait n'importe quoi | Le nombre de canaux réglé sur l'appareil ne correspond pas au profil. Choisis le bon profil, ou crée-le dans PROFILS... d'après le manuel. |
+| Lyre qui part dans le mauvais sens | **MIROIR**, ou ajuste PAN REPOS et TILT REPOS. |
+| Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME ? Vérifie la valeur LASER MODE du profil. |
+| Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
+| Un pad MIDI ne fait rien | Contrôleur coché dans ENTREE AUDIO... ? Assignation visible dans MIDI... ? Réapprends le pad. |
+| Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
+| Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
+| Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` : envoie-le. |
+
+Pour tout retour après le test (valeurs de profils à corriger, comportements à ajuster), note le modèle exact des appareils et ce que montre le tableau UNIVERS DMX : c'est ce qui permet d'ajuster rapidement.
