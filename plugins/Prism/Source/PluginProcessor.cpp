@@ -329,6 +329,18 @@ void PrismAudioProcessor::tapAt (long long sample, double& ppq, double& bpm) noe
     ppq += std::round (ppqAtTap) - ppqAtTap;
 }
 
+juce::ValueTree PrismAudioProcessor::getLightsState() const
+{
+    const juce::ScopedLock sl (lightsLock);
+    return lightsState.createCopy();
+}
+
+void PrismAudioProcessor::setLightsState (const juce::ValueTree& tree)
+{
+    const juce::ScopedLock sl (lightsLock);
+    lightsState = tree.createCopy();
+}
+
 juce::StringArray PrismAudioProcessor::getParameterIds() const
 {
     juce::StringArray ids;
@@ -585,6 +597,9 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             lookTree.appendChild (look, nullptr);
         }
     state.appendChild (lookTree, nullptr);
+    if (isLive())
+        if (auto lights = getLightsState(); lights.isValid())
+            state.appendChild (lights, nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -633,6 +648,13 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         lookUsed[(size_t) slot - 1].store (true);
     }
     state.removeChild (lookTree, nullptr);
+    // Lumières DMX (appli autonome) : gardées à part, comme les looks
+    if (const auto lights = state.getChildWithName ("LIGHTS"); lights.isValid())
+    {
+        setLightsState (lights.createCopy());
+        state.removeChild (lights, nullptr);
+        lightsVersion.fetch_add (1);
+    }
 
     const auto previousFolder = getImageFolder();
     const auto previousText = getText();

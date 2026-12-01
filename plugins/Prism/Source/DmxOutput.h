@@ -1,0 +1,58 @@
+#pragma once
+
+// Sortie DMX de Prism Live : un fil qui, 40 fois par seconde, lit ce que Prism entend,
+// calcule l'univers avec le moteur de lumières et l'envoie au boîtier Enttec (ou au
+// simulateur seulement si aucun port n'est choisi).
+
+#include "Lights.h"
+#include "PluginProcessor.h"
+#include "SerialPort.h"
+
+#include <juce_core/juce_core.h>
+
+namespace prism::lights
+{
+class DmxOutput : private juce::Thread
+{
+public:
+    static constexpr double framesPerSecond = 40.0;
+
+    explicit DmxOutput (PrismAudioProcessor& p);
+    ~DmxOutput() override;
+
+    /** Nouveau réglage (appareils, profils, ambiance, port) : sauvegardé dans la session de Prism. */
+    void setRig (const Rig& r);
+    Rig getRig() const;
+
+    std::atomic<int> testFixture { -1 };
+
+    enum class Status { simulator, connecting, sending, error };
+    struct Snapshot
+    {
+        std::array<uint8_t, 512> universe {};
+        std::vector<FixtureView> views;
+        Status status = Status::simulator;
+        juce::String message;
+        double fps = 0.0;
+        Style style = Style::pulse;
+    };
+    /** Dernière trame (pour le visualiseur et le moniteur DMX). */
+    Snapshot snapshot() const;
+
+    /** Le processeur a rechargé une session : relire le réglage des lumières. */
+    void reloadFromProcessor();
+
+private:
+    void run() override;
+    Inputs readInputs() const;
+
+    PrismAudioProcessor& processor;
+    mutable juce::CriticalSection rigLock, snapLock;
+    Rig rig;
+    bool portChanged = true;
+    Engine engine;
+    SerialPort port;
+    Snapshot snap;
+    std::vector<uint8_t> frame;
+};
+} // namespace prism::lights

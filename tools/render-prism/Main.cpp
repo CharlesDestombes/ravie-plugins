@@ -5,10 +5,19 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "VideoExport.h"
+#include "DmxOutput.h"
+#include "Lights.h"
+#include "SerialPort.h"
 
 #include <ravie/ui/EditorShell.h>
 
 #include <iostream>
+#if JUCE_LINUX
+ #include <fcntl.h>
+ #include <pty.h>
+ #include <termios.h>
+ #include <unistd.h>
+#endif
 
 namespace
 {
@@ -565,6 +574,266 @@ int main (int argc, char* argv[])
             check (learned && tapOk, "TAP au pad MIDI : " + juce::String (proc->liveBpm.load(), 2) + " BPM, recale sur le temps, "
                                          "repasse en MANUEL, la note ne change pas la scene");
         }
+    }
+
+    // Prism Live, lumières DMX : trame Enttec, moteur (couleurs, kicks, FLASH SAFE, strobe, blackout,
+    // lyres, lasers), sauvegarde, et envoi réel sur un port série (pseudo-terminal sous Linux)
+    {
+        using namespace prism::lights;
+        // Trame Enttec « Output Only Send DMX » (label 6)
+        {
+            std::array<uint8_t, 512> u {};
+            for (int i = 0; i < 512; ++i)
+                u[(size_t) i] = (uint8_t) (i * 7);
+            std::vector<uint8_t> frame;
+            encodeEnttecFrame (u.data(), 512, frame);
+            bool ok = frame.size() == 518 && frame[0] == 0x7E && frame[1] == 6 && frame[2] == (513 & 0xff) && frame[3] == (513 >> 8)
+                      && frame[4] == 0 && frame[5] == 0 && frame[6] == 7 && frame[516] == (uint8_t) (511 * 7) && frame[517] == 0xE7;
+            encodeEnttecFrame (u.data(), 3, frame); // au moins 24 canaux
+            ok = ok && frame.size() == 24 + 6 && frame[2] == 25;
+            check (ok, "trame Enttec : 0x7E, label 6, longueur 513, start code 0, 512 canaux, 0xE7");
+        }
+
+        Rig rig;
+        rig.fixtures.push_back ({ "PAR 1", "PAR LED RGB 7 CH", 1 });
+        rig.fixtures.push_back ({ "PAR 2", "PAR LED RGB 3 CH", 8 });
+        rig.fixtures.push_back ({ "LYRE 1", "LYRE SPOT 11 CH", 20 });
+        rig.fixtures.push_back ({ "LYRE 2", "LYRE SPOT 11 CH", 31 });
+        rig.fixtures.push_back ({ "LASER", "LASER DMX 7 CH", 50 });
+        Inputs in;
+        in.bpm = 140.0;
+        in.palette = 3; // FIRE
+        in.intensity = 1.0f;
+        in.kickStrength = 0.9f;
+        for (auto& b : in.bands)
+            b = 0.7f;
+
+        // Joue « seconds » secondes à 40 trames/s, un kick par temps ; rappel à chaque trame
+        auto play = [] (Engine& e, const Rig& r, Inputs& inp, double seconds, double kicksPerSecond, double start,
+                        const std::function<void (const std::array<uint8_t, 512>&, const std::vector<FixtureView>&, double)>& onFrame)
+        {
+            std::array<uint8_t, 512> u {};
+            std::vector<FixtureView> views;
+            const int frames = (int) (seconds * 40.0);
+            for (int f = 0; f < frames; ++f)
+            {
+                const double t = start + f / 40.0;
+                if (kicksPerSecond > 0.0)
+                    inp.kickCount = (uint32_t) std::floor (t * kicksPerSecond) + 1;
+                inp.beats = t * inp.bpm / 60.0;
+                e.render (r, inp, t, 1.0 / 40.0, u, views);
+                onFrame (u, views, t);
+            }
+        };
+
+        // PULSE : le dimmer du PAR 1 suit les kicks ; couleur FIRE (rouge dominant, pas de bleu)
+        {
+            Engine e;
+            rig.style = Style::pulse;
+            uint8_t lo = 255, hi = 0;
+            bool fire = true, laserOn = false;
+            play (e, rig, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+            {
+                if (t > 11.0)
+                {
+                    lo = std::min (lo, u[0]);
+                    hi = std::max (hi, u[0]);
+                    fire = fire && u[1] >= u[3] && u[3] == 0 && u[7] >= u[9]; // PAR 1 : R >= B ; PAR 2 (sans dimmer) : R >= B
+                    laserOn = laserOn || u[49] == 200;
+                }
+            });
+            check (hi > 230 && lo < 90 && fire && laserOn, "lumieres PULSE : dimmer " + juce::String (lo) + " -> " + juce::String (hi)
+                                                            + " sur les kicks, couleurs FIRE, laser allume");
+        }
+
+        // FLASH SAFE : 8 kicks / s -> au plus 3 éclairs / s ; sans FLASH SAFE ils passent tous
+        {
+            Engine safe, free;
+            in.flashSafe = true;
+            play (safe, rig, in, 5.0, 8.0, 20.0, [] (const auto&, const auto&, double) {});
+            in.flashSafe = false;
+            play (free, rig, in, 5.0, 8.0, 20.0, [] (const auto&, const auto&, double) {});
+            in.flashSafe = true;
+            check (safe.strobeCount() <= 16 && free.strobeCount() >= 36,
+                   "FLASH SAFE lumieres : " + juce::String (safe.strobeCount()) + " eclairs en 5 s (" + juce::String (free.strobeCount()) + " sans)");
+        }
+
+        // STROBE DROP : le kick revient après un silence -> rafale. FLASH SAFE : canal strobe jamais utilisé,
+        // 3 éclairs / s au plus ; sans FLASH SAFE : canal strobe du PAR 1 (canal 5) ouvert
+        {
+            auto burst = [&] (bool safeOn, int& strobeMax, int& flashes)
+            {
+                Engine e;
+                rig.style = Style::drop;
+                in.flashSafe = safeOn;
+                strobeMax = 0;
+                flashes = 0;
+                bool wasOn = false;
+                in.kickCount = 0;
+                play (e, rig, in, 1.0, 0.0, 30.0, [] (const auto&, const auto&, double) {}); // silence
+                play (e, rig, in, 1.5, 140.0 / 60.0, 31.0, [&] (const auto& u, const auto&, double)
+                {
+                    strobeMax = std::max (strobeMax, (int) u[4]);
+                    const bool on = u[0] > 200;
+                    if (on && ! wasOn)
+                        ++flashes;
+                    wasOn = on;
+                });
+            };
+            int safeStrobe = 0, safeFlashes = 0, freeStrobe = 0, freeFlashes = 0;
+            burst (true, safeStrobe, safeFlashes);
+            burst (false, freeStrobe, freeFlashes);
+            in.flashSafe = true;
+            check (safeStrobe == 0 && safeFlashes >= 3 && safeFlashes <= 5 && freeStrobe > 100,
+                   "STROBE DROP : avec FLASH SAFE " + juce::String (safeFlashes) + " eclairs en 1,5 s sans canal strobe ; sans : canal strobe "
+                       + juce::String (freeStrobe));
+        }
+
+        // Lyres : mouvement dans la plage, LYRE 2 en miroir de LYRE 1 ; blackout : tout éteint sauf les positions
+        {
+            Engine e;
+            rig.style = Style::pulse;
+            rig.movement = 1.0f;
+            float minPan = 1.0f, maxPan = 0.0f;
+            bool mirrored = true, blackoutOk = true;
+            play (e, rig, in, 4.0, 140.0 / 60.0, 40.0, [&] (const auto& u, const auto& views, double t)
+            {
+                minPan = std::min (minPan, views[2].pan);
+                maxPan = std::max (maxPan, views[2].pan);
+                mirrored = mirrored && std::abs ((views[2].pan - 0.5f) + (views[3].pan - 0.5f)) < 0.01f;
+                juce::ignoreUnused (t, u);
+            });
+            in.blackout = true;
+            play (e, rig, in, 1.0, 140.0 / 60.0, 45.0, [&] (const auto& u, const auto&, double)
+            {
+                // PAR 1 dimmer+RGB, PAR 2 RGB, dimmer des lyres (canal 6 de chaque), laser éteint
+                for (int ch : { 0, 1, 2, 3, 7, 8, 9, 24, 35, 49, 50 })
+                    blackoutOk = blackoutOk && u[(size_t) ch] == 0;
+                blackoutOk = blackoutOk && (u[19] != 0 || u[21] != 0); // pan/tilt gardés
+            });
+            in.blackout = false;
+            check (minPan < 0.30f && maxPan > 0.70f && mirrored && blackoutOk,
+                   "lyres : pan " + juce::String (minPan, 2) + " -> " + juce::String (maxPan, 2) + ", miroir, blackout");
+        }
+
+        // CALME (pas de kick) : lasers éteints ; un LOOK peut imposer son ambiance ; chevauchement d'adresses signalé
+        {
+            Engine e;
+            rig.style = Style::autoStyle;
+            bool laserOff = true;
+            in.kickCount = 0;
+            play (e, rig, in, 3.0, 0.0, 50.0, [&] (const auto& u, const auto&, double t) { if (t > 52.5) laserOff = laserOff && u[49] == 0; });
+            const bool calm = e.currentStyle() == Style::calm;
+            rig.lookStyle[2] = (int) Style::chase + 1;
+            in.look = 3;
+            play (e, rig, in, 0.5, 140.0 / 60.0, 60.0, [] (const auto&, const auto&, double) {});
+            const bool chase = e.currentStyle() == Style::chase;
+            in.look = 0;
+            rig.lookStyle[2] = 0;
+            auto overlapRig = rig;
+            overlapRig.fixtures[1].address = 5; // PAR 2 (3 canaux) dans PAR 1 (canaux 1-7)
+            std::array<uint8_t, 512> u {};
+            std::vector<FixtureView> views;
+            e.render (overlapRig, in, 70.0, 0.025, u, views);
+            check (laserOff && calm && chase && views[0].overlaps && views[1].overlaps && ! views[2].overlaps,
+                   "CALME sans kick (lasers eteints), ambiance du LOOK 3, adresses qui se chevauchent");
+        }
+
+        // Profil perso + sauvegarde dans la session de Prism Live (le VST3 n'en garde rien)
+        {
+            Profile custom;
+            custom.name = "MON PAR";
+            custom.kind = Kind::par;
+            custom.channels = { { Role::fixed, 255 }, { Role::red }, { Role::green }, { Role::blue }, { Role::uv } };
+            rig.customProfiles.push_back (custom);
+            rig.fixtures.push_back ({ "PERSO", "MON PAR", 100 });
+            rig.port = "COM7";
+            rig.lookStyle[5] = 3;
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+            PrismAudioProcessor a, b;
+            juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+            a.setLightsState (rig.toTree());
+            juce::MemoryBlock mb;
+            a.getStateInformation (mb);
+            const int before = b.lightsVersion.load();
+            b.setStateInformation (mb.getData(), (int) mb.getSize());
+            const auto back = Rig::fromTree (b.getLightsState());
+            const bool same = back.toTree().isEquivalentTo (rig.toTree()) && b.lightsVersion.load() == before + 1
+                              && ! b.apvts.state.getChildWithName ("LIGHTS").isValid();
+            Engine e;
+            std::array<uint8_t, 512> u {};
+            std::vector<FixtureView> views;
+            in.kickCount = 1;
+            e.render (back, in, 80.0, 0.025, u, views);
+            PrismAudioProcessor plugin;
+            plugin.setLightsState (rig.toTree());
+            juce::MemoryBlock pmb;
+            plugin.getStateInformation (pmb);
+            const bool pluginClean = ! juce::String::fromUTF8 ((const char*) pmb.getData(), (int) pmb.getSize()).contains ("FIXTURE");
+            check (same && u[99] == 255 && pluginClean, "profil perso, lumieres sauvegardees dans la session (" + juce::String ((int) mb.getSize())
+                                                            + " octets), VST3 sans lumieres");
+            rig.fixtures.pop_back();
+            rig.customProfiles.clear();
+        }
+
+       #if JUCE_LINUX
+        // Envoi réel : port série simulé (pseudo-terminal), on relit les trames comme le boîtier
+        {
+            int master = -1, slave = -1;
+            char name[256] = {};
+            if (openpty (&master, &slave, name, nullptr, nullptr) == 0)
+            {
+                termios tio {};
+                tcgetattr (master, &tio);
+                cfmakeraw (&tio);
+                tcsetattr (master, TCSANOW, &tio);
+                juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Standalone);
+                PrismAudioProcessor proc;
+                juce::AudioProcessor::setTypeOfNextNewPlugin (juce::AudioProcessor::wrapperType_Undefined);
+                auto r = rig;
+                r.port = name;
+                r.style = Style::pulse;
+                proc.setLightsState (r.toTree());
+                std::vector<uint8_t> received;
+                {
+                    DmxOutput out (proc);
+                    const double start = juce::Time::getMillisecondCounterHiRes();
+                    uint8_t buf[4096];
+                    fcntl (master, F_SETFL, O_NONBLOCK);
+                    while (juce::Time::getMillisecondCounterHiRes() - start < 1000.0)
+                    {
+                        const auto n = read (master, buf, sizeof (buf));
+                        if (n > 0)
+                            received.insert (received.end(), buf, buf + n);
+                        else
+                            juce::Thread::sleep (2);
+                    }
+                    const auto snap = out.snapshot();
+                    juce::ignoreUnused (snap);
+                }
+                // Découpe en trames : 0x7E 6 len len ... 0xE7
+                int frames = 0, bad = 0;
+                size_t i = 0;
+                while (i + 4 < received.size())
+                {
+                    if (received[i] != 0x7E) { ++bad; ++i; continue; }
+                    const size_t len = (size_t) received[i + 2] | ((size_t) received[i + 3] << 8);
+                    if (i + 4 + len + 1 > received.size())
+                        break;
+                    if (received[i + 1] == 6 && len == 513 && received[i + 4] == 0 && received[i + 4 + len] == 0xE7)
+                        ++frames;
+                    else
+                        ++bad;
+                    i += 4 + len + 1;
+                }
+                close (slave);
+                close (master);
+                check (frames >= 30 && frames <= 45 && bad == 0, "envoi DMX sur port serie : " + juce::String (frames) + " trames valides en 1 s");
+            }
+            else
+                check (false, "pseudo-terminal indisponible pour le test DMX");
+        }
+       #endif
     }
 
     // Images : un dossier de test (photo opaque en JPG, logo transparent en PNG, fichier texte ignoré)
