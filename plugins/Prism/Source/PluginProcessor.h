@@ -139,6 +139,14 @@ public:
     /** Drop à la main (pad MIDI, bouton) : comme un drop détecté. */
     void triggerDrop() { dropRequest.store (true); }
 
+    // --- Mapping vidéo du plein écran : 4 coins (x, y de 0 à 1, y vers le bas), haut gauche, haut droite,
+    //     bas droite, bas gauche. Coins aux angles de l'écran = pas de mapping. Touche M en plein écran. ---
+    std::array<std::atomic<float>, 8> mapCorners { { { 0.0f }, { 0.0f }, { 1.0f }, { 0.0f }, { 1.0f }, { 1.0f }, { 0.0f }, { 1.0f } } };
+    std::atomic<bool> mapEditing { false };
+    std::atomic<int> mapSelected { 0 };
+    bool mappingActive() const noexcept;
+    void resetMapping() noexcept;
+
     /** Détection du tempo dans le son (toujours active dans l'appli, pour l'afficher). */
     prism::TempoDetector tempoDetector;
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };

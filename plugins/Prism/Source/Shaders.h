@@ -54,6 +54,11 @@ uniform float uTime;
 uniform float uRainbow, uHueShift;
 uniform float uHue;  // HUE SHIFT : rotation de toutes les couleurs
 uniform float uFade; // FADE : 1 = normal, 0 = noir complet
+// Mapping vidéo (plein écran) : 4 coins déplacés. uInvMap : écran -> image (homographie inverse)
+uniform float uMap, uMapEdit;
+uniform mat3 uInvMap;
+uniform vec2 uC0, uC1, uC2, uC3; // coins à l'écran (haut gauche, haut droite, bas droite, bas gauche)
+uniform float uMapActive;        // coin sélectionné (0..3)
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -65,21 +70,51 @@ vec3 hueRotate (vec3 c, float a)
 
 void main()
 {
-    vec2 d = (vUv - 0.5) * uAberr;
-    vec3 col = vec3 (texture2D (uTex, vUv + d).r, texture2D (uTex, vUv).g, texture2D (uTex, vUv - d).b);
+    vec2 uv = vUv;
+    float mask = 1.0;
+    if (uMap > 0.5)
+    {
+        vec3 s = uInvMap * vec3 (vUv, 1.0);
+        uv = s.xy / s.z;
+        // Hors de la surface : noir (bord adouci sur environ un pixel)
+        float edge = min (min (uv.x, 1.0 - uv.x), min (uv.y, 1.0 - uv.y));
+        mask = s.z > 0.0 ? smoothstep (0.0, 1.5 / min (uRes.x, uRes.y), edge) : 0.0;
+        uv = clamp (uv, 0.0, 1.0);
+    }
+    vec2 d = (uv - 0.5) * uAberr;
+    vec3 col = vec3 (texture2D (uTex, uv + d).r, texture2D (uTex, uv).g, texture2D (uTex, uv - d).b);
     // MULTI : un arc-en-ciel qui traverse l'écran en diagonale et tourne lentement
     if (uRainbow > 0.5)
-        col = max (hueRotate (col, 6.2831853 * (0.45 * vUv.x + 0.3 * vUv.y) + uHueShift * 0.5), 0.0);
+        col = max (hueRotate (col, 6.2831853 * (0.45 * uv.x + 0.3 * uv.y) + uHueShift * 0.5), 0.0);
     if (uHue > 0.001)
         col = max (hueRotate (col, uHue), 0.0);
     col += col * uFlash * 0.6 + vec3 (uFlash * 0.06);
-    vec2 q = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
+    vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
     col *= smoothstep (1.25, 0.35, length (q));
-    col *= 0.94 + 0.06 * sin (vUv.y * uRes.y * 1.5708);
-    float grain = fract (sin (dot (vUv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
+    col *= 0.94 + 0.06 * sin (uv.y * uRes.y * 1.5708);
+    float grain = fract (sin (dot (uv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
     col += (grain - 0.5) * 0.025;
     col = col / (1.0 + 0.35 * max (col - 1.0, 0.0)); // adoucit les blancs saturés
-    gl_FragColor = vec4 (clamp (col * uFade, 0.0, 1.0), 1.0);
+    col = clamp (col * uFade, 0.0, 1.0) * mask;
+    if (uMapEdit > 0.5)
+    {
+        // Réglage du mapping : grille 8 x 8 sur la surface, coins à attraper
+        vec2 g = abs (fract (uv * 8.0 + 0.5) - 0.5) / fwidth (uv * 8.0);
+        float line = (1.0 - clamp (min (g.x, g.y), 0.0, 1.0)) * mask;
+        col = mix (col, vec3 (1.0), 0.45 * line);
+        vec2 px = vUv * uRes;
+        vec2 c[4];
+        c[0] = uC0; c[1] = uC1; c[2] = uC2; c[3] = uC3;
+        for (int i = 0; i < 4; ++i)
+        {
+            float dist = length (px - c[i] * uRes);
+            float ring = smoothstep (16.0, 14.0, dist) * smoothstep (9.0, 11.0, dist);
+            float centre = smoothstep (4.0, 2.5, dist);
+            vec3 hc = abs (float (i) - uMapActive) < 0.5 ? vec3 (1.0, 0.2, 0.85) : vec3 (1.0);
+            col = mix (col, hc, max (ring, centre));
+        }
+    }
+    gl_FragColor = vec4 (col, 1.0);
 }
 )";
 

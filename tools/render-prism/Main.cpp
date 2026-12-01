@@ -1235,6 +1235,51 @@ int main (int argc, char* argv[])
         pump (50);
     setP (proc, "textover", 0.0f);
 
+    // Mapping vidéo (plein écran) : surface en trapèze ; noir autour, image dedans ; réglage (poignées) ; sauvegarde
+    {
+        setP (proc, "scene", 0.0f);
+        setP (proc, "fade", 1.0f);
+        view.mappingOutput = true;
+        const float corners[8] = { 0.30f, 0.15f, 0.85f, 0.25f, 0.80f, 0.85f, 0.20f, 0.75f };
+        for (size_t i = 0; i < 8; ++i)
+            proc.mapCorners[i].store (corners[i]);
+        pump (1200);
+        const auto file = outDir.getChildFile ("prism-mapping.png");
+        view.requestCapture (file);
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (50);
+        const auto img = juce::ImageFileFormat::loadFrom (file);
+        auto brightness = [&img] (float x, float y)
+        {
+            float sum = 0.0f;
+            for (int dy = -3; dy <= 3; ++dy)
+                for (int dx = -3; dx <= 3; ++dx)
+                    sum += img.getPixelAt (juce::roundToInt (x * (float) img.getWidth()) + dx, juce::roundToInt (y * (float) img.getHeight()) + dy).getBrightness();
+            return sum / 49.0f;
+        };
+        // Dehors : coins de l'écran, au-dessus du bord haut ; dedans : vers le centre de la surface
+        const float outside = std::max ({ brightness (0.05f, 0.05f), brightness (0.95f, 0.95f), brightness (0.55f, 0.08f), brightness (0.1f, 0.5f) });
+        float inside = 0.0f;
+        for (auto [x, y] : { std::pair { 0.45f, 0.45f }, std::pair { 0.6f, 0.55f }, std::pair { 0.5f, 0.65f }, std::pair { 0.4f, 0.35f } })
+            inside = std::max (inside, brightness (x, y));
+        proc.mapEditing.store (true);
+        pump (600);
+        view.requestCapture (outDir.getChildFile ("prism-mapping-reglage.png"));
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (50);
+        proc.mapEditing.store (false);
+        juce::MemoryBlock state;
+        proc.getStateInformation (state);
+        proc.resetMapping();
+        const bool reset = ! proc.mappingActive();
+        proc.setStateInformation (state.getData(), (int) state.getSize());
+        const bool saved = proc.mappingActive() && std::abs (proc.mapCorners[4].load() - 0.80f) < 1.0e-3f;
+        proc.resetMapping();
+        view.mappingOutput = false;
+        check (img.isValid() && outside < 0.01f && inside > 0.05f && reset && saved,
+               "mapping 4 coins : noir autour (" + juce::String (outside, 3) + "), image dedans (" + juce::String (inside, 3) + "), sauvegarde");
+    }
+
     // Lasers à d'autres moments (les figures changent toutes les 2 mesures)
     setP (proc, "scene", (float) prism::lasers);
     for (int shot = 1; shot <= 3; ++shot)
