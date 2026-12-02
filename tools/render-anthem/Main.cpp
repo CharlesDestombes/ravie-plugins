@@ -1,4 +1,4 @@
-// AnthemRender <sortie.wav> [--ui capture.png]
+// AnthemRender <sortie.wav> [--ui capture.png] [--preset N]
 // Joue 8 mesures (138 BPM), affiche les accords réellement envoyés en MIDI et rend l'audio du synthé.
 
 #include "PluginProcessor.h"
@@ -169,12 +169,24 @@ int main (int argc, char* argv[])
         std::cout << "export MIDI : " << f.getFileName() << ", " << ons << " notes, " << unmatched << " sans note off, fin a "
                   << lastTick / 960.0 << " noires" << (ok ? "  OK" : "  ECHEC") << "\n";
     }
+    int presetArg = -1;
+    for (int a = 2; a + 1 < argc; ++a)
+        if (juce::String (argv[a]) == "--preset")
+            presetArg = juce::String (argv[a + 1]).getIntValue();
+    if (presetArg >= 0)
+    {
+        proc.loadFactoryPreset (presetArg);
+        std::cout << "reglage d'usine : " << AnthemAudioProcessor::factoryPresets()[(size_t) presetArg].name << "\n";
+    }
+    else
+    {
     setP ("swing", 0.16f);
     setP ("strum", 10.0f);
     setP ("human", 0.3f);
 
     // 2e passage : sortie complète (accords + arpège) pour le rendu audio
     setP ("outmode", 2.0f);
+    }
     proc.prepareToPlay (sr, block);
     for (int pos = 0; pos < total; pos += block)
     {
@@ -206,6 +218,94 @@ int main (int argc, char* argv[])
     auto w = wav.createWriterFor (st, juce::AudioFormatWriterOptions().withSampleRate (sr).withNumChannels (2).withBitsPerSample (24));
     w->writeFromAudioSampleBuffer (out, 0, total);
     w.reset();
+
+    // Tests des ajouts de décembre 2026 (après le rendu : ils changent l'enchaînement des accords)
+    for (auto* p : proc.getParameters())
+        if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+            rp->setValueNotifyingHost (rp->getDefaultValue());
+    {
+        setP ("outmode", 0.0f);
+        setP ("bass", 0.0f);
+        setP ("ctype", 6.0f); // 9TH
+        const auto ons = collect (1);
+        int first = 0;
+        for (auto& o : ons)
+            first += std::abs (o.q - ons.front().q) < 0.01 ? 1 : 0;
+        const bool ok = first == 5;
+        failures += ok ? 0 : 1;
+        std::cout << "accord 9TH : " << first << " notes (attendu 5)" << (ok ? "  OK" : "  ECHEC") << "\n";
+        setP ("ctype", 0.0f);
+    }
+    {
+        setP ("outmode", 1.0f);
+        setP ("arpmode", 5.0f); // PEDAL
+        setP ("arpoct", 1.0f);
+        const auto ons = collect (1);
+        bool ok = ons.size() >= 8;
+        for (size_t k = 0; ok && k + 2 < 8; k += 2)
+            ok = ons[k].note == ons[0].note && ons[k + 1].note > ons[0].note;
+        failures += ok ? 0 : 1;
+        std::cout << "arp PEDAL : note grave une fois sur deux" << (ok ? "  OK" : "  ECHEC") << "\n";
+        setP ("arpmode", 6.0f); // OUT-IN
+        const auto io = collect (1);
+        ok = io.size() >= 3 && io[1].note > io[2].note && io[2].note > io[0].note;
+        failures += ok ? 0 : 1;
+        std::cout << "arp OUT-IN : " << (io.size() >= 3 ? io[0].note : 0) << " " << (io.size() >= 3 ? io[1].note : 0) << " "
+                  << (io.size() >= 3 ? io[2].note : 0) << (ok ? "  OK" : "  ECHEC") << "\n";
+        setP ("arpmode", 0.0f);
+        setP ("arpoct", 2.0f);
+    }
+    {
+        // TRANCE GATE 8THS à 100 % : une double-croche sur deux est quasi muette
+        auto energy = [&] (int gate)
+        {
+            setP ("outmode", 0.0f);
+            setP ("rhythm", 0.0f);
+            setP ("gate", (float) gate);
+            proc.prepareToPlay (sr, block);
+            std::array<double, 2> e {};
+            const int len = (int) (2 * 4 * 60.0 / bpm * sr);
+            for (int pos = 0; pos < len; pos += block)
+            {
+                ph.ppq = pos / sr * bpm / 60.0;
+                buf.setSize (2, block, false, false, true);
+                juce::MidiBuffer midi;
+                proc.processBlock (buf, midi);
+                for (int i = 0; i < block; ++i)
+                {
+                    const double q = ph.ppq + i * bpm / 60.0 / sr;
+                    if (q < 1.0)
+                        continue; // laisse l'attaque passer
+                    const int step = (int) std::floor (q * 4.0) & 1;
+                    const double frac = q * 4.0 - std::floor (q * 4.0);
+                    if (frac > 0.1 && frac < 0.5)
+                        e[(size_t) step] += (double) buf.getSample (0, i) * buf.getSample (0, i);
+                }
+            }
+            return e;
+        };
+        const auto off = energy (0), on = energy (2);
+        setP ("gate", 0.0f);
+        setP ("rhythm", 1.0f);
+        const bool ok = on[1] < off[1] * 0.01 && on[0] > off[0] * 0.5;
+        failures += ok ? 0 : 1;
+        std::cout << "trance gate 8THS : contretemps " << juce::Decibels::gainToDecibels ((float) std::sqrt (on[1] / (off[1] + 1e-12)))
+                  << " dB, temps " << juce::Decibels::gainToDecibels ((float) std::sqrt (on[0] / (off[0] + 1e-12))) << " dB" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    {
+        // Réglage d'usine : la tonalité de l'utilisateur ne bouge pas, CUSTOM reste à sa place
+        setP ("key", 2.0f);
+        proc.loadFactoryPreset (1);
+        const bool ok = (int) proc.apvts.getRawParameterValue ("key")->load() == 2 && (int) proc.apvts.getRawParameterValue ("gate")->load() == 5
+                        && juce::String (anthem::progressions()[(size_t) anthem::customProgressionIndex()].name) == "CUSTOM";
+        failures += ok ? 0 : 1;
+        std::cout << "reglage d'usine (tonalite gardee, CUSTOM en 10e)" << (ok ? "  OK" : "  ECHEC") << "\n";
+        // retour aux valeurs par défaut
+        for (auto* p : proc.getParameters())
+            if (auto* rp = dynamic_cast<juce::RangedAudioParameter*> (p))
+                rp->setValueNotifyingHost (rp->getDefaultValue());
+    }
+
 
     if (argc > 3 && juce::String (argv[2]) == "--ui")
     {

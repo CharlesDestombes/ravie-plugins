@@ -11,7 +11,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Hammer** | HAMMER - Kick Crafter | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
 | **Shred** | SHRED - Vocal Chopper | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | STROBE - Trance Gate | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
-| **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
+| **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré (trance gate, delay, reverb, 8 réglages d'usine) |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
 | **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
@@ -558,7 +558,7 @@ KEY + SCALE + PROGRESSION ──► accords (TYPE, OCTAVE, VOICE LEAD, OPEN, BAS
               │                OCTAVES, GATE)           │
               └─────── SWING, STRUM, HUMAN ─────────────┘
                                    │
-                      sortie MIDI ──┴──► supersaw intégré (24 voix × 7 scies)
+                      sortie MIDI ──┴──► supersaw intégré (24 voix × 3 à 9 scies) ──► GATE ──► DELAY / REVERB
 ```
 
 ### Ce qui se passe
@@ -577,17 +577,36 @@ KEY + SCALE + PROGRESSION ──► accords (TYPE, OCTAVE, VOICE LEAD, OPEN, BAS
 - **LIFT** monte toutes les notes de 1 à 4 demi-tons : le changement de tonalité du dernier
   refrain. Automatise-le au bon endroit.
 - **L'arpège** parcourt les notes de l'accord courant (UP, DOWN, UP/DOWN, RANDOM, ordre de
-  l'accord) sur OCTAVES octaves.
+  l'accord, PEDAL, OUT-IN) sur OCTAVES octaves.
 - **Le supersaw** : 7 dents de scie désaccordées par voix (DETUNE règle l'écart), un filtre
   (TONE) et une enveloppe de PLUCK à PAD. Mets SYNTH à OFF pour n'utiliser que le MIDI.
 - **DRAG MIDI** ne « devine » pas le clip : il fait jouer une copie d'Anthem hors temps réel
   et enregistre ce qu'elle produit. Le clip contient donc exactement ce que tu entends,
   swing, strum et humanisation compris.
 
+### Ajouts (décembre 2026)
+
+Tous neutres par défaut : un projet existant sonne exactement pareil.
+
+- **Réglages d'usine** (menu en haut à droite) : 8 styles complets (EURODANCE PLUCK,
+  TRANCE GATE PAD, HANDS UP LEAD, EPIC SUPERSAW, RAVE STABS, GALLOP POWER, PEDAL ARP,
+  AMBIENT DROP). Ils gardent ta tonalité, LIFT, KEY LINK, CAPTURE et le volume SYNTH.
+- **Accords** : types 9TH et 6TH ; 5 grilles de plus (rangées après CUSTOM pour que les
+  anciens projets gardent la leur) ; rythmes GALLOP, SYNCOPE, HALF.
+- **Arpège** : modes PEDAL (la note grave revient entre chaque note) et OUT-IN (grave,
+  aigu, puis vers le milieu) ; vitesses 1/4 et 1/8T (pas de swing en triolets).
+- **Supersaw** : SAWS (3, 5, 7 ou 9 scies, volume compensé), RESO (filtre résonant),
+  SUB (sinus une octave sous la note), WIDTH (largeur stéréo).
+- **TRANCE GATE** : le son est haché en doubles-croches selon un motif (16THS, 8THS,
+  OFFBEAT, TRANCE A, 3-3-2, GALLOP, STUTTER, BUILD), DEPTH règle la profondeur.
+- **DELAY** ping-pong calé sur le tempo (1/8D par défaut) et **REVERB**, en envoi.
+  Le MIDI de sortie ne change pas : ces effets ne concernent que le supersaw intégré.
+
 ### Astuces
 
 - Eurodance express : i–VI–III–VII, RHYTHM OFFBEAT, ARP 1/16 UP sur 2 octaves, OUTPUT
   CHORDS + ARP, DETUNE haut, LIFT +1 sur le dernier refrain.
+- Pad trance : réglage TRANCE GATE PAD, ou SHAPE à PAD + TRANCE GATE 3-3-2 + REVERB.
 
 ---
 

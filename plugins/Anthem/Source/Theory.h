@@ -10,7 +10,7 @@
 namespace anthem
 {
 enum Scale { scaleMinor = 0, scaleMajor = 1, scaleHarmonic = 2 };
-enum ChordType { chordTriad = 0, chordSeventh, chordAdd9, chordSus2, chordSus4, chordPower };
+enum ChordType { chordTriad = 0, chordSeventh, chordAdd9, chordSus2, chordSus4, chordPower, chordNinth, chordSixth };
 
 inline const juce::StringArray& keyNames()
 {
@@ -55,11 +55,18 @@ inline const std::vector<Progression>& progressions()
         { "i-VI-III-VII / i-VI-VII-VII", 8, { 1, 6, 3, 7, 1, 6, 7, 7 } },
         { "i - iv - i - V (harm.)", 4, { 1, 4, 1, 5 } },
         { "CUSTOM", 8, { 1, 6, 3, 7, 1, 6, 7, 7 } },
+        // Ajoutées après CUSTOM : les projets existants gardent leur grille (le menu est enregistré par position)
+        { "i - VII - VI - v", 4, { 1, 7, 6, 5 } },             // descente « andalouse » (version mineure naturelle)
+        { "iv - VI - VII - i", 4, { 4, 6, 7, 1 } },
+        { "VI - iv - i - v", 4, { 6, 4, 1, 5 } },
+        { "i - VI - iv - VII", 4, { 1, 6, 4, 7 } },
+        { "i-VII-VI-VII / i-VII-VI-v", 8, { 1, 7, 6, 7, 1, 7, 6, 5 } },
     };
     return list;
 }
 
-inline int customProgressionIndex() { return (int) progressions().size() - 1; }
+inline int customProgressionIndex() { return 9; }
+inline int lastProgressionIndex() { return (int) progressions().size() - 1; }
 
 /** Intervalles (depuis la tonique de la gamme) d'un accord construit sur un degré. */
 inline std::vector<int> chordIntervals (int scale, int degree, int type)
@@ -72,6 +79,8 @@ inline std::vector<int> chordIntervals (int scale, int degree, int type)
         case chordSus2:    return { n (0), n (1), n (4) };
         case chordSus4:    return { n (0), n (3), n (4) };
         case chordPower:   return { n (0), n (4), n (7) };
+        case chordNinth:   return { n (0), n (2), n (4), n (6), n (8) };
+        case chordSixth:   return { n (0), n (2), n (4), n (5) };
         default:           return { n (0), n (2), n (4) };
     }
 }
@@ -95,6 +104,10 @@ inline juce::String chordName (int key, int scale, int degree, int type)
             q = dim ? "m7b5" : (minor ? (seventh == 11 ? "mMaj7" : "m7") : (seventh == 11 ? "maj7" : "7"));
             break;
         case chordAdd9: q = dim ? "dim(add9)" : (minor ? "m(add9)" : "add9"); break;
+        case chordNinth:
+            q = dim ? "m9b5" : (minor ? (seventh == 11 ? "mMaj9" : "m9") : (seventh == 11 ? "maj9" : "9"));
+            break;
+        case chordSixth: q = dim ? "dim6" : (minor ? "m6" : "6"); break;
         default: q = dim ? "dim" : (minor ? "m" : ""); break;
     }
     return keyNames()[root] + q;
@@ -186,7 +199,7 @@ struct Hit
 
 inline const juce::StringArray& rhythmNames()
 {
-    static const juce::StringArray n { "SUSTAIN", "OFFBEAT", "8THS", "PUMP", "TRANCE 3-3-2", "STABS" };
+    static const juce::StringArray n { "SUSTAIN", "OFFBEAT", "8THS", "PUMP", "TRANCE 3-3-2", "STABS", "GALLOP", "SYNCOPE", "HALF" };
     return n;
 }
 
@@ -199,6 +212,10 @@ inline std::vector<Hit> rhythmHits (int rhythm)
         case 3: return { { 0, 3 }, { 4, 3 }, { 8, 3 }, { 12, 3 } };
         case 4: return { { 0, 2 }, { 3, 2 }, { 6, 2 }, { 8, 2 }, { 11, 2 }, { 14, 2 } };              // 3-3-2 trance
         case 5: return { { 0, 1 }, { 3, 1 }, { 6, 1 }, { 10, 1 }, { 12, 1 } };
+        case 6: return { { 0, 1 }, { 2, 1 }, { 3, 1 }, { 4, 1 }, { 6, 1 }, { 7, 1 },                    // galop : croche + 2 doubles
+                         { 8, 1 }, { 10, 1 }, { 11, 1 }, { 12, 1 }, { 14, 1 }, { 15, 1 } };
+        case 7: return { { 0, 2 }, { 3, 1 }, { 6, 2 }, { 9, 1 }, { 11, 2 }, { 14, 1 } };               // syncopé
+        case 8: return { { 0, 7 }, { 8, 7 } };                                                         // blanches
         default: return { { 0, 0 } };                                                                 // 0 = tenu tout l'accord
     }
 }
