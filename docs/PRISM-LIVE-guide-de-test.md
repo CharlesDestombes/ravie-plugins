@@ -66,7 +66,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ## 4. Les visuels
 
-- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL (note MIDI **B**). **A** active AUTO, qui change de scène toutes les N mesures.
+- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
 - **FRACTAL** (nouvelle scène) : on plonge sans fin dans une forme fractale (ensemble de Julia). Ce qu'il faut vérifier :
   - le zoom ne s'arrête jamais et ne devient jamais flou ou « pixelisé », même après plusieurs minutes (la boucle est exacte : l'image redevient identique à elle-même un cran plus loin) ;
   - aucun saut visible pendant le zoom, hors changement de forme ;
@@ -77,23 +77,25 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - une ancienne session réglée sur AUTO reste sur AUTO.
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
-- **Transition de DROP** : à chaque drop (retour du kick après un break, ou drop cue), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
+- **Transition de DROP** : à chaque drop de la page DROPS (détecté ou lancé à la main), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
 - **MOSAIC** (panneau IMAGE FX, choix IMAGE FX = MOSAIC, scène IMAGE) : ton image ou ton logo répété en grille de petites vignettes. Réglages sur la ligne MOSAIC :
   - **GRID** : BEAT change la grille en rythme sur les kicks (2×2, 4×4, 8×8, 4×4...) et revient à 2×2 au drop. SPEED choisit le rythme : toutes les 4 kicks (bas), toutes les 2 (milieu) ou à chaque kick (haut). 2×2 à 8×8 fixent la grille.
   - **MOVE** : STILL immobile, SCROLL les lignes défilent en sens opposé, SPIN chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), WAVE une vague de zoom part du centre à chaque temps.
   - **MIRROR** : les vignettes voisines se reflètent, comme dans un kaléidoscope.
   - Sur le kick, quelques vignettes s'allument ; les médiums colorent quelques vignettes aux couleurs de la palette. BANDS et la transition de DROP s'appliquent par-dessus. MIX passe maintenant aussi par MOSAIC. GRID, MOVE et MIRROR sont mémorisés dans les looks.
-- **Raccourcis clavier** :
-  - flèches gauche / droite : SPEED ;
-  - flèches haut / bas : INTENSITY ;
-  - **Z** : scène FRACTAL ;
+- **Raccourcis clavier** (ils marchent partout dans la fenêtre principale, mode SCENE compris) :
+  - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
+  - flèches gauche / droite : SPEED (avec MAJ : SENS) ;
+  - flèches haut / bas : INTENSITY (avec MAJ : TRAILS) ;
+  - **Espace** : TAP ; **Entrée** : TEMPS 1 ;
   - **T** : texte ;
   - **O** : calque (logo) ;
   - **F** : plein écran ;
   - **M** : mapping ;
-  - **B** : blackout des lumières ;
+  - **B** : blackout des lumières (aussi depuis la fenêtre Lumières) ;
   - **N** : setlist, étape suivante (MAJ+N : précédente) ;
-  - **F2** : mode SCENE.
+  - **F2** : mode SCENE (entrer et sortir) ;
+  - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en plein écran.
 - **LOOKS** : un look mémorise l'ensemble des réglages visuels.
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
@@ -115,7 +117,9 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 - **BLACKOUT**, **STROBE** (tant que tu appuies), **DROP**, **TAP**, **TEMPS 1** ;
 - en bas, l'état : son, DMX, FLASH SAFE, drops.
 
-**QUITTER** (ou F2) revient à l'interface complète.
+**QUITTER** (ou F2) revient à l'interface complète. Tous les raccourcis clavier restent actifs dans ce mode.
+
+> SPOUT : en mode SCENE, l'aperçu des visuels est arrêté. Si l'image part en Spout sans plein écran ouvert, elle se met en pause (le bouton affiche **SPOUT : PAUSE**, la ligne d'état du mode SCENE le rappelle). Ouvre le plein écran (touche F) pour qu'elle reparte.
 
 > Pas d'aperçu du look suivant sur le portable avant de l'envoyer au projecteur : il faudrait un deuxième rendu des visuels. Le mode SCENE affiche son nom, pas son image.
 
@@ -123,7 +127,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
 2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
-3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 8 LOOKS, OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé) et DROP.
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 8 LOOKS, OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé) et DROP. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
 
@@ -197,6 +201,8 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 - **PAR LOOK** : une ambiance propre à chaque LOOK des visuels (« = » : l'ambiance générale).
 - **MASTER** : niveau général. **LASERS** et **STROBE** autorisent ou interdisent ces effets.
 - **BLACKOUT (B)** éteint tout immédiatement. Les lyres gardent leur position.
+- **En quittant Prism Live**, une dernière trame éteint toutes les lumières (lasers et strobes compris) : le boîtier Enttec répète sinon la dernière trame reçue.
+- **STROBE DROP** suit les drops de la page DROPS (section 8) : si DETECTION AUTO ou ECLAIR + RAFALE est coupé, les lumières ne font pas de rafale toutes seules.
 - Les couleurs suivent la **palette** et le **HUE** des visuels.
 
 ### 6.5 Trajectoires des lyres (ligne LYRES)
@@ -222,6 +228,7 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
    - Les actions : TAP, LOOK 1 à 8, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT.
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
+   - **NOTES NON APPRISES = SCENES** (en haut de la page, éteint par défaut) : allumé, une note qui n'est apprise nulle part choisit une scène, comme dans Ableton (C à G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour au réglage). Laisse-le éteint avec un contrôleur DJ : ses boutons (play, cue, hot cues) envoient aussi des notes. Choisir un LOOK reprend toujours la main sur une scène imposée par une note.
 4. **Fonctionnement** :
    - **STROBE** n'agit que tant que le pad est tenu (3 éclairs par seconde au plus avec FLASH SAFE) ;
    - **BLACKOUT** s'allume au premier appui et s'éteint au second ;
@@ -238,13 +245,14 @@ Clique **DROPS...** dans la barre LIVE.
 - **Comment Prism repère un drop** :
   - un **break**, c'est plus de kick pendant N mesures (réglage BREAK, 2 par défaut) alors que la musique continue ;
   - quand le kick revient, c'est le **drop** ;
-  - après un silence complet, entre deux morceaux par exemple, rien ne se déclenche.
+  - il faut de la musique juste avant le retour du kick : après un silence, entre deux morceaux par exemple, rien ne se déclenche.
 - **Ce qui se passe au drop** :
   - **DROP = TEMPS 1** : les mesures sont recalées pour que le drop tombe sur un « 1 » (sauf en LINK, qui donne déjà les mesures) ;
   - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant, sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
-  - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté.
+  - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté ;
+  - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en ON DROP, image en ON DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
 - **Contrôles** :
-  - **DETECTION AUTO** coupée : seuls le bouton **DROP MAINTENANT** et le pad MIDI DROP déclenchent ;
+  - **DETECTION AUTO** coupée : seuls le bouton **DROP MAINTENANT**, le pad MIDI DROP et le bouton DROP (mode SCENE, téléphone) déclenchent, visuels et lumières compris ;
   - pendant le break, la fenêtre et le bouton de la barre affichent **DROP PRET**, puis **DROP !** au moment du drop.
 
 ---
@@ -274,18 +282,20 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Laser : il s'allume quand ça joue et s'éteint en CALME et en blackout. Sinon, ajuste la valeur LASER MODE du profil.
 - [ ] Strobe : avec FLASH SAFE coupé, le canal strobe de l'appareil est utilisé. Avec FLASH SAFE activé, 3 éclairs par seconde au plus.
 - [ ] BLACKOUT (B) éteint tout.
+- [ ] Quitter Prism Live pendant que ça joue : toutes les lumières s'éteignent (laser compris).
 - [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
 
 **Setlist et mode SCENE**
 - [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
-- [ ] Mode SCENE (F2) : lisible de loin, les boutons LOOK, BLACKOUT et STROBE répondent.
-- [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde.
+- [ ] Mode SCENE (F2) : lisible de loin, les boutons LOOK, BLACKOUT et STROBE répondent ; Espace, Entrée, B, N marchent, et F2 ressort du mode SCENE.
+- [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde. Strobe tenu puis wifi du téléphone coupé : le strobe s'arrête en une seconde.
 
 **MIDI et drops**
-- [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
+- [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).
 - [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
 - [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
+- [ ] DETECTION AUTO coupée : une transition de DJ avec un trou de kick ne déclenche plus ni zoom de drop ni rafale de lumières.
 
 ---
 

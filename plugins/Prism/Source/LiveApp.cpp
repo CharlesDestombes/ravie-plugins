@@ -123,6 +123,18 @@ public:
         help.setColour (juce::Label::textColourId, colours::textDim);
         addAndMakeVisible (help);
 
+        notesButton.setClickingTogglesState (true);
+        notesButton.setToggleState (processor.midiNotesScenes.load(), juce::dontSendNotification);
+        notesButton.setColour (juce::TextButton::buttonColourId, colours::panelLight);
+        notesButton.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        notesButton.setColour (juce::TextButton::textColourOffId, colours::text);
+        notesButton.setColour (juce::TextButton::textColourOnId, colours::highlight);
+        notesButton.setWantsKeyboardFocus (false);
+        notesButton.setTooltip ("Allume : une note non apprise choisit la scene (C a G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour). "
+                                "Laisse eteint avec un controleur DJ : ses boutons envoient aussi des notes.");
+        notesButton.onClick = [this] { processor.midiNotesScenes.store (notesButton.getToggleState()); };
+        addAndMakeVisible (notesButton);
+
         for (int i = 0; i <= PrismAudioProcessor::numMidiActions; ++i)
         {
             auto* row = rows.add (new Row());
@@ -166,7 +178,7 @@ public:
                 timerCallback();
             };
         }
-        setSize (440, 64 + rows.size() * rowH);
+        setSize (440, 64 + (rows.size() + 1) * rowH);
         seenCount = processor.midiActionCount.load();
         startTimerHz (15);
         timerCallback();
@@ -192,6 +204,7 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         help.setBounds (r.removeFromTop (44));
+        notesButton.setBounds (r.removeFromTop (rowH).reduced (0, 2));
         for (auto* row : rows)
         {
             auto line = r.removeFromTop (rowH).reduced (0, 2);
@@ -243,6 +256,7 @@ private:
 
     PrismAudioProcessor& processor;
     juce::Label help;
+    juce::TextButton notesButton { "NOTES NON APPRISES = SCENES" };
     juce::OwnedArray<Row> rows;
     int seenCount = -1, flashRow = -1;
     double flashUntil = 0.0;
@@ -489,7 +503,8 @@ public:
         doubleButton.setTooltip ("Le tempo detecte est la moitie du vrai : on multiplie par 2 (plage plus haute, ex. gabber)");
         halfButton.onClick = [this] { shiftRange (0.5); };
         doubleButton.onClick = [this] { shiftRange (2.0); };
-        learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / precedent, STROBE (tenu), BLACKOUT, TEMPS 1. "
+        learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / precedent, STROBE (tenu), BLACKOUT, TEMPS 1, DROP, "
+                                "SETLIST suivant / precedent. "
                                 "Clique APPRENDRE puis appuie sur le pad du controleur.");
         learnButton.onClick = [this] { showMidiMap(); };
         dropButton.setTooltip ("Drops : au retour du kick apres un break, look du drop, eclair et rafale des lumieres");
@@ -693,7 +708,7 @@ private:
     {
         const bool on = processor.spoutOut.load();
         const int status = prism::VisualView::frameSinkStatus().load();
-        const juce::String text = ! on ? "SPOUT" : status == 2 ? "SPOUT : ERREUR" : "SPOUT ON";
+        const juce::String text = ! on ? "SPOUT" : status == 2 ? "SPOUT : ERREUR" : status == 3 ? "SPOUT : PAUSE" : "SPOUT ON";
         if (spoutButton.getButtonText() != text)
             spoutButton.setButtonText (text);
         spoutButton.setToggleState (on && status != 2, juce::dontSendNotification);
@@ -737,7 +752,7 @@ private:
         {
             case PrismAudioProcessor::sourceAudio:
             {
-                const double d = processor.detectedBpm.load(), conf = processor.detectedConfidence.load();
+                const double d = processor.detectedBpm.load();
                 const double lo = processor.tempoDetector.minBpm.load();
                 if (d <= 0.0 || meter.isSilent())
                     status = "ECOUTE... (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
@@ -746,7 +761,6 @@ private:
                     status = "SON " + juce::String (d, 1) + "  " + (processor.detectedLocked.load() ? "CALE" : "INCERTAIN")
                              + "  (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
                     colour = processor.detectedLocked.load() ? colours::accentBright : colours::textDim;
-                    juce::ignoreUnused (conf);
                 }
                 break;
             }
@@ -832,6 +846,10 @@ public:
             editorSize = editor->getBounds();
             addAndMakeVisible (*editor);
             editor->addComponentListener (this);
+            prismEditor = findPrismEditor (*editor);
+            // Les boutons et listes du plugin ne gardent pas le clavier : sinon Entrée (TEMPS 1)
+            // recliquerait le dernier bouton et les flèches changeraient la dernière liste.
+            noKeyboardFocus (*editor);
         }
     }
     ~LiveContent() override
@@ -858,6 +876,9 @@ public:
         }
         else
             stage.reset();
+        // L'interface du plugin est masquée (sa vue OpenGL, fenêtre native, passerait par-dessus le
+        // panneau). Le clavier passe alors par la fenêtre (MainWindow::keyPressed). Sa vue s'arrête :
+        // la sortie Spout se met en pause, sauf depuis le plein écran du projecteur.
         if (editor != nullptr)
             editor->setVisible (stage == nullptr);
         bar.setStageMode (stage != nullptr);
@@ -885,6 +906,16 @@ public:
         editor->setTransform (juce::AffineTransform::scale (scale).translated (x, y));
     }
 
+    /** Touche reçue par la fenêtre elle-même (aucun composant n'a le clavier) : touches de l'appli
+        puis raccourcis du plugin (TAP, TEMPS 1, BLACKOUT, scènes...). */
+    bool handleWindowKey (const juce::KeyPress& key)
+    {
+        if (keyPressed (key))
+            return true;
+        // (si le plugin a le clavier, il a déjà vu la touche avant qu'elle ne remonte jusqu'ici)
+        return prismEditor != nullptr && ! prismEditor->hasKeyboardFocus (true) && prismEditor->keyPressed (key);
+    }
+
     bool keyPressed (const juce::KeyPress& key) override
     {
         if (key == juce::KeyPress::F2Key)
@@ -908,6 +939,29 @@ public:
     juce::Rectangle<int> naturalSize() const { return { editorSize.getWidth(), editorSize.getHeight() + barHeight }; }
 
 private:
+    static PrismAudioProcessorEditor* findPrismEditor (juce::Component& c)
+    {
+        if (auto* e = dynamic_cast<PrismAudioProcessorEditor*> (&c))
+            return e;
+        for (auto* child : c.getChildren())
+            if (auto* e = findPrismEditor (*child))
+                return e;
+        return nullptr;
+    }
+
+    static void noKeyboardFocus (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (dynamic_cast<juce::TextEditor*> (child) == nullptr && dynamic_cast<PrismAudioProcessorEditor*> (child) == nullptr)
+            {
+                child->setWantsKeyboardFocus (false);
+                child->setMouseClickGrabsKeyboardFocus (false);
+            }
+            noKeyboardFocus (*child);
+        }
+    }
+
     // Menu SIZE du plugin : l'interface change de taille, on la remet à l'échelle de la fenêtre
     void componentMovedOrResized (juce::Component&, bool, bool wasResized) override
     {
@@ -920,6 +974,7 @@ private:
 
     LiveBar bar;
     std::unique_ptr<juce::AudioProcessorEditor> editor;
+    PrismAudioProcessorEditor* prismEditor = nullptr; // dans editor (le plugin est enveloppé)
     std::unique_ptr<juce::Component> stage;
     juce::Rectangle<int> editorSize;
 };
@@ -951,6 +1006,14 @@ public:
 
     void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
 
+    // La fenêtre a le clavier (au démarrage, en mode SCENE) : les touches vont quand même à Prism
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (auto* content = getContent())
+            return content->handleWindowKey (key);
+        return false;
+    }
+
 private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
@@ -973,7 +1036,7 @@ class LightsWindow : public juce::DocumentWindow
 {
 public:
     LightsWindow (prism::lights::DmxOutput& dmx, PrismAudioProcessor& p)
-        : juce::DocumentWindow ("PRISM LIVE - Lumieres DMX", juce::Colours::black, juce::DocumentWindow::allButtons)
+        : juce::DocumentWindow ("PRISM LIVE - Lumieres DMX", juce::Colours::black, juce::DocumentWindow::allButtons), processor (p)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (prism::lights::createLightsPage (dmx, p).release(), true);
@@ -985,6 +1048,20 @@ public:
         centreWithSize (juce::jmin (getWidth(), area.getWidth()), juce::jmin (getHeight(), area.getHeight()));
     }
     void closeButtonPressed() override { setVisible (false); }
+
+    // B : BLACKOUT aussi depuis cette fenêtre (les champs de texte gardent leurs lettres)
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'B' && ! key.getModifiers().isAnyModifierKeyDown())
+        {
+            processor.lightsBlackout.store (! processor.lightsBlackout.load());
+            return true;
+        }
+        return false;
+    }
+
+private:
+    PrismAudioProcessor& processor;
 };
 
 class PrismLiveApp : public juce::JUCEApplication, private juce::Timer
@@ -1063,10 +1140,15 @@ public:
         stopTimer();
         juce::Desktop::setScreenSaverEnabled (true);
         save();
+        // Fenêtres de réglage encore ouvertes (MIDI, DROPS, SETLIST...) : fermées maintenant, tant que
+        // le processeur qu'elles utilisent existe encore (sinon JUCE les détruirait après lui)
+        for (int i = juce::Desktop::getInstance().getNumComponents(); --i >= 0;)
+            if (auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Desktop::getInstance().getComponent (i)))
+                delete dialog;
         lights.reset();
         window.reset();
         remote.reset();
-        dmx.reset(); // dernière trame envoyée, puis le port est fermé
+        dmx.reset(); // trame d'extinction (lumières éteintes), puis le port est fermé
         holder.reset(); // sauvegarde aussi les réglages audio
         appProperties.saveIfNeeded();
     }

@@ -304,12 +304,8 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     hatPulse *= (float) std::exp (-dt / 0.08);
     if (newKick)
     {
-        // Un « drop » : le kick revient après au moins 1,5 s sans kick (comme les visuels)
-        if (now - lastKickTime > 1.5)
-        {
-            ++dropCount;
-            dropUntil = now + 4.0 * beatLen;
-        }
+        // Les drops viennent seulement des drop cues de l'appli (page DROPS) : une seule définition du
+        // drop pour les visuels et les lumières, et DETECTION AUTO coupée = plus de drop tout seul.
         lastKickTime = now;
         // FLASH SAFE : au plus 3 éclairs par seconde (recommandations épilepsie photosensible)
         if (! in.flashSafe || now - lastFlash >= 0.34)
@@ -319,14 +315,13 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             ++strobeFlashes;
         }
     }
-    // Drop cue (appli) : rafale STROBE DROP pendant une mesure, quelle que soit l'ambiance
+    // Drop cue (appli) : gobos et motifs laser changent ; avec ECLAIR + RAFALE, une mesure de
+    // STROBE DROP quelle que soit l'ambiance
     if (in.dropCount != seenDropCues)
     {
+        ++dropCount;
         if (in.dropBurst)
-        {
-            ++dropCount;
             dropUntil = cueUntil = now + 4.0 * beatLen;
-        }
         seenDropCues = in.dropCount;
     }
     if (newHat)
@@ -527,7 +522,10 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             strobing = false;
         }
         if (in.blackout && ! testing)
+        {
             level = 0.0f;
+            strobing = false; // canal strobe à 0 aussi
+        }
         const bool laserActive = profile->kind == Kind::laser && (testing || (laserOn && ! in.blackout && master > 0.01f));
 
         // Canaux

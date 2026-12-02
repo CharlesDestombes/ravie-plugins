@@ -116,7 +116,7 @@ class VisualView : public juce::Component, private juce::OpenGLRenderer, private
 public:
     /** Fabrique de la sortie vidéo (nulle : pas de sortie). Réglée une fois au lancement de l'appli. */
     static std::function<std::unique_ptr<FrameSink>()>& frameSinkFactory();
-    /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur. */
+    /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur, 3 en pause (aucune vue affichée, ex. mode SCENE). */
     static std::atomic<int>& frameSinkStatus();
 
     explicit VisualView (PrismAudioProcessor&);

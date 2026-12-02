@@ -906,7 +906,7 @@ void PrismAudioProcessorEditor::timerCallback()
     };
     const bool autoMode = (int) processor.value ("scene") == PrismAudioProcessor::autoScene;
     dim (autoChoice.box, manual && autoMode);
-    for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider,
+    for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider, &bandsKnob.slider,
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &textOverToggle.button, &lineBox })

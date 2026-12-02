@@ -21,7 +21,7 @@ namespace prism::live
 {
 struct LiveActions
 {
-    std::function<void()> openAudio, openLights, openSetlist, openDrops, leaveStage;
+    std::function<void()> openAudio, openLights, openSetlist, leaveStage;
 };
 
 /** Mode SCENE : remplace l'interface du plugin dans la fenêtre principale. */
