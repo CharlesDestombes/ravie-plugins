@@ -16,6 +16,22 @@ Ce guide accompagne le premier essai de **RAVIE Prism Live** avec le vrai matér
 3. L'appli est installée dans `C:\Program Files\RAVIE\RAVIE Prism Live.exe`, avec un raccourci dans le menu Démarrer (et sur le bureau si tu l'as coché).
 4. **Pare-feu** : au premier lancement, Windows demande si Prism Live peut utiliser le réseau. Réponds **Autoriser**, sur les réseaux privés au minimum, sinon Ableton Link ne trouvera pas rekordbox.
 
+### Sur Mac
+
+Prism Live existe aussi pour Mac (puce Apple M1 à M4 ou Intel, macOS 11 ou plus récent). Tout fonctionne comme sur Windows, sauf la sortie SPOUT (propre à Windows).
+
+1. **Récupérer** `RAVIE-Prism-Live-Mac.dmg` : onglet **Actions**, build vert « Prism Live Mac », section *Artifacts* (ou onglet **Releases**).
+2. **Installer** : double-clic sur le .dmg, glisser **RAVIE Prism Live** sur **Applications**.
+3. **Première ouverture** : l'appli n'est pas notarisée par Apple (il faudrait un compte développeur payant), macOS la bloque une fois.
+   - macOS 15 Sequoia et plus récent : double-clic, *Terminé*, puis **Réglages Système > Confidentialité et sécurité**, rubrique *Sécurité* : **Ouvrir quand même**, et confirmer avec le mot de passe.
+   - macOS 11 à 14 : **clic droit > Ouvrir** sur l'appli dans Applications, puis **Ouvrir**.
+   - En dernier recours (« l'appli est endommagée ») : dans le Terminal, `xattr -dr com.apple.quarantine "/Applications/RAVIE Prism Live.app"`.
+4. **Autorisations** : répondre **Autoriser** au **Microphone** (Prism écoute l'entrée audio) et au **Réseau local** (Ableton Link, télécommande). Refusé par erreur : Réglages Système > Confidentialité et sécurité > Microphone (ou Réseau local), puis relancer l'appli.
+5. **Raccourcis** : plein écran de la fenêtre de contrôle avec **Cmd + Ctrl + F** (F11 sur Windows) ; touches F avec **fn** (fn + F2 pour le mode SCENE).
+6. **Enttec DMX USB Pro** : reconnu par macOS sans pilote, il apparaît dans la liste BOITIER sous le nom `/dev/cu.usbserial-...`.
+
+Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas à pas.
+
 **Écran de vérification** : au démarrage, Prism Live affiche une page **VERIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTREE AUDIO... et LUMIERES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VERIF** de la barre LIVE, ou décocher « AFFICHER A CHAQUE DEMARRAGE ».
 
 **Sauvegarde automatique** : Prism Live garde tout seul tous les réglages : looks, lumières, pads MIDI, drops, mapping, tempo. Il enregistre toutes les 20 secondes et à la fermeture, puis rouvre la dernière session au démarrage.
@@ -126,7 +142,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
    - **M** ou **Échap** termine le réglage. Tout ce qui est en dehors de la surface reste noir.
    - Le mapping n'agit que sur le projecteur : l'aperçu dans l'appli et l'export vidéo restent droits.
    - Cette version gère **une seule surface** (4 coins). Pour plusieurs faces (cube) ou une grille de déformation, demande la version suivante.
-4. **Sortie SPOUT** (OBS, Resolume, TouchDesigner, MadMapper) : bouton **SPOUT** dans la 1re ligne de la barre LIVE. Il passe à **SPOUT ON** et Prism devient une source Spout nommée **Prism Live**.
+4. **Sortie SPOUT** (Windows seulement ; OBS, Resolume, TouchDesigner, MadMapper) : bouton **SPOUT** dans la 1re ligne de la barre LIVE. Il passe à **SPOUT ON** et Prism devient une source Spout nommée **Prism Live**.
    - Resolume, TouchDesigner, MadMapper : la source apparaît directement dans leur liste Spout.
    - OBS : installe le plugin gratuit « Spout2 Plugin for OBS », puis ajoute une source **Spout2 Capture** et choisis Prism Live.
    - L'image envoyée est celle qui est affichée : la fenêtre de Prism, ou le plein écran quand il est ouvert (avec le mapping s'il est actif). Pour du 1920x1080, ouvre le plein écran sur un écran en 1080p.
@@ -291,6 +307,6 @@ Clique **DROPS...** dans la barre LIVE.
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
 | La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
-| Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` : envoie-le. |
+| Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` (Mac : sur le Bureau) : envoie-le. |
 
 Pour tout retour après le test (valeurs de profils à corriger, comportements à ajuster), note le modèle exact des appareils et ce que montre le tableau UNIVERS DMX : c'est ce qui permet d'ajuster rapidement.

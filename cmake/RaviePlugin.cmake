@@ -1,7 +1,8 @@
 # Fonctions communes pour déclarer un plugin RΛVIE et son outil de test.
 #
 # ravie_add_plugin(<Cible> CODE <4 car.> PRODUCT "<nom>" [NAME "<nom affiché>"] CATEGORIES <...>
-#                  [SYNTH] [MIDI_IN] [MIDI_OUT] SOURCES <fichiers .cpp>)
+#                  [SYNTH] [MIDI_IN] [MIDI_OUT] SOURCES <fichiers .cpp>
+#                  [JUCE_OPTIONS <options supplémentaires de juce_add_plugin>])
 #
 # PRODUCT donne le nom du fichier .vst3 (à ne pas changer : l'installeur et les
 # dossiers de presets en dépendent). NAME est le nom affiché dans le navigateur
@@ -9,7 +10,7 @@
 # projets existants, qui retrouvent le plugin par son identifiant VST3
 # (codes fabricant + plugin), indépendant du nom.
 function(ravie_add_plugin target)
-    cmake_parse_arguments(ARG "SYNTH;MIDI_IN;MIDI_OUT" "CODE;PRODUCT;NAME" "CATEGORIES;SOURCES" ${ARGN})
+    cmake_parse_arguments(ARG "SYNTH;MIDI_IN;MIDI_OUT" "CODE;PRODUCT;NAME" "CATEGORIES;SOURCES;JUCE_OPTIONS" ${ARGN})
     string(TOLOWER "${target}" lower)
     if(NOT ARG_NAME)
         set(ARG_NAME "${ARG_PRODUCT}")
@@ -42,7 +43,8 @@ function(ravie_add_plugin target)
         EDITOR_WANTS_KEYBOARD_FOCUS FALSE
         COPY_PLUGIN_AFTER_BUILD FALSE
         VST3_CATEGORIES ${ARG_CATEGORIES}
-        VERSION ${PROJECT_VERSION})
+        VERSION ${PROJECT_VERSION}
+        ${ARG_JUCE_OPTIONS})
 
     target_sources(${target} PRIVATE ${ARG_SOURCES})
     target_compile_definitions(${target} PUBLIC

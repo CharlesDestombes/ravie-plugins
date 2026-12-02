@@ -1,0 +1,82 @@
+RAVIE PRISM LIVE POUR MAC : PREMIER LANCEMENT
+==============================================
+
+Prism Live fonctionne sur tous les Mac recents : puce Apple (M1, M2, M3, M4) ou
+processeur Intel, avec macOS 11 Big Sur ou plus recent.
+
+
+1. INSTALLER
+------------
+1. Double-clique sur "RAVIE-Prism-Live-Mac.dmg".
+2. Dans la fenetre qui s'ouvre, fais glisser "RAVIE Prism Live" sur le dossier
+   "Applications".
+3. Ejecte le disque "RAVIE Prism Live" (clic droit > Ejecter).
+
+
+2. LA PREMIERE OUVERTURE (une seule fois)
+-----------------------------------------
+L'appli n'est pas enregistree aupres d'Apple (cela demande un compte developpeur
+payant). Au premier lancement, macOS l'empeche de s'ouvrir avec un message du
+genre "Apple n'a pas pu verifier que RAVIE Prism Live ne contient pas de logiciel
+malveillant". C'est normal. Pour l'autoriser :
+
+macOS 15 Sequoia ou plus recent :
+  1. Ouvre l'appli une premiere fois (double-clic) puis clique sur "OK" / "Terminé".
+  2. Ouvre Reglages Systeme > Confidentialite et securite.
+  3. Descends jusqu'a la rubrique "Securite" : une ligne indique que
+     "RAVIE Prism Live" a ete bloquee. Clique sur "Ouvrir quand meme".
+  4. Confirme avec ton mot de passe (ou Touch ID), puis "Ouvrir quand meme".
+
+macOS 11 a 14 :
+  1. Dans le dossier Applications, fais un clic droit (ou ctrl + clic) sur
+     "RAVIE Prism Live" puis "Ouvrir".
+  2. Dans la fenetre d'avertissement, clique sur "Ouvrir".
+  (Si le bouton "Ouvrir" n'apparait pas, passe par Reglages Systeme >
+  Confidentialite et securite > "Ouvrir quand meme", comme ci-dessus.)
+
+Ensuite, l'appli s'ouvre normalement, par un simple double-clic.
+
+En dernier recours (si macOS dit que l'appli "est endommagee") : ouvre
+l'appli Terminal et tape cette ligne, puis Entree :
+  xattr -dr com.apple.quarantine "/Applications/RAVIE Prism Live.app"
+
+
+3. LES AUTORISATIONS DEMANDEES AU PREMIER LANCEMENT
+---------------------------------------------------
+- MICROPHONE : reponds "Autoriser". Prism Live ecoute l'entree de la carte son
+  (ou le micro du Mac) pour faire reagir les visuels. Il n'enregistre rien et
+  n'envoie aucun son.
+  Si tu as refuse par erreur : Reglages Systeme > Confidentialite et securite >
+  Microphone, active "RAVIE Prism Live", puis relance l'appli.
+- RESEAU LOCAL : reponds "Autoriser". Sert a Ableton Link (tempo de rekordbox,
+  Ableton, Traktor) et a la telecommande sur telephone.
+  A corriger dans : Reglages Systeme > Confidentialite et securite > Reseau local.
+- CONNEXIONS ENTRANTES (si le coupe-feu du Mac est active) : "Autoriser", pour la
+  telecommande sur telephone.
+
+
+4. DIFFERENCES AVEC LA VERSION WINDOWS
+--------------------------------------
+- Plein ecran de la fenetre de controle : Cmd + Ctrl + F (F11 sur Windows).
+  Le plein ecran des visuels sur le videoprojecteur reste le bouton PLEIN ECRAN
+  (ou la touche F), comme sur Windows.
+- Touches F1, F2... : sur un clavier de Mac, maintiens la touche "fn" en meme
+  temps (fn + F2 pour le mode SCENE).
+- Sortie SPOUT : n'existe pas sur Mac (Spout est propre a Windows), le bouton
+  est masque. Tout le reste est identique : tempo (TAP, AUTO, LINK), pads MIDI,
+  lumieres DMX, drops, mapping, setlist, mode SCENE, telecommande, export video.
+- Boitier DMX Enttec DMX USB Pro : macOS le reconnait tout seul (pas de pilote a
+  installer). Dans la page Lumieres, liste BOITIER, il apparait sous le nom
+  "/dev/cu.usbserial-..." . Bouton R pour relire la liste apres l'avoir branche.
+- Carte son : n'importe quelle carte son USB compatible Mac ("class compliant")
+  fonctionne sans pilote. Choisis-la dans ENTREE AUDIO...
+- Reglages et looks : ranges dans
+  ~/Library/Application Support/RAVIE/ (dossier cache de ton compte).
+
+
+5. EN CAS DE PROBLEME
+---------------------
+- Ecran noir dans les visuels : Prism a besoin d'OpenGL 3.2, present sur tous
+  les Mac depuis 2012.
+- L'appli se ferme toute seule : un rapport "RAVIE Prism Live crash.txt" est
+  ecrit sur le Bureau. Envoie-le.

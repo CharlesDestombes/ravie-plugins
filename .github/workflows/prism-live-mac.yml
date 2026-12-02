@@ -1,0 +1,110 @@
+name: Prism Live Mac
+
+# PRISM LIVE pour Mac : appli universelle (Mac Apple Silicon M1/M2/M3/M4 et Mac Intel), macOS 11+.
+# Produit « RAVIE-Prism-Live-Mac.dmg » (onglet Actions > ce build > Artifacts ; joint à la Release
+# sur un tag v*). L'appli n'est pas notarisée (pas de compte développeur Apple) : voir
+# docs/PRISM-LIVE-Mac.txt pour l'ouvrir la première fois.
+#
+# Les minutes Mac comptent 10 fois sur un dépôt privé : ce build ne tourne que si Prism,
+# le code commun ou la CI ont changé (ou à la main, ou sur un tag).
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - "plugins/Prism/**"
+      - "shared/**"
+      - "cmake/**"
+      - "libs/**"
+      - "CMakeLists.txt"
+      - "tools/video-check/**"
+      - "docs/PRISM-LIVE-Mac.txt"
+      - ".github/workflows/prism-live-mac.yml"
+  pull_request:
+    paths:
+      - "plugins/Prism/**"
+      - "shared/**"
+      - "cmake/**"
+      - "libs/**"
+      - "CMakeLists.txt"
+      - "tools/video-check/**"
+      - "docs/PRISM-LIVE-Mac.txt"
+      - ".github/workflows/prism-live-mac.yml"
+  workflow_dispatch:
+
+env:
+  SCCACHE_GHA_ENABLED: "true"
+  RAVIE_LTO: ${{ startsWith(github.ref, 'refs/tags/v') && 'ON' || 'OFF' }}
+
+jobs:
+  prism-live-mac:
+    runs-on: macos-latest
+    permissions:
+      contents: write # joindre le .dmg à la Release (tags seulement)
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Configure
+        run: >
+          cmake -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DRAVIE_LTO=${{ env.RAVIE_LTO }}
+
+      - name: Build Prism Live
+        run: cmake --build build --parallel --target Prism_Standalone
+
+      # Signature « ad hoc » (sans compte Apple) : obligatoire pour lancer une appli sur un Mac M1 et suivants
+      - name: Signature ad hoc et verification
+        run: |
+          app="build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.app"
+          test -x "$app/Contents/MacOS/RAVIE Prism Live"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleExecutable" "$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :NSMicrophoneUsageDescription" "$app/Contents/Info.plist"
+          lipo -archs "$app/Contents/MacOS/RAVIE Prism Live" | tee /dev/stderr | grep -q "x86_64 arm64\|arm64 x86_64"
+          codesign --force --deep --sign - "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      # L'appli doit démarrer et tenir quelques secondes (même sans carte son ni carte graphique)
+      - name: Test demarrage Prism Live
+        run: |
+          app="build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.app"
+          "$app/Contents/MacOS/RAVIE Prism Live" > live.log 2>&1 &
+          pid=$!
+          sleep 15
+          if ! kill -0 $pid 2>/dev/null; then
+            cat live.log
+            cat ~/Desktop/"RAVIE Prism Live crash.txt" 2>/dev/null || true
+            echo "::error::Prism Live s'est ferme tout seul"; exit 1
+          fi
+          kill $pid
+          cat live.log
+
+      # Export vidéo : encode puis relit un MP4 avec AVFoundation (image à l'endroit, images, son)
+      - name: Test export video (AVFoundation)
+        run: |
+          cmake --build build --target PrismVideoCheck
+          ./build/plugins/Prism/PrismVideoCheck build/prism-video-check.mp4
+
+      - name: Package (.dmg)
+        run: |
+          mkdir -p dist/dmg
+          ditto "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.app" "dist/dmg/RAVIE Prism Live.app"
+          ln -s /Applications "dist/dmg/Applications"
+          cp docs/PRISM-LIVE-Mac.txt "dist/dmg/A LIRE - premier lancement.txt"
+          hdiutil create -volname "RAVIE Prism Live" -srcfolder dist/dmg -ov -format UDZO dist/RAVIE-Prism-Live-Mac.dmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RAVIE-Prism-Live-Mac
+          path: dist/RAVIE-Prism-Live-Mac.dmg
+
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v3
+        with:
+          files: dist/RAVIE-Prism-Live-Mac.dmg

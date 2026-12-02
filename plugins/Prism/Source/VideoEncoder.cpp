@@ -314,7 +314,7 @@ private:
 std::unique_ptr<Encoder> createEncoder() { return std::make_unique<MediaFoundationEncoder>(); }
 } // namespace prism::video
 
-#else
+#elif ! defined(__APPLE__) // Mac : VideoEncoderMac.mm (AVFoundation)
 //==============================================================================
 // Autres systèmes (outil de test) : ffmpeg. L'image passe par un tuyau, le son par un fichier
 // temporaire, puis les deux sont réunis dans le MP4 final.
