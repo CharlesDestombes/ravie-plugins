@@ -223,7 +223,11 @@ private:
     void drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common);
 
     // LASERS
-    float laserSweep = 0.0f, laserCount = 8.0f;
+    // figure en cours, extinction entre deux figures, break (pas de kick), couleur qui mène
+    int laserPattern = 0, laserDropsSeen = 0, laserStep = 0;
+    long long laserPhrase = -1;
+    float laserCalm = 0.0f, laserAlt = 0.0f;
+    void updateLasers (double now);
 
     // RETRO : champ d'étoiles + polyèdre en fil de fer qui rebondit sur les bords de l'écran
     void buildRetro (float dt, float aspect, float speed, const Palette& pal);

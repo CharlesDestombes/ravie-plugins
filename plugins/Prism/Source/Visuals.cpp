@@ -608,6 +608,39 @@ void VisualView::drawQuad (juce::OpenGLShaderProgram& prog)
     glDisableVertexAttribArray ((GLuint) loc);
 }
 
+/** LASERS : choisit la figure. Elle change à chaque phrase de 16 temps (en fondu d'un demi-temps),
+    et tout de suite au drop, avec l'autre couleur de la palette. Pendant un break (plus de kick),
+    seulement les figures douces : nappe, tunnel, éventail lent. */
+void VisualView::updateLasers (double now)
+{
+    const bool calm = lastKickTime <= 0.0 || now - lastKickTime > 1.6;
+    const auto phrase = (long long) std::floor (drive.beats / 16.0);
+    if (dropCount != laserDropsSeen)
+    {
+        laserDropsSeen = dropCount;
+        laserPattern = laserPattern == 0 ? 1 : 0;
+        laserAlt = 1.0f - laserAlt;
+        // la figure du drop tient toute la phrase, même si le kick arrive juste avant la barre de phrase
+        laserPhrase = (long long) std::floor ((drive.beats + 1.0) / 16.0);
+        return;
+    }
+    if (laserPhrase < 0) // première image : on commence par l'éventail
+        laserPhrase = phrase;
+    if (phrase == laserPhrase || phrase + 1 == laserPhrase) // (2e cas : juste avant la phrase réservée par un drop)
+        return;
+    laserPhrase = phrase;
+    static const int busy[] = { 0, 1, 2, 4, 0, 3, 1, 2 };
+    static const int quiet[] = { 3, 4, 0 };
+    const int before = laserPattern;
+    for (int tries = 0; tries < 3 && laserPattern == before; ++tries)
+    {
+        ++laserStep;
+        laserPattern = calm ? quiet[laserStep % 3] : busy[laserStep % 8];
+    }
+    if (laserStep % 2 == 0)
+        laserAlt = 1.0f - laserAlt; // la couleur qui mène change toutes les deux phrases
+}
+
 void VisualView::updateDrive (double now, float dt)
 {
     auto& f = processor.features;
@@ -1240,8 +1273,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     field.update (dt, drive, aspect, speed, rng);
     spectrumFrac = spectrum.update (processor, dt, speed); // SPEED règle le défilement du terrain
     scopeSpin += dt * (0.05f + 0.25f * b[mid]) * speed;
-    laserSweep += dt * (0.6f + 2.0f * b[bass] + 1.5f * drive.move) * speed;
-    laserCount += ((6.0f + 9.0f * b[mid]) - laserCount) * std::min (1.0f, dt * 2.0f);
+    if (scene == lasers)
+        updateLasers (now);
+    laserCalm += (((now - lastKickTime > 1.6 || lastKickTime <= 0.0) ? 1.0f : 0.0f) - laserCalm) * std::min (1.0f, dt * 1.5f);
     glitchAmount = juce::jmax (glitchAmount * std::exp (-dt / 0.15f), drive.move * 0.9f, b[high] * 0.25f, 0.05f);
     if (drive.newKicks > 0 || rng.chance (glitchAmount * 0.6f))
         glitchSeed = rng.next01() * 100.0f;
@@ -1280,7 +1314,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case kaleido: fade = 0.6f * trails; zoom = 1.01f + 0.03f * drive.move; rot = 0.003f; break;
             case scope: fade = 0.45f + 0.45f * trails; zoom = 1.006f + 0.02f * drive.move; rot = 0.002f; break;
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
-            case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
+            case lasers: fade = 0.25f * trails; zoom = 1.0f; break; // peu de traînées : un faisceau reste net
             case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
             case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
@@ -1377,12 +1411,18 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         glBlendEquation (GL_MAX);
         lasersProg->use();
         common (*lasersProg);
-        // Balayages calés sur le tempo : SPEED choisit demi-vitesse, normal ou double
+        // Mouvements calés sur le tempo : SPEED choisit demi-vitesse, normal ou double ; un break ralentit encore
         const float rate = get ("speed") < 0.34f ? 0.5f : (get ("speed") < 0.67f ? 1.0f : 2.0f);
         f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
-        f1 (*lasersProg, "uMode", (float) (((long long) std::floor (drive.beats / 8.0)) % 4));
-        f1 (*lasersProg, "uCount", laserCount);
-        f1 (*lasersProg, "uSweep", laserSweep);
+        // Les figures changent à la phrase (16 temps) : extinction d'un demi-temps de part et d'autre
+        const float inPhrase = (float) std::fmod (juce::jmax (0.0, drive.beats), 16.0);
+        const float env = juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
+        f1 (*lasersProg, "uPattern", (float) laserPattern);
+        f1 (*lasersProg, "uEnv", juce::jmax (env, drive.dropFx));
+        f1 (*lasersProg, "uCalm", laserCalm);
+        f1 (*lasersProg, "uDrop", drive.dropFx);
+        f1 (*lasersProg, "uPhrase", inPhrase);
+        f1 (*lasersProg, "uAlt", laserAlt);
         drawQuad (*lasersProg);
     }
     else if (scene == glitch && glitchProg != nullptr)
@@ -1520,10 +1560,14 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     glBindTexture (GL_TEXTURE_2D, fbo[(size_t) current].getTextureID());
     juce::OpenGLShaderProgram::Uniform (*postProg, "uTex").set (0);
     juce::OpenGLShaderProgram::Uniform (*postProg, "uRes").set ((float) w, (float) h);
-    f1 (*postProg, "uAberr", 0.004f + 0.012f * drive.move);
-    f1 (*postProg, "uFlash", drive.flash);
+    // LASERS : image « propre » (pas de franges de couleur ni de lignes d'écran sur des faisceaux d'un pixel,
+    // pas d'arc-en-ciel MULTI en travers des faisceaux, flash du kick discret)
+    const bool clean = scene == lasers;
+    f1 (*postProg, "uAberr", clean ? 0.0f : 0.004f + 0.012f * drive.move);
+    f1 (*postProg, "uClean", clean ? 1.0f : 0.0f);
+    f1 (*postProg, "uFlash", clean ? 0.35f * drive.flash : drive.flash);
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
-    f1 (*postProg, "uRainbow", paletteIndex >= multiPalette ? 1.0f : 0.0f);
+    f1 (*postProg, "uRainbow", paletteIndex >= multiPalette && ! clean ? 1.0f : 0.0f);
     f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uHue", get ("hue") * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uFade", get ("fade"));
