@@ -1,4 +1,4 @@
-// PRISM LIVE : Prism en appli autonome (Windows), pour les DJ sets et le VJing.
+// PRISM LIVE : Prism en appli autonome (Windows et Mac), pour les DJ sets et le VJing.
 //
 // Même code que le VST3 : le processeur et l'interface sont ceux du plugin. Ce fichier
 // n'est compilé que dans la cible Standalone (voir CMakeLists.txt) et remplace la fenêtre
@@ -9,7 +9,7 @@
 //   détecté dans le son (AUTO), ou Ableton Link (rekordbox, Ableton, Traktor) ;
 // - LUMIERES... : sortie DMX vers un boîtier Enttec DMX USB Pro (page Lumières, simulateur) ;
 // - l'interface du plugin est mise à l'échelle pour tenir dans la fenêtre (écran de portable) ;
-// - F11 : fenêtre de contrôle en plein écran. Les visuels sur le vidéoprojecteur passent
+// - F11 (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en plein écran. Les visuels sur le vidéoprojecteur passent
 //   toujours par le bouton PLEIN ECRAN du plugin (choix de l'écran).
 // - réglages, looks et périphériques audio sont sauvegardés tout seuls (toutes les 20 s
 //   et à la fermeture) : un plantage en soirée ne fait pas tout perdre.
@@ -893,7 +893,9 @@ public:
                 bar.onStageMode();
             return true;
         }
-        if (key == juce::KeyPress::F11Key)
+        // F11, ou Cmd+Ctrl+F sur Mac (F11 y affiche le bureau)
+        if (key == juce::KeyPress::F11Key
+            || key == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
         {
             if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
                 w->setFullScreen (! w->isFullScreen());
@@ -953,10 +955,15 @@ private:
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MainWindow)
 };
 
-/** Plantage : la pile d'appels est écrite dans le dossier temporaire (« RAVIE Prism Live crash.txt »). */
+/** Plantage : la pile d'appels est écrite dans « RAVIE Prism Live crash.txt », dans le dossier
+    temporaire (Windows) ou sur le Bureau (Mac : le dossier temporaire y est introuvable à la main). */
 static void writeCrashReport (void*)
 {
+   #if JUCE_MAC
+    juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
+   #else
     juce::File::getSpecialLocation (juce::File::tempDirectory)
+   #endif
         .getChildFile ("RAVIE Prism Live crash.txt")
         .replaceWithText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace());
 }

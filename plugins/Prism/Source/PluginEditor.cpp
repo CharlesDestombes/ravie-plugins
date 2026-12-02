@@ -1,4 +1,5 @@
 #include "PluginEditor.h"
+#include "MacWindow.h"
 #include "VideoExport.h"
 
 using namespace ravie::ui;
@@ -417,6 +418,11 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     setBounds (screenArea);
     addToDesktop (0);
     setAlwaysOnTop (true);
+   #if JUCE_MAC
+    if (auto* peer = getPeer())
+        prism::raiseAboveMenuBar (peer->getNativeHandle());
+    setBounds (screenArea); // macOS a pu la décaler sous la barre des menus
+   #endif
     setVisible (true);
     toFront (true);
     grabKeyboardFocus();

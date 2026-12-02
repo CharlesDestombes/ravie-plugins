@@ -3,6 +3,7 @@
 // Encodeur MP4 (H.264 + AAC) pour l'export vidéo de PRISM.
 // - Windows : Media Foundation, fourni avec Windows 10 / 11 (rien à installer, accélération
 //   matérielle de la carte graphique quand elle existe).
+// - Mac : AVFoundation, fourni avec macOS (VideoEncoderMac.mm).
 // - Ailleurs (outil de test Linux) : le programme ffmpeg, s'il est installé.
 // Ce fichier n'inclut pas JUCE : la version Windows peut inclure les en-têtes système sans conflit.
 

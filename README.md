@@ -785,7 +785,9 @@ une qui fait vivre tes propres images et une qui affiche ton texte.
 `RAVIE Prism Live.exe` est le même Prism en appli autonome (cible JUCE `Prism_Standalone`,
 fenêtre maison dans `plugins/Prism/Source/LiveApp.cpp`) : il écoute une entrée de la carte
 son (la sortie de la table DJ), n'envoie aucun son, et remplace l'horloge d'Ableton par une
-horloge interne. Barre LIVE : entrée audio, vu-mètre avec alerte « PAS DE SIGNAL », et le tempo :
+horloge interne. Existe aussi pour Mac (`RAVIE Prism Live.app` universelle Apple Silicon + Intel,
+`RAVIE-Prism-Live-Mac.dmg` produit par `.github/workflows/prism-live-mac.yml`, non notarisée :
+voir [`docs/PRISM-LIVE-Mac.txt`](docs/PRISM-LIVE-Mac.txt) ; tout sauf Spout). Barre LIVE : entrée audio, vu-mètre avec alerte « PAS DE SIGNAL », et le tempo :
 
 - **MANUEL** : BPM, TAP (bouton, barre d'espace ou pad MIDI appris), TEMPS 1 (Entrée) pour se recaler.
 - **AUTO** : tempo détecté dans le son (`TempoDetector.h` : attaques du grave et du signal à
