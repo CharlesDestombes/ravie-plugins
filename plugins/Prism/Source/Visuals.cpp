@@ -3,6 +3,11 @@
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
+// Les index de scènes du paramètre « scene » et ceux des visuels doivent rester alignés
+static_assert (PrismAudioProcessor::imageScene == prism::image && PrismAudioProcessor::retroScene == prism::retro
+               && PrismAudioProcessor::textScene == prism::text && PrismAudioProcessor::fractalScene == prism::fractal
+               && PrismAudioProcessor::autoScene == prism::numScenes, "scenes : PluginProcessor.h et Visuals.h ne correspondent plus");
+
 using namespace juce::gl;
 
 namespace prism
@@ -554,6 +559,8 @@ void VisualView::newOpenGLContextCreated()
 
 void VisualView::openGLContextClosing()
 {
+    if (frameSink != nullptr)
+        frameSinkStatus().store (3); // en pause tant qu'aucune vue ne reprend l'envoi (mode SCENE...)
     frameSink.reset(); // la sortie vidéo dépend de ce contexte OpenGL
     frameSinkFailed = false;
     feedbackProg.reset();
@@ -612,8 +619,9 @@ void VisualView::updateDrive (double now, float dt)
     drive.seenKicks = kicks;
     if (drive.newKicks > 0)
     {
-        // Un « drop » : le kick revient après au moins 1,5 s de silence du kick
-        if (now - lastKickTime > 1.5 && lastKickTime > 0.0)
+        // Un « drop » : le kick revient après au moins 1,5 s de silence du kick. Pas dans l'appli
+        // autonome : ses drops viennent de la page DROPS (un seul drop pour les visuels et les lumières).
+        if (! processor.isLive() && now - lastKickTime > 1.5 && lastKickTime > 0.0)
         {
             ++dropCount;
             drive.dropFx = 1.0f; // transition de drop (zoom, onde de choc)
@@ -632,16 +640,24 @@ void VisualView::updateDrive (double now, float dt)
             flashCount.fetch_add (1);
         }
     }
-    // Drop cue de l'appli : éclair plein sur le drop (le kick du drop a déjà compté pour FLASH SAFE)
+    // Drop cue de l'appli : transition de drop, AUTO / image / forme « au drop » ; avec ECLAIR + RAFALE,
+    // éclair plein (le kick du drop a déjà compté pour FLASH SAFE)
     if (const int drops = processor.dropCount.load(); drops != seenDropCues)
     {
-        if (seenDropCues >= 0 && processor.dropFlashNow.load())
+        if (seenDropCues >= 0)
         {
-            drive.flash = juce::jmax (drive.flash, safe ? 0.6f : 1.0f);
+            if (processor.isLive())
+                ++dropCount;
             drive.dropFx = 1.0f;
             dropThisFrame = true;
-            if (now - lastKickTime > 0.05) // drop à la main, sans kick : il compte comme un éclair
-                drive.lastFlash = now;
+            // Drop à la main, sans kick : il compte comme un éclair (et respecte FLASH SAFE)
+            const bool onKick = now - lastKickTime <= 0.05;
+            if (processor.dropFlashNow.load() && (onKick || ! safe || now - drive.lastFlash >= 0.34))
+            {
+                drive.flash = juce::jmax (drive.flash, safe ? 0.6f : 1.0f);
+                if (! onKick)
+                    drive.lastFlash = now;
+            }
         }
         seenDropCues = drops;
     }

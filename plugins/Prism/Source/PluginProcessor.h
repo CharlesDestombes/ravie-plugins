@@ -106,8 +106,31 @@ public:
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
-    /** STROBE des lumières tenu à la main (pad MIDI maintenu). */
+    /** STROBE des lumières tenu à la main (pad MIDI maintenu, bouton du mode SCENE). */
     std::atomic<bool> lightsStrobe { false };
+    /** STROBE tenu sur le téléphone : la page le confirme toutes les 300 ms ; sans confirmation
+        depuis 1 s (wifi perdu, téléphone en veille), il s'éteint tout seul. */
+    void holdStrobe (bool on) noexcept // pad MIDI, mode SCENE : tenu tant qu'on appuie
+    {
+        remoteStrobeUntilMs.store (0.0);
+        lightsStrobe.store (on);
+    }
+    void holdStrobeFromRemote (bool on) noexcept
+    {
+        remoteStrobeUntilMs.store (on ? juce::Time::getMillisecondCounterHiRes() + 1000.0 : 0.0);
+        lightsStrobe.store (on);
+    }
+    /** Le STROBE est-il tenu maintenant ? (éteint celui du téléphone s'il n'est plus confirmé) */
+    bool strobeHeld() noexcept
+    {
+        const double until = remoteStrobeUntilMs.load();
+        if (until > 0.0 && juce::Time::getMillisecondCounterHiRes() > until)
+        {
+            remoteStrobeUntilMs.store (0.0);
+            lightsStrobe.store (false);
+        }
+        return lightsStrobe.load();
+    }
 
     // --- Contrôleur MIDI (appli autonome) : chaque action peut être apprise sur un pad / bouton ---
     enum MidiAction
@@ -123,6 +146,9 @@ public:
     std::atomic<int> learnMidiAction { -1 };
     /** Dernière action jouée au MIDI (affichage) et compteur (change à chaque appui). */
     std::atomic<int> lastMidiAction { -1 }, midiActionCount { 0 };
+    /** Appli : une note non apprise change-t-elle la scène (C..B, comme dans Ableton) ? Coupé par défaut :
+        un contrôleur DJ envoie des notes pour tous ses boutons (play, cue...). */
+    std::atomic<bool> midiNotesScenes { false };
     /** Code MIDI (note / CC) en texte : « NOTE C3 », « CC 21 ». */
     static juce::String midiCodeName (int code);
 
@@ -261,6 +287,7 @@ private:
     prism::DropDetector dropDetector;
     juce::CriticalSection setlistLock;
     std::atomic<bool> dropRequest { false };
+    std::atomic<double> remoteStrobeUntilMs { 0.0 };
     int lookBeforeDrop = -1, dropLookShown = 0;
     double dropLookEnd = -1.0;
     std::atomic<double> tapRequestMs { 0.0 };

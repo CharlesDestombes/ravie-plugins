@@ -5,6 +5,7 @@
 #include <ravie/ui/RavieLookAndFeel.h>
 
 #include "DmxOutput.h"
+#include "Visuals.h"
 #include "PluginProcessor.h"
 #include "RemoteControl.h"
 
@@ -97,8 +98,8 @@ public:
         prevButton.onPress = [this] { processor.setlistStep (-1); };
         nextButton.onPress = [this] { processor.setlistStep (1); };
         blackoutButton.onPress = [this] { processor.lightsBlackout.store (! processor.lightsBlackout.load()); };
-        strobeButton.onPress = [this] { processor.lightsStrobe.store (true); };
-        strobeButton.onRelease = [this] { processor.lightsStrobe.store (false); };
+        strobeButton.onPress = [this] { processor.holdStrobe (true); };
+        strobeButton.onRelease = [this] { processor.holdStrobe (false); };
         dropButton.onPress = [this] { processor.triggerDrop(); };
         tapButton.onPress = [this] { processor.tap(); };
         downbeatButton.onPress = [this] { processor.liveDownbeat.store (true); };
@@ -114,7 +115,7 @@ public:
     ~StagePanel() override
     {
         stopTimer();
-        processor.lightsStrobe.store (false);
+        processor.holdStrobe (false);
     }
 
     void paint (juce::Graphics& g) override
@@ -259,6 +260,9 @@ private:
         st.push_back ({ juce::String ("FLASH SAFE ") + (processor.value ("safe") > 0.5f ? "ON" : "OFF"),
                         processor.value ("safe") > 0.5f ? stageGreen : stageAmber });
         st.push_back ({ processor.dropEnabled.load() ? (armed ? "BREAK : DROP PRET" : "DROPS AUTO") : "DROPS A LA MAIN", armed ? stageAmber : stageDim });
+        // Spout : l'aperçu est arrêté en mode SCENE, l'image ne part que depuis le plein écran
+        if (processor.spoutOut.load() && prism::VisualView::frameSinkStatus().load() == 3)
+            st.push_back ({ "SPOUT EN PAUSE (PLEIN ECRAN : F)", stageAmber });
 
         if (cur != currentText || bpm != bpmText || beat != beatInBar || source != sourceText || title != setlistTitle || now != setlistNow
             || next != setlistNext || st != status)
@@ -857,7 +861,12 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
     {
         CheckLine l { "PROJECTEUR", {}, 0 };
         const int screens = juce::Desktop::getInstance().getDisplays().displays.size();
-        l.value = screens > 1 ? juce::String (screens) + " ECRANS (PLEIN ECRAN : touche F)" : juce::String ("UN SEUL ECRAN (projecteur branche ? Windows+P > Etendre)");
+       #if JUCE_MAC
+        const juce::String extend = "Reglages Systeme > Moniteurs";
+       #else
+        const juce::String extend = "Windows+P > Etendre";
+       #endif
+        l.value = screens > 1 ? juce::String (screens) + " ECRANS (PLEIN ECRAN : touche F)" : "UN SEUL ECRAN (projecteur branche ? " + extend + ")";
         l.level = screens > 1 ? 0 : 1;
         if (p.mappingActive())
             l.value << "  -  MAPPING REGLE";

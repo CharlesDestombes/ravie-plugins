@@ -49,9 +49,12 @@ for(let i=1;i<=8;i++){const b=document.createElement('button');b.textContent=i;b
 $('off').onclick=()=>act('look',0);$('tap').onclick=()=>act('tap');$('down').onclick=()=>act('downbeat');
 $('bo').onclick=()=>act('blackout');$('drop').onclick=()=>act('drop');
 $('prev-b').onclick=()=>act('prev');$('next-b').onclick=()=>act('next');
-const st=$('st');const sOn=e=>{e.preventDefault();act('strobe',1);st.classList.add('on');};const sOff=e=>{e.preventDefault();act('strobe',0);st.classList.remove('on');};
+const st=$('st');let held=null;
+const sOn=e=>{e.preventDefault();if(held)return;act('strobe',1);held=setInterval(()=>act('strobe',1),300);st.classList.add('on');};
+const sOff=e=>{if(e)e.preventDefault();if(!held)return;clearInterval(held);held=null;act('strobe',0);st.classList.remove('on');};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)sOff();});
 st.addEventListener('touchstart',sOn);st.addEventListener('touchend',sOff);st.addEventListener('touchcancel',sOff);
-st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>{if(st.classList.contains('on'))sOff(e);});
+st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>sOff(e));
 function step(s){return s?('LOOK '+s.look+(s.name?'  '+s.name:'')):'';}
 function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(s=>{
 $('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF';$('bpm').textContent=s.bpm.toFixed(1);$('src').textContent=s.source;
@@ -148,7 +151,7 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
         else if (what == "blackout")
             processor.lightsBlackout.store (! processor.lightsBlackout.load());
         else if (what == "strobe")
-            processor.lightsStrobe.store (n != 0);
+            processor.holdStrobeFromRemote (n != 0);
         else if (what == "drop")
             processor.triggerDrop();
         else if (what == "tap")

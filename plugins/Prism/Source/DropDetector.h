@@ -33,7 +33,8 @@ public:
 
         if (newKick)
         {
-            const bool drop = state == State::armed && heardMusic;
+            // Il faut de la musique juste avant le kick : après un silence (entre deux morceaux), pas de drop
+            const bool drop = state == State::armed && heardMusic && ppq - lastMusicPpq <= recentMusicBeats;
             lastKickPpq = ppq;
             hadKick = true;
             state = State::playing;
@@ -46,20 +47,22 @@ public:
         if (since > 1.5)
         {
             if (level > 2.0e-3f)
+            {
                 heardMusic = true;
-            state = since >= breakBeats && heardMusic ? State::armed : State::waiting;
+                lastMusicPpq = ppq;
+            }
+            const bool musicNow = heardMusic && ppq - lastMusicPpq <= recentMusicBeats;
+            state = since >= breakBeats && musicNow ? State::armed : State::waiting;
         }
         return false;
     }
 
     State state = State::playing;
 
-    /** Temps écoulés depuis le dernier kick (affichage). */
-    double beatsSinceKick (double ppq) const noexcept { return ppq - lastKickPpq; }
-
 private:
+    static constexpr double recentMusicBeats = 2.0;
     uint32_t seenKicks = 0;
-    double lastKickPpq = 0.0;
+    double lastKickPpq = 0.0, lastMusicPpq = 0.0;
     bool started = false, hadKick = false, heardMusic = false;
 };
 } // namespace prism

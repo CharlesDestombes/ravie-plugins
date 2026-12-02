@@ -1,5 +1,7 @@
 #include "DmxOutput.h"
 
+static_assert (PrismAudioProcessor::numLooks == 8, "Lights.h : une ambiance et une trajectoire par look, 8 cases");
+
 namespace prism::lights
 {
 DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), processor (p)
@@ -11,6 +13,21 @@ DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), proc
 DmxOutput::~DmxOutput()
 {
     stopThread (2000);
+    // Dernière trame : tout éteint. Le boîtier Enttec répète la dernière trame reçue même après la
+    // fermeture du port : sans ça, un laser ou un strobe resterait allumé quand on quitte Prism Live.
+    if (port.isOpen())
+    {
+        auto in = readInputs();
+        in.blackout = true; // les lyres gardent leur position
+        in.strobe = false;
+        engine.testFixture = -1;
+        std::array<uint8_t, 512> universe {};
+        std::vector<FixtureView> views;
+        engine.render (getRig(), in, juce::Time::getMillisecondCounterHiRes() / 1000.0, 0.0, universe, views);
+        encodeEnttecFrame (universe.data(), 512, frame);
+        port.write (frame.data(), frame.size());
+        juce::Thread::sleep (60); // le temps que la trame parte avant de fermer le port
+    }
     port.close();
 }
 
@@ -61,7 +78,7 @@ Inputs DmxOutput::readInputs() const
     in.flashSafe = processor.value ("safe") > 0.5f;
     in.look = processor.activeLook();
     in.blackout = processor.lightsBlackout.load();
-    in.strobe = processor.lightsStrobe.load();
+    in.strobe = processor.strobeHeld();
     in.dropCount = processor.dropCount.load();
     in.dropBurst = processor.dropFlashNow.load();
     return in;

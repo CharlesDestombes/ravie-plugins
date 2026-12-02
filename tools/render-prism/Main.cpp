@@ -844,6 +844,33 @@ int main (int argc, char* argv[])
             saved = saved && other->midiActions[(size_t) PrismAudioProcessor::midiStrobe].load() == 0x200 + 20;
             check (learned && look2 && emptyIgnored && next && held && released && bo && boOff && moved && saved,
                    "pads MIDI : LOOK 2, look vide ignore, SUIVANT, STROBE tenu, BLACKOUT, reapprentissage, sauvegarde");
+
+            // Notes non apprises : ignorées par défaut (contrôleur DJ) ; avec NOTES = SCENES, B = FRACTAL ;
+            // un look choisi reprend la main sur la scène imposée
+            proc->midiScene.store (-1);
+            send (juce::MidiMessage::noteOn (1, 59, (juce::uint8) 100)); // B
+            const bool ignored = proc->midiScene.load() == -1;
+            proc->midiNotesScenes.store (true);
+            send (juce::MidiMessage::noteOn (1, 59, (juce::uint8) 100));
+            const bool fractal = proc->midiScene.load() == PrismAudioProcessor::fractalScene;
+            proc->selectLook (2);
+            const bool lookWins = proc->midiScene.load() == -1;
+            proc->getStateInformation (state);
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            check (ignored && fractal && lookWins && other->midiNotesScenes.load(),
+                   "notes MIDI : ignorees par defaut, B = FRACTAL avec NOTES = SCENES, un look reprend la main, sauvegarde");
+
+            // STROBE du téléphone : s'éteint seul sans confirmation depuis 1 s ; celui d'un pad reste tenu
+            proc->holdStrobeFromRemote (true);
+            const bool remoteOn = proc->strobeHeld();
+            juce::Thread::sleep (1100);
+            const bool remoteOff = ! proc->strobeHeld();
+            proc->holdStrobeFromRemote (true);
+            proc->holdStrobe (true);
+            juce::Thread::sleep (1100);
+            const bool padHeld = proc->strobeHeld();
+            proc->holdStrobe (false);
+            check (remoteOn && remoteOff && padHeld, "STROBE du telephone : eteint seul sans confirmation, celui du pad reste tenu");
         }
     }
 
@@ -929,7 +956,7 @@ int main (int argc, char* argv[])
                    "FLASH SAFE lumieres : " + juce::String (safe.strobeCount()) + " eclairs en 5 s (" + juce::String (free.strobeCount()) + " sans)");
         }
 
-        // STROBE DROP : le kick revient après un silence -> rafale. FLASH SAFE : canal strobe jamais utilisé,
+        // STROBE DROP : drop cue (le kick revient après un break) -> rafale. FLASH SAFE : canal strobe jamais utilisé,
         // 3 éclairs / s au plus ; sans FLASH SAFE : canal strobe du PAR 1 (canal 5) ouvert
         {
             auto burst = [&] (bool safeOn, int& strobeMax, int& flashes)
@@ -941,7 +968,9 @@ int main (int argc, char* argv[])
                 flashes = 0;
                 bool wasOn = false;
                 in.kickCount = 0;
-                play (e, rig, in, 1.0, 0.0, 30.0, [] (const auto&, const auto&, double) {}); // silence
+                in.dropCount = 0;
+                play (e, rig, in, 1.0, 0.0, 30.0, [] (const auto&, const auto&, double) {}); // break
+                in.dropCount = 1; // le drop cue de l'appli
                 play (e, rig, in, 1.5, 140.0 / 60.0, 31.0, [&] (const auto& u, const auto&, double)
                 {
                     strobeMax = std::max (strobeMax, (int) u[4]);
@@ -955,6 +984,7 @@ int main (int argc, char* argv[])
             burst (true, safeStrobe, safeFlashes);
             burst (false, freeStrobe, freeFlashes);
             in.flashSafe = true;
+            in.dropCount = 0;
             check (safeStrobe == 0 && safeFlashes >= 3 && safeFlashes <= 5 && freeStrobe > 100,
                    "STROBE DROP : avec FLASH SAFE " + juce::String (safeFlashes) + " eclairs en 1,5 s sans canal strobe ; sans : canal strobe "
                        + juce::String (freeStrobe));
@@ -1185,8 +1215,20 @@ int main (int argc, char* argv[])
                     const auto snap = out.snapshot();
                     juce::ignoreUnused (snap);
                 }
+                // À la fermeture : la trame d'extinction (lue après la destruction de la sortie)
+                {
+                    uint8_t buf[4096];
+                    for (int tries = 0; tries < 50; ++tries)
+                    {
+                        const auto n = read (master, buf, sizeof (buf));
+                        if (n > 0)
+                            received.insert (received.end(), buf, buf + n);
+                        else
+                            juce::Thread::sleep (2);
+                    }
+                }
                 // Découpe en trames : 0x7E 6 len len ... 0xE7
-                int frames = 0, bad = 0;
+                int frames = 0, bad = 0, litFrames = 0, lastLevel = -1;
                 size_t i = 0;
                 while (i + 4 < received.size())
                 {
@@ -1195,14 +1237,21 @@ int main (int argc, char* argv[])
                     if (i + 4 + len + 1 > received.size())
                         break;
                     if (received[i + 1] == 6 && len == 513 && received[i + 4] == 0 && received[i + 4 + len] == 0xE7)
+                    {
                         ++frames;
+                        // PAR 1 (canaux 1 à 3) : allumé pendant le jeu, éteint dans la dernière trame
+                        lastLevel = received[i + 5] + received[i + 6] + received[i + 7];
+                        litFrames += lastLevel > 0 ? 1 : 0;
+                    }
                     else
                         ++bad;
                     i += 4 + len + 1;
                 }
                 close (slave);
                 close (master);
-                check (frames >= 30 && frames <= 45 && bad == 0, "envoi DMX sur port serie : " + juce::String (frames) + " trames valides en 1 s");
+                check (frames >= 30 && frames <= 46 && bad == 0, "envoi DMX sur port serie : " + juce::String (frames) + " trames valides en 1 s");
+                check (litFrames > 10 && lastLevel == 0, "DMX : lumieres eteintes dans la derniere trame, a la fermeture ("
+                                                             + juce::String (litFrames) + " trames allumees avant)");
             }
             else
                 check (false, "pseudo-terminal indisponible pour le test DMX");

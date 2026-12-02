@@ -134,7 +134,7 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const auto m = meta.getMessage();
         if (isLive() && handleLiveMidi (m, meta.samplePosition, midiTapOffset))
             continue;
-        if (! m.isNoteOn())
+        if (! m.isNoteOn() || (isLive() && ! midiNotesScenes.load()))
             continue;
         const int pc = m.getNoteNumber() % 12;
         if (pc <= imageScene)
@@ -491,7 +491,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
 {
     if (action == midiStrobe)
     {
-        lightsStrobe.store (pressed); // tant que le pad est tenu
+        holdStrobe (pressed); // tant que le pad est tenu
         if (pressed)
         {
             lastMidiAction.store (action);
@@ -611,6 +611,7 @@ void PrismAudioProcessor::clearLook (int slot)
 
 void PrismAudioProcessor::selectLook (int slot)
 {
+    midiScene.store (-1); // un look choisi reprend la main sur la scène imposée par une note MIDI
     auto* p = apvts.getParameter ("look");
     p->beginChangeGesture();
     p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, numLooks, slot)));
@@ -800,6 +801,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("livebpm", liveBpm.load(), nullptr);
         state.setProperty ("livesource", liveSource.load(), nullptr);
         state.setProperty ("tapmidi", tapMidi.load(), nullptr);
+        state.setProperty ("notescenes", midiNotesScenes.load(), nullptr);
         juce::StringArray codes;
         for (const auto& a : midiActions)
             codes.add (juce::String (a.load()));
@@ -858,6 +860,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         liveBpm.store (juce::jlimit (40.0, 250.0, (double) state.getProperty ("livebpm")));
         liveSource.store (juce::jlimit (0, 2, (int) state.getProperty ("livesource", 0)));
         tapMidi.store ((int) state.getProperty ("tapmidi", 0));
+        midiNotesScenes.store ((bool) state.getProperty ("notescenes", false));
         const auto codes = juce::StringArray::fromTokens (state.getProperty ("midimap").toString(), ",", "");
         for (int a = 0; a < numMidiActions; ++a)
             midiActions[(size_t) a].store (a < codes.size() ? codes[a].getIntValue() : 0);
@@ -894,7 +897,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             if (const int code = (int) state.getProperty ("remotecode", 0); code >= 1000 && code <= 9999)
                 remoteCode.store (code);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
             state.removeProperty (id, nullptr);
     }
     // Mapping vidéo du plein écran
