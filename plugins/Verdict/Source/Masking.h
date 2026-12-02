@@ -116,8 +116,11 @@ private:
             const float t = env[0][bi], s = env[1][bi];
             accT[bi] += leak * (t * t - accT[bi]);
             accS[bi] += leak * (s * s - accS[bi]);
-            const float m = juce::jmin (t, s);
-            accC[bi] += leak * (m * m - accC[bi]);
+            // Recouvrement : la plus discrète des deux, compté seulement quand elles sont à peu près
+            // au même niveau (pleinement à égalité, plus du tout quand l'une domine de 12 dB)
+            const float m = juce::jmin (t, s), mx = juce::jmax (t, s);
+            const float closeness = mx > 1.0e-9f ? juce::jlimit (0.0f, 1.0f, 1.0f + juce::Decibels::gainToDecibels (m / mx, -100.0f) / 12.0f) : 0.0f;
+            accC[bi] += leak * (m * m * closeness - accC[bi]);
             sideSum += s;
         }
         sideActive += leak * ((sideSum > 1.0e-4f ? 1.0f : 0.0f) - sideActive);
