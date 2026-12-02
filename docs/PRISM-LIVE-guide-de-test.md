@@ -54,6 +54,11 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop (retour du kick après un break, ou drop cue), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
+- **MOSAIC** (panneau IMAGE FX, choix IMAGE FX = MOSAIC, scène IMAGE) : ton image ou ton logo répété en grille de petites vignettes. Réglages sur la ligne MOSAIC :
+  - **GRID** : BEAT change la grille en rythme sur les kicks (2×2, 4×4, 8×8, 4×4...) et revient à 2×2 au drop. SPEED choisit le rythme : toutes les 4 kicks (bas), toutes les 2 (milieu) ou à chaque kick (haut). 2×2 à 8×8 fixent la grille.
+  - **MOVE** : STILL immobile, SCROLL les lignes défilent en sens opposé, SPIN chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), WAVE une vague de zoom part du centre à chaque temps.
+  - **MIRROR** : les vignettes voisines se reflètent, comme dans un kaléidoscope.
+  - Sur le kick, quelques vignettes s'allument ; les médiums colorent quelques vignettes aux couleurs de la palette. BANDS et la transition de DROP s'appliquent par-dessus. MIX passe maintenant aussi par MOSAIC. GRID, MOVE et MIRROR sont mémorisés dans les looks.
 - **Raccourcis clavier** :
   - flèches gauche / droite : SPEED ;
   - flèches haut / bas : INTENSITY ;
@@ -253,6 +258,7 @@ Clique **DROPS...** dans la barre LIVE.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP.
+- [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
 - [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
 

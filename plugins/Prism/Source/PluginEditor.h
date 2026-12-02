@@ -137,6 +137,9 @@ private:
     juce::Label folderLabel;
     ravie::ui::Choice fxChoice, changeChoice, fitChoice, imageChoice;
     ravie::ui::Toggle overlayToggle;
+    ravie::ui::Choice mosGridChoice, mosMoveChoice; // MOSAIC : réglages de la grille
+    ravie::ui::Toggle mosMirrorToggle;
+    juce::Label mosaicLabel;
     juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Slider fadeBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment, fadeAttachment;

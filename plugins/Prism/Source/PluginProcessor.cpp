@@ -29,7 +29,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 
     // Images
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfx", 1 }, "Image FX",
-                                                        StringArray { "PULSE", "LIQUID", "KALEIDO", "GLITCH", "HALFTONE", "MIX" }, 0));
+                                                        StringArray { "PULSE", "LIQUID", "KALEIDO", "GLITCH", "HALFTONE", "MIX", "MOSAIC" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgchange", 1 }, "Image Change",
                                                         StringArray { "4 BARS", "8 BARS", "16 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfit", 1 }, "Image Fit", StringArray { "COVER", "FIT" }, 0));
@@ -55,13 +55,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "look", 1 }, "Look", lookChoices, 0));
     // v6 : réaction par bandes (basses qui déforment, médiums qui colorent, aigus qui scintillent)
     number ("bands", "Band FX", 0.4f);
+    // v7 : MOSAIC (effet d'image n° 6) : l'image répétée en grille de vignettes
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mosgrid", 1 }, "Mosaic Grid",
+                                                        StringArray { "BEAT", "2x2", "3x3", "4x4", "6x6", "8x8" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mosmove", 1 }, "Mosaic Move",
+                                                        StringArray { "STILL", "SCROLL", "SPIN", "WAVE" }, 1));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "mosmirror", 1 }, "Mosaic Mirror", false));
     return layout;
 }
 
 // Réglages qu'un look mémorise (INTENSITY, FADE, SENS, FLASH SAFE restent toujours manuels)
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
-    "overlay", "ovsize", "ovopacity", "textover", "textline", "bands"
+    "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()

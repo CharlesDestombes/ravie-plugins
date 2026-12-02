@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -971,6 +971,12 @@ son ─────────────────────────�
   glitch). Coordonnées COVER / FIT : la hauteur de l'image à l'écran vaut
   `max (1, ratio écran / ratio image)` ou `min (...)`. HALFTONE lit la luminosité au centre
   de chaque cellule et dessine un disque de rayon √luminosité.
+  MOSAIC découpe l'écran en N × N petits écrans (N vient de GRID, ou de la séquence
+  2, 4, 8, 4 avancée sur les kicks en mode BEAT, remise à 2 au drop) ; chaque vignette
+  reprend les coordonnées COVER / FIT de l'image entière. SCROLL décale une ligne sur deux
+  en sens inverse (une vignette toutes les 4 temps), SPIN tourne d'un quart de tour en
+  début de mesure (sens alterné en damier, coins remplis en miroir), WAVE propage un zoom
+  depuis le centre à chaque temps, MIRROR retourne une vignette sur deux.
 - **Le calque** est dessiné après la scène en mélange prémultiplié (les PNG transparents
   gardent leur détourage) ; sans dossier, c'est le logo, teinté par la palette.
 - **FLASH SAFE** sépare le *mouvement* (qui suit tous les kicks) de la *lumière* (flash de
@@ -981,6 +987,7 @@ son ─────────────────────────�
 
 - En soirée : PLEIN ECRAN sur le vidéoprojecteur, AUTO toutes les 16 mesures, TRAILS haut.
 - Pour un teaser Insta : un export 1080×1920 (9:16) de ton drop, avec ton nom en TEXT OVER.
+- Ton logo en MOSAIC (GRID BEAT, MIRROR) sur un morceau qui tape : la grille se démultiplie sur les kicks.
 - Ta pochette en HALFTONE ou en KALEIDO, et ton logo détouré (PNG transparent) en OVERLAY
   sur le tunnel ou les lasers : ça fait tout de suite « show signé ».
 - Si les visuels réagissent mal, regarde LISTEN : le voyant KICK doit clignoter en rythme.

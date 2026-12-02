@@ -1356,6 +1356,41 @@ int main (int argc, char* argv[])
                 pump (50);
             check (file.existsAsFile() && view.shownImage.load() == 0, juce::String ("capture image ") + fxNames[fx]);
         }
+        // MOSAIC : l'image en grille de vignettes (fixe 4x4, puis BEAT qui change sur les kicks)
+        {
+            setP (proc, "imgfx", 6.0f);
+            setP (proc, "mosgrid", 3.0f); // 4x4
+            setP (proc, "mosmove", 0.0f);
+            pump (1200);
+            check (view.mosaicTilesNow() == 4.0f, "MOSAIC 4x4 : " + juce::String (view.mosaicTilesNow()) + " vignettes par cote");
+            setP (proc, "mosgrid", 0.0f); // BEAT
+            setP (proc, "speed", 1.0f);   // a chaque kick
+            juce::Array<float> seen;
+            for (int k = 0; k < 40; ++k)
+            {
+                pump (50);
+                seen.addIfNotAlreadyThere (view.mosaicTilesNow());
+            }
+            check (seen.contains (2.0f) && seen.contains (4.0f) && seen.contains (8.0f),
+                   "MOSAIC BEAT : la grille passe par 2x2, 4x4 et 8x8 sur les kicks (" + juce::String (seen.size()) + " tailles vues)");
+            setP (proc, "speed", 0.5f);
+            const char* moveNames[] = { "still", "scroll", "spin", "wave" };
+            setP (proc, "mosgrid", 3.0f);
+            for (int m = 0; m < 4; ++m)
+            {
+                setP (proc, "mosmove", (float) m);
+                setP (proc, "mosmirror", m == 3 ? 1.0f : 0.0f);
+                pump (700);
+                const auto file = outDir.getChildFile (juce::String ("prism-image-mosaic-") + moveNames[m] + ".png");
+                view.requestCapture (file);
+                for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                    pump (50);
+                check (file.existsAsFile() && view.shownImage.load() == 0, juce::String ("capture mosaic ") + moveNames[m]);
+            }
+            setP (proc, "mosgrid", 0.0f);
+            setP (proc, "mosmove", 1.0f);
+            setP (proc, "mosmirror", 0.0f);
+        }
         setP (proc, "imgfx", 0.0f);
         // Clic sur la 2e vignette
         proc.jumpToImage.store (1);

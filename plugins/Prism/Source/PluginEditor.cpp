@@ -532,7 +532,18 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     imageChoice.attach (*this, s, "image", "SHOW");
     imageChoice.box.setTooltip ("Quelle image : AUTO suit CHANGE (et les clics sur les vignettes), 1 a 64 impose une image. "
                                 "A automatiser dans Ableton pour choisir l'image a chaque moment du morceau.");
-    fxChoice.box.setTooltip ("Effet sur l'image. MIX : un effet different a chaque changement d'image");
+    fxChoice.box.setTooltip ("Effet sur l'image. MIX : un effet different a chaque changement d'image. "
+                             "MOSAIC : l'image repetee en grille de petites vignettes (reglages sur la ligne MOSAIC)");
+    styleLabel (mosaicLabel, "MOSAIC", juce::Justification::centredLeft);
+    addAndMakeVisible (mosaicLabel);
+    mosGridChoice.attach (*this, s, "mosgrid", "GRID");
+    mosMoveChoice.attach (*this, s, "mosmove", "MOVE");
+    mosMirrorToggle.attach (*this, s, "mosmirror", "MIRROR");
+    mosGridChoice.box.setTooltip ("MOSAIC : nombre de vignettes. BEAT : 2x2, 4x4, 8x8, 4x4... en rythme sur les kicks "
+                                  "(SPEED : toutes les 4 kicks, toutes les 2 ou a chaque kick), retour a 2x2 au drop");
+    mosMoveChoice.box.setTooltip ("MOSAIC : STILL immobile, SCROLL les lignes defilent en sens oppose, "
+                                  "SPIN les vignettes tournent d'un quart de tour a chaque mesure, WAVE une vague de zoom a chaque temps");
+    mosMirrorToggle.button.setTooltip ("MOSAIC : les vignettes voisines se refletent comme dans un kaleidoscope");
     changeChoice.box.setTooltip ("Quand passer a l'image suivante : toutes les 4, 8 ou 16 mesures, ou quand le kick revient apres un break (ON DROP)");
     fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
     overlayToggle.attach (*this, s, "overlay", "OVERLAY");
@@ -644,7 +655,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (keysLabel);
 
     startTimerHz (8);
-    setSize (1280, 1012);
+    setSize (1280, 1044);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -890,6 +901,7 @@ void PrismAudioProcessorEditor::timerCallback()
     dim (autoChoice.box, manual && autoMode);
     for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider,
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
+                                                             &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &textOverToggle.button, &lineBox })
         dim (*c, manual);
     lookOffButton.setEnabled (! manual);
@@ -967,7 +979,7 @@ void PrismAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
-    auto imagesRow = area.removeFromTop (120);
+    auto imagesRow = area.removeFromTop (152);
     imagesPanel = imagesRow.removeFromLeft (700);
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
@@ -1003,6 +1015,18 @@ void PrismAudioProcessorEditor::resized()
         overlaySize.setBounds (line.removeFromLeft (bw));
         line.removeFromLeft (10);
         overlayOpacity.setBounds (line);
+        r.removeFromTop (6);
+        line = r.removeFromTop (26);
+        auto labelled = [&line] (ravie::ui::Choice& c, int labelWidth, int boxWidth)
+        {
+            c.label.setBounds (line.removeFromLeft (labelWidth));
+            c.box.setBounds (line.removeFromLeft (boxWidth));
+            line.removeFromLeft (14);
+        };
+        mosaicLabel.setBounds (line.removeFromLeft (64));
+        labelled (mosGridChoice, 38, 92);
+        labelled (mosMoveChoice, 42, 104);
+        mosMirrorToggle.button.setBounds (line.removeFromLeft (110));
     }
     area.removeFromTop (10);
 
