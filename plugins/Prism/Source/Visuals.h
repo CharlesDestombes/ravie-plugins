@@ -8,6 +8,7 @@
 #include "PluginProcessor.h"
 
 #include <array>
+#include <complex>
 #include <vector>
 
 namespace prism
@@ -24,8 +25,19 @@ enum Scene
     image,
     retro,
     text,
+    fractal,
     numScenes
 };
+
+/** FRACTAL : une forme de Julia (c), un point de son cycle répulsif (z0), sa période et le cadrage. */
+struct FractalPreset
+{
+    std::complex<double> c, z0;
+    int period, fold; // fold : copies autour du centre (l'écran entier est rempli)
+    double view;
+};
+constexpr int numFractals = 6;
+const std::array<FractalPreset, numFractals>& fractalPresets();
 
 /** Couleurs : principale, secondaire, éclat. */
 struct Palette
@@ -177,7 +189,7 @@ private:
     PrismAudioProcessor& processor;
     juce::OpenGLContext context;
     std::unique_ptr<juce::OpenGLShaderProgram> feedbackProg, postProg, tunnelProg, kaleidoProg, ringsProg, particleProg;
-    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg, fractalProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
     GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;
@@ -221,6 +233,23 @@ private:
     float shapeX = 0.3f, shapeY = 0.1f, shapeVX = 0.33f, shapeVY = 0.24f, shapeRX = 0.0f, shapeRY = 0.0f, shapeRZ = 0.0f, shapeSpin = 0.0f;
     int shapeColour = 0, bounces = 0;
 
+    // FRACTAL : zoom sans fin dans un ensemble de Julia (voir fractalFragment)
+    struct FractalState
+    {
+        int preset = -1, period = 1;
+        std::array<std::complex<double>, 4> orbit {};
+        std::complex<double> lambda { 2.0, 0.0 };
+        double argLambda = 0.0, phase = 0.0, zoomSpeed = 0.3, cycle = 0.0;
+    };
+    void updateFractal (float dt, float speed);
+    FractalState fractalState;
+
+public:
+    /** FRACTAL : forme en cours (0..numFractals-1) et zoom total depuis le début, en facteurs e (tests). */
+    std::atomic<int> fractalShown { -1 };
+    std::atomic<double> fractalDepth { 0.0 };
+
+private:
     // TUNNEL : vitesse lissée (pas de saccade au kick) ; KALEIDO : densité qui respire
     float tunnelSpeed = 0.5f, kSegments = 6.0f, rainbowHue = 0.0f;
     double lastSegmentChange = 0.0;

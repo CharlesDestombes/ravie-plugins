@@ -539,6 +539,7 @@ void VisualView::newOpenGLContextCreated()
     glitchProg = makeProgram (shaders::quadVertex, shaders::glitchFragment);
     imageProg = makeProgram (shaders::quadVertex, shaders::imageFragment);
     overlayProg = makeProgram (shaders::quadVertex, shaders::overlayFragment);
+    fractalProg = makeProgram (shaders::quadVertex, shaders::fractalFragment);
     logoTexture.loadImage (logoImage);
     glTextVersion = -1;
 
@@ -567,6 +568,7 @@ void VisualView::openGLContextClosing()
     glitchProg.reset();
     imageProg.reset();
     overlayProg.reset();
+    fractalProg.reset();
     gpuImages.clear();
     seenImageVersion = -1;
     logoTexture.release();
@@ -766,6 +768,89 @@ void VisualView::updateImageChoice (double now)
             ++it;
 }
 
+// FRACTAL : formes de Julia choisies pour leur dessin autour du cycle visé (c, point du cycle, période,
+// cadrage). Le point exact est recalculé (Newton) à chaque image, car c bouge un peu avec la musique.
+const std::array<FractalPreset, numFractals>& fractalPresets()
+{
+    static const std::array<FractalPreset, numFractals> presets { {
+        { { -0.162, 1.04 }, { -0.9445497426164104, 0.7017277232595139 }, 3, 3, 0.5 },   // dendrite (éclairs)
+        { { -0.56, 0.64 }, { -1.0858605275147417, 0.2413372869283504 }, 3, 2, 0.5 },    // fleurs
+        { { 0.4, 0.3 }, { -0.4711315964925462, -0.2834890775947347 }, 4, 2, 0.5 },      // spirales
+        { { -0.123, 0.745 }, { -1.1154670724124376, 0.70779964586671 }, 4, 3, 0.5 },    // lapin de Douady
+        { { -0.835, -0.2321 }, { -1.1509640077416037, -0.3327304209123592 }, 4, 2, 0.5 }, // hippocampes
+        { { -0.56, 0.64 }, { -1.1906012960280297, 0.5543493076176476 }, 4, 2, 0.5 },    // étoiles
+    } };
+    return presets;
+}
+
+static bool findCycle (std::complex<double> c, std::complex<double> start, int period, std::array<std::complex<double>, 4>& orbit,
+                std::complex<double>& lambda)
+{
+    auto z = start;
+    for (int it = 0; it < 12; ++it)
+    {
+        auto w = z;
+        std::complex<double> deriv { 1.0, 0.0 };
+        for (int k = 0; k < period; ++k)
+        {
+            deriv *= 2.0 * w;
+            w = w * w + c;
+        }
+        const auto g = w - z, gd = deriv - 1.0;
+        if (std::abs (gd) < 1e-12)
+            return false;
+        z -= g / gd;
+        if (! std::isfinite (z.real()) || ! std::isfinite (z.imag()) || std::abs (z - start) > 0.2)
+            return false;
+    }
+    lambda = { 1.0, 0.0 };
+    auto w = z;
+    for (int k = 0; k < period; ++k)
+    {
+        orbit[(size_t) k] = w;
+        lambda *= 2.0 * w;
+        w = w * w + c;
+    }
+    return std::abs (w - z) < 1e-9 && std::abs (lambda) > 1.5;
+}
+
+void VisualView::updateFractal (float dt, float speed)
+{
+    auto& fs = fractalState;
+    // Une nouvelle forme toutes les 16 mesures et à chaque drop
+    const auto block = (long long) std::floor (drive.beats / 64.0) + dropCount;
+    const int preset = (int) (((block % numFractals) + numFractals) % numFractals);
+    const auto& pr = fractalPresets()[(size_t) preset];
+    const bool changed = preset != fs.preset;
+    // c respire : lentement sur les mesures, et avec les basses
+    const double beatAngle = drive.beats * juce::MathConstants<double>::pi / 16.0;
+    const auto wobble = std::complex<double> (0.0035 * std::sin (beatAngle), 0.0035 * std::cos (0.7 * beatAngle))
+                        + 0.004 * (double) drive.bands[bass] * std::polar (1.0, 0.5 * beatAngle);
+    std::array<std::complex<double>, 4> orbit {};
+    std::complex<double> lambda;
+    if (! findCycle (pr.c + wobble, pr.z0, pr.period, orbit, lambda) && ! findCycle (pr.c, pr.z0, pr.period, orbit, lambda))
+        return; // ne devrait pas arriver : on garde l'image précédente
+    double arg = std::arg (lambda);
+    if (! changed) // angle continu (sinon la rotation sauterait d'un tour)
+    {
+        while (arg - fs.argLambda > juce::MathConstants<double>::pi) arg -= juce::MathConstants<double>::twoPi;
+        while (arg - fs.argLambda < -juce::MathConstants<double>::pi) arg += juce::MathConstants<double>::twoPi;
+    }
+    fs.preset = preset;
+    fs.period = pr.period;
+    fs.orbit = orbit;
+    fs.lambda = lambda;
+    fs.argLambda = arg;
+    // Vitesse du zoom (en facteurs e par seconde) : basses, kick, et une poussée au drop
+    const double target = (0.22 + 0.45 * drive.bands[bass] + 0.55 * drive.move + 1.4 * drive.dropFx) * speed;
+    fs.zoomSpeed += (target - fs.zoomSpeed) * std::min (1.0, (double) dt * 2.5);
+    fs.phase += dt * fs.zoomSpeed / std::log (std::abs (lambda));
+    fs.phase -= std::floor (fs.phase); // la boucle : l'image est la même un facteur lambda plus loin
+    fs.cycle = std::fmod (fs.cycle + dt * 0.03 * speed + 0.02 * drive.newKicks, 1.0);
+    fractalShown.store (preset);
+    fractalDepth.store (fractalDepth.load() + dt * fs.zoomSpeed);
+}
+
 int VisualView::chooseScene()
 {
     const int midi = processor.midiScene.load();
@@ -779,7 +864,8 @@ int VisualView::chooseScene()
     // ON DROP : nouvelle scène à chaque retour du kick après un break
     const auto block = everyIndex == 4 ? (long long) dropCount : (long long) std::floor (drive.beats / (4.0 * bars[everyIndex]));
     const int count = glImages.empty() ? numScenes - 1 : numScenes; // pas de scène IMAGE sans images
-    return (int) (((block % count) + count) % count);
+    const int pick = (int) (((block % count) + count) % count);
+    return glImages.empty() && pick >= image ? pick + 1 : pick;
 }
 
 void VisualView::drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common)
@@ -1181,6 +1267,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
             case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
+            case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
         }
         feedbackProg->use();
@@ -1294,6 +1381,31 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             drawTitle (textTextures[(size_t) textIndex], textAspects[(size_t) textIndex], true, common);
         else
             drawTitle (logoTexture, (float) logoImage.getWidth() / (float) logoImage.getHeight(), true, common);
+    }
+    else if (scene == fractal && fractalProg != nullptr)
+    {
+        updateFractal (dt, speed);
+        const auto& fs = fractalState;
+        const double logLam = std::log (std::abs (fs.lambda));
+        // écran -> coordonnées linéarisées : s . lambda^-phase (zoom + rotation), petit coup de zoom au kick
+        const auto scale = fractalPresets()[(size_t) fs.preset].view * std::exp (-0.07 * drive.move)
+                           * std::exp (std::complex<double> (-fs.phase * logLam, -fs.phase * fs.argLambda));
+        auto c2 = [&] (const char* name, std::complex<double> v)
+        { juce::OpenGLShaderProgram::Uniform (*fractalProg, name).set ((float) v.real(), (float) v.imag()); };
+        glBlendEquation (GL_MAX);
+        fractalProg->use();
+        common (*fractalProg);
+        const char* names[] = { "uO0", "uO1", "uO2", "uO3" };
+        for (int k = 0; k < 4; ++k)
+            c2 (names[k], fs.orbit[(size_t) juce::jmin (k, fs.period - 1)]);
+        f1 (*fractalProg, "uPeriod", (float) fs.period);
+        f1 (*fractalProg, "uLogLam", (float) logLam);
+        f1 (*fractalProg, "uArgLam", (float) fs.argLambda);
+        c2 ("uScale", scale);
+        f1 (*fractalProg, "uShift", (float) (fs.period * fs.phase));
+        f1 (*fractalProg, "uCycle", (float) fs.cycle);
+        f1 (*fractalProg, "uFold", (float) fractalPresets()[(size_t) fs.preset].fold);
+        drawQuad (*fractalProg);
     }
     else if (scene == retro)
     {

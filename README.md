@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -121,7 +121,7 @@ rien ne change dans tes anciens projets.
   modifiables à la main (clic sur la bande d'une piste) ; **FILLS** automatiques toutes les 4,
   8 ou 16 mesures ; un sample par piste (glisse un WAV / AIFF / FLAC sur sa bande).
 - **Prism** : notes MIDI (toutes octaves) C à G = une scène, G# = retour au réglage, A = RETRO,
-  A# = TEXT ; AUTO
+  A# = TEXT, B = FRACTAL (touche Z) ; AUTO
   peut changer de scène **ON DROP** (quand le kick revient après un break). La sortie Spout
   (envoyer l'image à Resolume / OBS) n'est pas encore là : elle demande une bibliothèque
   Windows en plus et des tests sur une vraie carte graphique.
@@ -777,7 +777,7 @@ Euclide est un instrument : posé sur une piste MIDI d'Ableton, il joue lui-mêm
 ## Prism — visuels qui réagissent au son
 
 **En une phrase :** Prism écoute le son sans le modifier, en tire le kick, les charleys,
-l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 10 scènes OpenGL avec, dont
+l'énergie de 5 bandes, le spectre et la forme d'onde, et anime 11 scènes OpenGL avec, dont
 une qui fait vivre tes propres images et une qui affiche ton texte.
 
 ### Prism Live : l'appli autonome (DJ sets)
@@ -883,7 +883,7 @@ son ─────────────────────────�
                                    ▼
   dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
                                                                    ▼
-  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT)
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT / FRACTAL)
       + calque (image ou logo) + texte libre par-dessus
       + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
 ```
@@ -935,6 +935,17 @@ son ─────────────────────────�
   d'étoiles qui fonce vers toi (plus vite sur le kick) et un polyèdre en fil de fer (cube et
   octaèdre imbriqués) qui rebondit sur les bords de l'écran et change de couleur à chaque
   rebond ; la rémanence laisse des échos des traits.
+- **FRACTAL** : un zoom qui ne finit jamais dans un ensemble de Julia. Le zoom vise un point
+  d'un cycle répulsif de z² + c, et l'image est calculée dans les coordonnées « linéarisées »
+  de ce cycle (fonction de Poincaré) : là, zoomer du multiplicateur λ du cycle redonne
+  exactement la même image (les itérations décalées de la période). On ne zoome donc jamais
+  plus loin qu'un cran λ : la boucle est parfaite et les flottants du GPU ne perdent jamais
+  de précision. Le calcul suit l'écart au cycle (z = cycle + d), précis même pour d minuscule.
+  L'écran est replié en 2 ou 3 copies autour du centre (u = p², p³) pour remplir l'image ;
+  les filaments sont nets grâce à l'estimation de distance. Six formes (c et cycle choisis à
+  la main) changent toutes les 16 mesures et au drop ; c respire un peu avec les mesures et
+  les basses (le cycle est recalculé par Newton à chaque image). Le zoom accélère avec les
+  basses, le kick et le drop ; les aigus font scintiller le cœur des filaments.
 - **TEXT** : le champ TEXT (8 textes de 40 caractères au plus, séparés par « ; », gardés dans la
   session) : chaque texte est dessiné comme le logo et
   passe par le même shader que GLITCH. Seul (scène TEXT, le logo si le champ est vide) ou
