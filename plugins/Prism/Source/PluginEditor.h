@@ -135,6 +135,11 @@ private:
     ImageStrip strip;
     juce::TextButton folderButton { "DOSSIER..." }, reloadButton { "RECHARGER" }, clearButton { "RETIRER" };
     juce::Label folderLabel;
+    ravie::ui::Toggle cameraToggle; // CAMERA : le flux en direct à la place des images
+    juce::ComboBox cameraBox;
+    juce::StringArray shownCameraNames;
+    int cameraBoxTicks = 0;
+    void refreshCameraBox (bool rescan);
     ravie::ui::Choice fxChoice, changeChoice, fitChoice, imageChoice;
     ravie::ui::Toggle overlayToggle;
     ravie::ui::Choice mosGridChoice, mosMoveChoice; // MOSAIC : réglages de la grille

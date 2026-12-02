@@ -546,6 +546,18 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     folderLabel.setMinimumHorizontalScale (0.6f);
     addAndMakeVisible (folderLabel);
     strip.setTooltip ("Clic sur une image = l'afficher tout de suite. L'ordre suit le nom des fichiers (01-..., 02-...).");
+    cameraToggle.attach (*this, s, "camera", "CAMERA");
+    cameraToggle.button.setTooltip ("Flux video en direct (webcam, carte d'acquisition HDMI / USB) a la place des images du dossier : "
+                                    "scene IMAGE et calque, avec tous les effets. CUT fige l'image entre deux coupes (stop-motion au rythme).");
+    addAndMakeVisible (cameraBox);
+    cameraBox.setTooltip ("Camera utilisee (la liste se met a jour quand on l'ouvre)");
+    cameraBox.onChange = [this]
+    {
+        const int i = cameraBox.getSelectedItemIndex();
+        if (i >= 0 && i < shownCameraNames.size())
+            processor.setCameraName (shownCameraNames[i]);
+    };
+    refreshCameraBox (true);
 
     fxChoice.attach (*this, s, "imgfx", "IMAGE FX");
     changeChoice.attach (*this, s, "imgchange", "CHANGE");
@@ -797,6 +809,24 @@ void PrismAudioProcessorEditor::toggleRecording()
     updateVideoPanel();
 }
 
+void PrismAudioProcessorEditor::refreshCameraBox (bool rescan)
+{
+    const auto names = processor.getCameraNames (rescan);
+    if (names != shownCameraNames || cameraBox.getNumItems() == 0)
+    {
+        shownCameraNames = names;
+        cameraBox.clear (juce::dontSendNotification);
+        for (int i = 0; i < names.size(); ++i)
+            cameraBox.addItem (names[i], i + 1);
+        if (names.isEmpty())
+            cameraBox.setTextWhenNothingSelected (processor.cameraAllowed() ? "AUCUNE CAMERA" : "PRISM LIVE");
+    }
+    const int index = names.indexOf (processor.getCameraName());
+    const int wanted = names.isEmpty() ? 0 : juce::jmax (0, index) + 1;
+    if (cameraBox.getSelectedId() != wanted)
+        cameraBox.setSelectedId (wanted, juce::dontSendNotification);
+}
+
 void PrismAudioProcessorEditor::chooseVideoFile()
 {
     if (! processor.recorder.hasTake())
@@ -940,7 +970,7 @@ void PrismAudioProcessorEditor::timerCallback()
     for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider, &bandsKnob.slider,
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
-                                                             &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box,
+                                                             &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
                                                              &textOverToggle.button, &lineBox })
         dim (*c, manual);
     lookOffButton.setEnabled (! manual);
@@ -970,7 +1000,20 @@ void PrismAudioProcessorEditor::timerCallback()
     if (processor.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading && count > 0)
         counts << ", LECTURE " << juce::jmin (processor.loadingIndex.load() + 1, processor.loadingCount.load()) << "/" << processor.loadingCount.load()
                << " " << processor.loadingPercent.load() << " %";
-    const auto text = folder.isEmpty() ? juce::String ("AUCUN DOSSIER") : juce::File (folder).getFileName().toUpperCase() + "  (" + counts + ")";
+    auto text = folder.isEmpty() ? juce::String ("AUCUN DOSSIER") : juce::File (folder).getFileName().toUpperCase() + "  (" + counts + ")";
+    if (processor.value ("camera") > 0.5f)
+    {
+        // Caméra allumée : son état à la place du dossier
+        const int st = processor.cameraStatus.load();
+        if (st == PrismAudioProcessor::cameraReceiving)
+            text = "CAM " + juce::String (juce::roundToInt (processor.cameraFps.load())) + " IMG/S";
+        else if (st == PrismAudioProcessor::cameraWaiting)
+            text = "CAM : PAS DE SIGNAL";
+        else
+            text = processor.getCameraMessage();
+    }
+    if (++cameraBoxTicks % 24 == 0) // toutes les 3 s : caméra branchée ou débranchée
+        refreshCameraBox (false);
     if (folderLabel.getText() != text)
     {
         folderLabel.setText (text, juce::dontSendNotification);
@@ -1035,12 +1078,16 @@ void PrismAudioProcessorEditor::resized()
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
         auto line = r.removeFromTop (26);
-        folderButton.setBounds (line.removeFromLeft (110));
+        folderButton.setBounds (line.removeFromLeft (100));
         line.removeFromLeft (6);
-        reloadButton.setBounds (line.removeFromLeft (100));
+        reloadButton.setBounds (line.removeFromLeft (96));
         line.removeFromLeft (6);
-        clearButton.setBounds (line.removeFromLeft (90));
-        line.removeFromLeft (12);
+        clearButton.setBounds (line.removeFromLeft (80));
+        line.removeFromLeft (10);
+        cameraBox.setBounds (line.removeFromRight (150));
+        line.removeFromRight (6);
+        cameraToggle.button.setBounds (line.removeFromRight (100));
+        line.removeFromRight (10);
         folderLabel.setBounds (line);
         r.removeFromTop (6);
         strip.setBounds (r);

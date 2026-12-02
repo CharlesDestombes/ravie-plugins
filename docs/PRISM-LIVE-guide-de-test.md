@@ -92,6 +92,11 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **Calque** : le menu à côté d'OVERLAY choisit le mélange avec la scène. BOX : dans un cadre (SIZE). SCREEN : le clip en plein écran ajouté à la scène (lasers sur de la fumée...). MASK : la scène n'apparaît qu'à travers les parties claires du clip.
   - SPEED, CUT, TINT et le mélange sont mémorisés dans les looks.
   - Windows lit le MP4 (H.264) sans rien installer. Les vidéos d'iPhone en HEVC demandent l'extension « HEVC Video Extensions » du Microsoft Store (ou exporte-les en H.264). Sur Mac, tout ce que QuickTime lit marche.
+- **CAMERA EN DIRECT** (panneau IMAGES / CLIPS, bouton **CAMERA** et menu de la caméra à droite) : une webcam, ou une **carte d'acquisition HDMI / USB** (elle se présente comme une webcam : caméra, console, autre PC...), remplace les images du dossier dans la scène IMAGE et dans le calque, avec tous les effets (IMAGE FX, TINT, SCREEN / MASK, TRAILS, négatif au drop). Le menu choisit la caméra (la liste se met à jour toute seule quand on en branche une). À côté du nom du dossier : « CAM 30 IMG/S » quand l'image arrive, « PAS DE SIGNAL » sinon.
+  - **CUT** fige l'image et ne la renouvelle qu'à chaque coupe (kick, temps, mesure) : effet stop-motion au rythme. SPEED ne s'applique pas (on ne peut pas accélérer le direct).
+  - CAMERA est mémorisé dans les looks : un look peut passer en direct, le suivant revenir aux clips.
+  - **Mac** : la première fois, macOS demande l'autorisation d'utiliser la caméra. Si tu as refusé : Réglages Système > Confidentialité et sécurité > Caméra > RAVIE Prism Live.
+  - Dans le VST3 (Ableton), la caméra marche sous Windows seulement. L'export MP4 ne contient pas la caméra (il montre les images du dossier à la place).
 - **Raccourcis clavier** (ils marchent partout dans la fenêtre principale, mode SCENE compris) :
   - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
   - flèches gauche / droite : SPEED (avec MAJ : SENS) ;
@@ -303,6 +308,7 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).
 - [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
+- [ ] CAMERA : webcam du portable puis carte d'acquisition HDMI : l'image arrive (CAM 30 IMG/S), le menu change de caméra, CUT BEAT fige l'image au rythme, calque SCREEN sur LASERS. CAMERA éteint : le voyant de la webcam s'éteint.
 - [ ] CLIPS : un dossier avec 2 ou 3 clips MP4 (dont une vidéo de téléphone filmée en hauteur : elle doit s'afficher droite). Le clip se lit, pompe sur les kicks en TEMPO, ralentit au break ; CUT BEAT saute dans le clip à chaque temps ; au drop il repart du début en négatif. Calque SCREEN sur LASERS, MASK sur FRACTAL. En plein écran 1080p, ça reste fluide.
 - [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
 - [ ] DETECTION AUTO coupée : une transition de DJ avec un trou de kick ne déclenche plus ni zoom de drop ni rafale de lumières.
@@ -327,6 +333,7 @@ Clique **DROPS...** dans la barre LIVE.
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
 | La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
+| CAMERA : « PAS DE SIGNAL » ou « CAMERA OCCUPEE » | Ferme les autres applis qui utilisent la caméra (Teams, OBS, Zoom...). Carte d'acquisition : vérifie que la source envoie bien une image (résolution 1080p ou 720p). Mac : autorisation dans Réglages Système > Confidentialité > Caméra. |
 | Un clip n'apparaît pas dans les vignettes | Format lu par Windows ? (MP4 H.264 conseillé ; HEVC : extension du Microsoft Store). Attends la fin de LECTURE x/y à côté du nom du dossier. |
 | Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` (Mac : sur le Bureau) : envoie-le. |
 

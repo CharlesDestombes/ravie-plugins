@@ -69,6 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "clipcut", 1 }, "Clip Cut",
                                                         StringArray { "OFF", "KICK", "BEAT", "BAR", "4 BARS" }, 0));
     number ("tint", "Palette Tint", 0.0f);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "camera", 1 }, "Live Camera", false));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ovblend", 1 }, "Overlay Blend",
                                                         StringArray { "BOX", "SCREEN", "MASK" }, 0));
     return layout;
@@ -78,7 +79,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
-    "clipspeed", "clipcut", "tint", "ovblend"
+    "clipspeed", "clipcut", "tint", "ovblend", "camera"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -91,11 +92,18 @@ PrismAudioProcessor::PrismAudioProcessor()
     for (size_t i = 0; i < lookParamIds.size(); ++i)
         lookRaw[i] = apvts.getRawParameterValue (lookParamIds[i]);
     lookParam = apvts.getRawParameterValue ("look");
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+    {
+        cameraTimer = std::make_unique<CameraTimer> (*this);
+        cameraTimer->startTimer (250);
+    }
 }
 
 PrismAudioProcessor::~PrismAudioProcessor()
 {
     exportWindow.reset();
+    cameraTimer.reset();
+    camera.reset(); // plus d'image de la caméra après ce point
     stopThread (4000);
 }
 
@@ -659,6 +667,112 @@ void PrismAudioProcessor::copyLooksFrom (const PrismAudioProcessor& other)
 }
 
 //==============================================================================
+bool PrismAudioProcessor::cameraAllowed() const noexcept
+{
+    if (fixedClock || ! prism::camerasSupported())
+        return false;
+   #if JUCE_MAC
+    return isLive() || prism::cameraOpenOverride() != nullptr;
+   #else
+    return true;
+   #endif
+}
+
+juce::StringArray PrismAudioProcessor::getCameraNames (bool refresh)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (cameraAllowed() && (refresh || now - cameraListMs > 3000.0))
+    {
+        cameraNames = prism::listCameras();
+        cameraListMs = now;
+    }
+    return cameraNames;
+}
+
+void PrismAudioProcessor::pushCameraFrame (const juce::Image& image)
+{
+    if (! image.isValid())
+        return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    {
+        const juce::ScopedLock sl (cameraLock);
+        cameraImage = image;
+        if (now - fpsWindowStart > 1000.0)
+        {
+            cameraFps.store (fpsWindowStart > 0.0 ? (float) (fpsWindowFrames * 1000.0 / (now - fpsWindowStart)) : 0.0f);
+            fpsWindowStart = now;
+            fpsWindowFrames = 0;
+        }
+        ++fpsWindowFrames;
+    }
+    lastCameraFrameMs.store (now);
+    cameraSerial.fetch_add (1);
+}
+
+juce::Image PrismAudioProcessor::getCameraFrame (int& serial) const
+{
+    const juce::ScopedLock sl (cameraLock);
+    serial = cameraSerial.load();
+    return cameraImage;
+}
+
+void PrismAudioProcessor::updateCamera()
+{
+    auto setMessage = [this] (const juce::String& m) { const juce::ScopedLock sl (cameraLock); cameraMessage = m; };
+    const bool want = value ("camera") > 0.5f;
+    if (! want || ! cameraAllowed())
+    {
+        if (camera != nullptr)
+        {
+            camera.reset(); // la caméra s'éteint (voyant éteint)
+            cameraIndex = -1;
+            const juce::ScopedLock sl (cameraLock);
+            cameraImage = {};
+            cameraSerial.store (0);
+        }
+        cameraStatus.store (want ? cameraUnavailable : cameraOff);
+        setMessage (want ? "CAMERA : DANS PRISM LIVE SEULEMENT" : "");
+        return;
+    }
+    const auto names = getCameraNames();
+    int index = names.indexOf (getCameraName());
+    if (index < 0)
+        index = names.isEmpty() ? -1 : 0;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (camera != nullptr && index == cameraIndex)
+    {
+        const bool live = now - lastCameraFrameMs.load() < 2000.0 && cameraSerial.load() > 0;
+        cameraStatus.store (live ? cameraReceiving : cameraWaiting);
+        if (! live)
+            cameraFps.store (0.0f);
+        setMessage (names[index]);
+        return;
+    }
+    camera.reset();
+    cameraIndex = -1;
+    if (index < 0)
+    {
+        cameraStatus.store (cameraError);
+        setMessage ("AUCUNE CAMERA BRANCHEE");
+        return;
+    }
+    if (now < cameraRetryMs)
+        return;
+    juce::String error;
+    camera = prism::openCamera (index, *this, error);
+    if (camera == nullptr)
+    {
+        cameraStatus.store (cameraError);
+        setMessage (error.isNotEmpty() ? error.toUpperCase() : juce::String ("CAMERA INACCESSIBLE"));
+        cameraRetryMs = now + 3000.0; // on réessaie dans 3 s (caméra prise par une autre appli...)
+        return;
+    }
+    cameraIndex = index;
+    lastCameraFrameMs.store (now);
+    cameraStatus.store (cameraWaiting);
+    setMessage (names[index]);
+}
+
 bool PrismAudioProcessor::isImageFile (const juce::File& f)
 {
     return f.hasFileExtension ("png;jpg;jpeg;gif;bmp") || isVideoFile (f);

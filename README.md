@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette ; ou le flux en direct d'une webcam / carte d'acquisition), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -855,7 +855,7 @@ fermeture du projet).
 
 Un look mémorise toute une mise en scène : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
 IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité, son mélange), TEXT OVER, TEXT LINE,
-BANDS, MOSAIC, CLIPS (SPEED, CUT) et TINT.
+BANDS, MOSAIC, CLIPS (SPEED, CUT), TINT et CAMERA.
 
 - **Clic** sur un emplacement vide : il mémorise ce qu'on voit et devient actif. Clic sur un
   look : il s'active (re-clic : OFF).
@@ -888,6 +888,16 @@ mêmes IMAGE FX, CHANGE, SHOW, calque. Ligne **CLIPS** :
 - Le menu du calque : **BOX** (cadre), **SCREEN** (plein écran, ajouté à la scène), **MASK** (la scène
   n'apparaît qu'à travers les clairs de l'image). TRAILS donne des traînées tournantes sur les clips,
   GLITCH réagit plus fort aux basses.
+
+### La caméra en direct
+
+Le bouton **CAMERA** (panneau IMAGES / CLIPS) remplace les images du dossier par le flux d'une
+webcam ou d'une carte d'acquisition HDMI / USB (vue comme une webcam), dans la scène IMAGE et le
+calque, avec tous les effets. Windows : CameraDevice de JUCE (DirectShow, `JUCE_USE_CAMERA`) ;
+Mac : AVFoundation (`CameraMac.mm`, autorisation caméra demandée au premier lancement). Dans le
+VST3 sur Mac, la caméra est coupée (Ableton n'a pas l'autorisation caméra). Avec **CUT**, l'image
+est figée entre deux coupes (stop-motion au rythme). CAMERA fait partie des looks ; l'export MP4
+montre les images du dossier à la place.
 
 Autres nouveaux réglages : **HUE** fait tourner toutes les couleurs de la palette, **FADE**
 fond toute l'image au noir, **IMAGE** (AUTO ou 1 à 64) impose une image du dossier, et le

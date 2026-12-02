@@ -6,6 +6,7 @@
 #include "TempoDetector.h"
 #include "DropDetector.h"
 #include "TakeRecorder.h"
+#include "LiveInput.h"
 
 #include <array>
 #include <atomic>
@@ -266,6 +267,27 @@ public:
     juce::StringArray getTextLines() const;
     std::atomic<int> textVersion { 0 }; // change à chaque nouveau texte (la vue redessine sa texture)
 
+    // --- Caméra en direct (webcam, carte d'acquisition) : remplace les images du dossier quand CAMERA est
+    //     allumé (scène IMAGE, calque). Prism Live (Windows et Mac) et le VST3 sous Windows. ---
+    /** La caméra peut-elle servir ici ? (pas dans le VST3 Mac : Ableton n'a pas l'autorisation caméra ; pas à l'export) */
+    bool cameraAllowed() const noexcept;
+    /** Caméra choisie (nom ; vide = la première). Gardée dans la session. */
+    void setCameraName (const juce::String& name) { apvts.state.setProperty ("cameraName", name, nullptr); }
+    juce::String getCameraName() const { return apvts.state.getProperty ("cameraName").toString(); }
+    /** Caméras branchées (relues au plus toutes les 3 s, ou tout de suite avec refresh). */
+    juce::StringArray getCameraNames (bool refresh = false);
+    /** Image reçue de la caméra (n'importe quel fil). */
+    void pushCameraFrame (const juce::Image& image);
+    /** Dernière image de la caméra ; serial change à chaque image (0 : aucune). */
+    juce::Image getCameraFrame (int& serial) const;
+    int cameraFrameSerial() const noexcept { return cameraSerial.load(); }
+    enum CameraStatus { cameraOff = 0, cameraWaiting, cameraReceiving, cameraError, cameraUnavailable };
+    std::atomic<int> cameraStatus { cameraOff };
+    std::atomic<float> cameraFps { 0.0f };
+    juce::String getCameraMessage() const { const juce::ScopedLock sl (cameraLock); return cameraMessage; }
+    /** Ouvre ou ferme la caméra selon le réglage CAMERA (appelé toutes les 250 ms sur le fil des messages). */
+    void updateCamera();
+
     /** Clic sur une vignette : l'image tout de suite (et notée dans la prise vidéo). */
     void showImageNow (int index) { jumpToImage.store (index); jumpEvent.store (index); }
 
@@ -274,7 +296,7 @@ public:
     // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 8;
-    static constexpr int numLookParams = 23;
+    static constexpr int numLookParams = 24;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -332,6 +354,26 @@ private:
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
     std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
+
+    // Caméra
+    struct CameraTimer : juce::Timer
+    {
+        PrismAudioProcessor& owner;
+        explicit CameraTimer (PrismAudioProcessor& o) : owner (o) {}
+        void timerCallback() override { owner.updateCamera(); }
+    };
+    std::unique_ptr<CameraTimer> cameraTimer;
+    std::unique_ptr<prism::CameraSource> camera;
+    int cameraIndex = -1;
+    double cameraRetryMs = 0.0, cameraListMs = -1.0e9;
+    juce::StringArray cameraNames;
+    mutable juce::CriticalSection cameraLock;
+    juce::Image cameraImage;
+    juce::String cameraMessage;
+    std::atomic<int> cameraSerial { 0 };
+    std::atomic<double> lastCameraFrameMs { 0.0 };
+    double fpsWindowStart = 0.0;
+    int fpsWindowFrames = 0;
 
     prism::Analyzer analyzer;
     juce::CriticalSection imageLock;

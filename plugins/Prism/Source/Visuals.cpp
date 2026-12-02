@@ -781,6 +781,47 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
     return &g;
 }
 
+void VisualView::updateCamera()
+{
+    int serial = processor.cameraFrameSerial();
+    cameraOn = processor.value ("camera") > 0.5f && serial > 0;
+    cameraShown.store (cameraOn);
+    if (! cameraOn)
+    {
+        if (cameraImage.texture != nullptr && frameCounter - cameraImage.lastUsedFrame > 240)
+            cameraImage.texture.reset(); // libère la carte graphique
+        cameraSerialSeen = -1;
+        return;
+    }
+    // CUT : image figée entre deux coupes (stop-motion au rythme) ; sinon chaque nouvelle image
+    const bool frozen = juce::roundToInt (processor.value ("clipcut")) > 0 && cameraImage.texture != nullptr && cameraCutSeen == clipCuts
+                        && cameraSerialSeen > 0;
+    if (frozen || serial == cameraSerialSeen)
+        return;
+    const auto img = processor.getCameraFrame (serial);
+    if (! img.isValid())
+        return;
+    if (cameraImage.texture == nullptr)
+        cameraImage.texture = std::make_unique<juce::OpenGLTexture>();
+    cameraImage.texture->loadImage (img);
+    cameraImage.aspect = (float) img.getWidth() / (float) juce::jmax (1, img.getHeight());
+    cameraSerialSeen = serial;
+    cameraCutSeen = clipCuts;
+    cameraFramesShown.fetch_add (1);
+}
+
+VisualView::GpuImage* VisualView::sourceFor (int index)
+{
+    if (cameraOn && cameraImage.texture != nullptr)
+    {
+        cameraImage.lastUsedFrame = frameCounter;
+        return &cameraImage;
+    }
+    if (index < 0 || index >= (int) glImages.size())
+        return nullptr;
+    return textureFor (glImages[(size_t) index]);
+}
+
 void VisualView::updateClips (double now, float dt)
 {
     auto get = [this] (const char* id) { return processor.value (id); };
@@ -1267,6 +1308,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     updateDrive (now, dt);
     updateImageChoice (now);
     updateClips (now, dt);
+    updateCamera();
     imageTransition = juce::jmin (1.0f, imageTransition + dt / 0.45f);
 
     if (w != fboW || h != fboH)
@@ -1384,7 +1426,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
             case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
             case image:
-                if (isClip (imageIndex)) // clip : traînées psychédéliques (TRAILS), légère dérive tournante
+                if (cameraOn || isClip (imageIndex)) // clip ou caméra : traînées psychédéliques (TRAILS), légère dérive tournante
                 {
                     fade = 0.7f * trails;
                     zoom = 1.0f + 0.012f * trails + 0.012f * drive.move;
@@ -1546,8 +1588,8 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     else if (scene == image && imageProg != nullptr)
     {
         const int n = (int) glImages.size();
-        auto* a = n > 0 ? textureFor (glImages[(size_t) imageIndex]) : nullptr;
-        auto* prevTex = (n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
+        auto* a = sourceFor (imageIndex);
+        auto* prevTex = (! cameraOn && n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
         const int fxParam = (int) get ("imgfx");
         // MIX (5) : un effet différent par image, MOSAIC compris ; MOSAIC (6) est l'effet n° 5 du shader
         const int fx = fxParam == 5 ? changeCount % 6 : (fxParam == 6 ? 5 : fxParam);
@@ -1575,7 +1617,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uRot", kRot);
         f1 (*imageProg, "uTint", get ("tint"));
         // Négatif du drop : seulement sur les clips
-        const float strobe = isClip (imageIndex) ? clipStrobe : 0.0f;
+        const float strobe = (cameraOn || isClip (imageIndex)) ? clipStrobe : 0.0f;
         f1 (*imageProg, "uStrobe", strobe);
         clipStrobeShown.store (strobe);
         {
@@ -1599,7 +1641,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     // Calque : l'image en cours (ou le logo) par-dessus les autres scènes
     if (get ("overlay") > 0.5f && scene != image && overlayProg != nullptr)
     {
-        auto* a = glImages.empty() ? nullptr : textureFor (glImages[(size_t) juce::jlimit (0, (int) glImages.size() - 1, imageIndex)]);
+        auto* a = sourceFor (glImages.empty() ? -1 : juce::jlimit (0, (int) glImages.size() - 1, imageIndex));
         // BOX : dans un carré au centre ; SCREEN : plein écran, s'ajoute à la scène ; MASK : la scène
         // n'apparaît qu'à travers les parties claires de l'image (le logo s'affiche toujours en BOX)
         const int blend = a != nullptr ? juce::roundToInt (get ("ovblend")) : 0;

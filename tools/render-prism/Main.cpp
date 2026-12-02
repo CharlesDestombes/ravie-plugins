@@ -6,6 +6,7 @@
 #include "PluginProcessor.h"
 #include "VideoExport.h"
 #include "VideoDecoder.h"
+#include "LiveInput.h"
 #include "DmxOutput.h"
 #include "LiveStage.h"
 #include "RemoteControl.h"
@@ -121,6 +122,45 @@ std::pair<uint32_t, uint32_t> analyse (PrismAudioProcessor& proc, FakePlayHead& 
 }
 
 void pump (double ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) ms); }
+
+/** Fausse caméra : 30 images/s de 640 x 360 (bandes de couleur qui défilent, un disque qui danse). */
+struct FakeCamera : prism::CameraSource, juce::Thread
+{
+    static inline std::atomic<int> alive { 0 }, lastIndex { -1 };
+    FakeCamera (int i, PrismAudioProcessor& pr) : juce::Thread ("fausse camera"), proc (pr), index (i)
+    {
+        alive.fetch_add (1);
+        lastIndex.store (i);
+        startThread();
+    }
+    ~FakeCamera() override
+    {
+        stopThread (2000);
+        alive.fetch_sub (1);
+    }
+    void run() override
+    {
+        for (int n = 0; ! threadShouldExit(); ++n)
+        {
+            juce::Image img (juce::Image::RGB, 640, 360, true);
+            {
+                juce::Graphics g (img);
+                for (int b = 0; b < 8; ++b)
+                {
+                    g.setColour (juce::Colour::fromHSV (std::fmod (b / 8.0f + index * 0.5f, 1.0f), 0.8f, 0.9f, 1.0f));
+                    g.fillRect ((float) ((b * 80 + n * 4) % 720) - 80.0f, 0.0f, 80.0f, 360.0f);
+                }
+                g.setColour (juce::Colours::white);
+                const float x = 320.0f + 200.0f * std::sin ((float) n * 0.08f);
+                g.fillEllipse (x - 60.0f, 120.0f, 120.0f, 120.0f);
+            }
+            proc.pushCameraFrame (img);
+            wait (33);
+        }
+    }
+    PrismAudioProcessor& proc;
+    int index;
+};
 
 /**
     Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal]
@@ -1484,6 +1524,37 @@ int main (int argc, char* argv[])
         clipDir.getChildFile ("03-casse.mp4").deleteFile();
     }
 
+    // Caméra en direct : sans caméra possible (Linux), signalé ; avec une fausse caméra, ouverte, choisie, fermée
+    {
+        PrismAudioProcessor camProc;
+        setP (camProc, "camera", 1.0f);
+        camProc.updateCamera();
+        const bool unavailable = camProc.cameraStatus.load() == PrismAudioProcessor::cameraUnavailable;
+        prism::cameraListOverride() = [] { return juce::StringArray { "FAUSSE CAM A", "FAUSSE CAM B" }; };
+        prism::cameraOpenOverride() = [] (int i, PrismAudioProcessor& pr) -> std::unique_ptr<prism::CameraSource>
+        { return std::make_unique<FakeCamera> (i, pr); };
+        pump (1500);
+        const int st = camProc.cameraStatus.load();
+        const float fps = camProc.cameraFps.load();
+        const int first = FakeCamera::lastIndex.load();
+        camProc.setCameraName ("FAUSSE CAM B");
+        pump (600);
+        const int second = FakeCamera::lastIndex.load();
+        const int aliveOn = FakeCamera::alive.load();
+        juce::MemoryBlock mb;
+        camProc.getStateInformation (mb);
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        pump (600);
+        const bool restored = copy.getCameraName() == "FAUSSE CAM B" && copy.cameraStatus.load() == PrismAudioProcessor::cameraReceiving;
+        setP (copy, "camera", 0.0f);
+        setP (camProc, "camera", 0.0f);
+        pump (600);
+        check (unavailable && st == PrismAudioProcessor::cameraReceiving && fps > 20.0f && first == 0 && second == 1 && aliveOn == 1 && restored
+                   && FakeCamera::alive.load() == 0 && camProc.cameraFrameSerial() == 0,
+               "camera : indisponible sans camera, fausse camera " + juce::String (juce::roundToInt (fps)) + " img/s, choix de la 2e, session, eteinte");
+    }
+
     // 4. Visuels OpenGL dans une vraie fenêtre
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (ed.get());
@@ -1841,6 +1912,64 @@ int main (int argc, char* argv[])
         for (int k = 0; k < 200 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
             pump (20);
     }
+
+    // Caméra en direct dans les visuels : scène IMAGE, gel au rythme (CUT), calque SCREEN
+    {
+        auto capture = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            return file.existsAsFile();
+        };
+        setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "clipcut", 0.0f);
+        setP (proc, "camera", 1.0f);
+        pump (1200);
+        const int f0 = view.cameraFramesShown.load();
+        pump (1000);
+        const int live = view.cameraFramesShown.load() - f0;
+        setP (proc, "clipcut", 3.0f); // BAR : l'image ne change qu'à chaque mesure
+        pump (300);
+        const int f1 = view.cameraFramesShown.load();
+        pump (2900); // ~2 mesures à 170 BPM
+        const int frozen = view.cameraFramesShown.load() - f1;
+        setP (proc, "clipcut", 0.0f);
+        setP (proc, "imgfx", 2.0f);
+        pump (800);
+        bool shots = capture ("prism-camera-kaleido.png");
+        {
+            // Interface avec la caméra allumée
+            auto ui = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            if (auto glImg = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-camera-kaleido.png")); glImg.isValid())
+            {
+                juce::Graphics g (ui);
+                g.drawImage (glImg, ed->getLocalArea (&view, view.getLocalBounds()).toFloat());
+            }
+            const auto uiFile = outDir.getChildFile ("prism-ui-camera.png");
+            uiFile.deleteFile();
+            juce::FileOutputStream os (uiFile);
+            juce::PNGImageFormat().writeImageToStream (ui, os);
+        }
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "scene", 5.0f);
+        setP (proc, "overlay", 1.0f);
+        setP (proc, "ovblend", 1.0f);
+        pump (1000);
+        shots = capture ("prism-camera-screen-lasers.png") && shots;
+        const bool shown = view.cameraShown.load();
+        setP (proc, "overlay", 0.0f);
+        setP (proc, "ovblend", 0.0f);
+        setP (proc, "camera", 0.0f);
+        pump (800);
+        check (shown && live >= 15 && frozen >= 1 && frozen <= 3 && shots && ! view.cameraShown.load() && FakeCamera::alive.load() == 0,
+               "camera dans les visuels : " + juce::String (live) + " images/s, " + juce::String (frozen)
+                   + " images en 2 mesures avec CUT BAR, KALEIDO, calque SCREEN sur LASERS, eteinte");
+    }
+    prism::cameraListOverride() = nullptr;
+    prism::cameraOpenOverride() = nullptr;
 
     // Texte par-dessus le tunnel
     setP (proc, "scene", 0.0f);

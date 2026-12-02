@@ -274,6 +274,14 @@ private:
     double clipStep = 0.0, dropBeat = -1.0e9;
     int clipCuts = 0, clipRestarts = 0;
     long long lastCutBlock = std::numeric_limits<long long>::min();
+    // CAMERA : la dernière image de la caméra en direct, à la place des images du dossier.
+    // Avec CUT, l'image est figée et ne se rafraîchit qu'à chaque coupe (effet stop-motion au rythme).
+    void updateCamera();
+    GpuImage cameraImage;
+    int cameraSerialSeen = -1, cameraCutSeen = -1;
+    bool cameraOn = false;
+    /** Source affichée : la caméra si elle est allumée, sinon l'image n du dossier. */
+    GpuImage* sourceFor (int index);
     bool isClip (int index) const noexcept { return index >= 0 && index < (int) glImages.size() && glImages[(size_t) index]->clip != nullptr; }
     void updateImageChoice (double now);
     std::map<juce::String, GpuImage> gpuImages;
@@ -296,6 +304,8 @@ public:
     std::atomic<int> clipFrameShown { -1 }, clipCutsShown { 0 };
     std::atomic<float> clipRateShown { 1.0f }, clipStrobeShown { 0.0f };
     std::atomic<double> clipDecodeMs { 0.0 }; // temps du dernier décodage d'image de clip
+    std::atomic<int> cameraFramesShown { 0 };    // images de la caméra envoyées à la carte graphique (tests)
+    std::atomic<bool> cameraShown { false };
     float mosaicTilesNow() const noexcept { return mosaicTilesShown.load(); } // MOSAIC : vignettes par côté (tests)
 
 private:
