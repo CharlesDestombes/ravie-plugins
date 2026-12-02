@@ -30,7 +30,10 @@ env:
 
 jobs:
   prism-live-mac:
-    runs-on: macos-latest
+    # Mac Intel : les machines Mac M1 de GitHub manquent souvent (job jamais démarré). La compilation
+    # croisée donne la même appli universelle (vérifiée par lipo plus bas) ; le test de démarrage
+    # lance la version Intel.
+    runs-on: macos-15-intel
     permissions:
       contents: write # joindre le .dmg à la Release (tags seulement)
     steps:
