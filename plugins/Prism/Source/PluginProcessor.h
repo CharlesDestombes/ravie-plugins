@@ -13,12 +13,29 @@
 #include <memory>
 #include <vector>
 
-/** Une image du dossier : décodée et réduite (pour l'affichage), et sa vignette. */
+/**
+    Un clip vidéo du dossier (MP4, MOV...) : images réduites, gardées en JPEG en mémoire
+    (environ 1 Mo par seconde de clip), décodées une à une au moment de les afficher.
+*/
+struct PrismClip
+{
+    double fps = 25.0; // cadence gardée (30 au plus)
+    std::vector<std::shared_ptr<const juce::MemoryBlock>> frames;
+    bool truncated = false; // clip plus long que maxClipSeconds : seul le début est gardé
+    int numFrames() const noexcept { return (int) frames.size(); }
+    double duration() const noexcept { return frames.empty() ? 0.0 : (double) frames.size() / fps; }
+    size_t bytes() const noexcept;
+    /** Image n (ARGB) ; image vide si elle est illisible. */
+    juce::Image decode (int index) const;
+};
+
+/** Une image du dossier : décodée et réduite (pour l'affichage), et sa vignette. Pour un clip : sa première image. */
 struct PrismImage
 {
     juce::String id; // chemin + date de modification
     juce::Image image, thumbnail;
     juce::String name;
+    std::shared_ptr<const PrismClip> clip; // nul : image fixe
 };
 
 /**
@@ -219,6 +236,11 @@ public:
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
     static constexpr int maxImages = 64, maxImageSide = 1280;
+    // Clips vidéo : réduits à 854 px (le côté le plus long), 30 images/s et 30 s au plus chacun,
+    // 1,2 Go au total (au-delà, les clips suivants sont coupés plus court)
+    static constexpr int maxClipSide = 854;
+    static constexpr double maxClipFps = 30.0, maxClipSeconds = 30.0;
+    static constexpr size_t maxClipMemory = (size_t) 1200 * 1024 * 1024;
     /** Change de dossier (chaîne vide = aucun) et lance le chargement. */
     void setImageFolder (const juce::String& path);
     juce::String getImageFolder() const;
@@ -229,7 +251,11 @@ public:
     std::atomic<int> jumpToImage { -1 }; // clic sur une vignette : afficher cette image tout de suite
     enum class FolderStatus { none, loading, ready, missing, empty };
     std::atomic<FolderStatus> folderStatus { FolderStatus::none };
+    /** Image ou clip vidéo (ce que le dossier accepte). */
     static bool isImageFile (const juce::File& f);
+    static bool isVideoFile (const juce::File& f);
+    /** Fichier du dossier en cours de lecture (clips : pourcentage lu), pour l'affichage. */
+    std::atomic<int> loadingIndex { 0 }, loadingCount { 0 }, loadingPercent { 0 };
 
     // --- Texte libre : affiché comme le logo RΛVIE (scène TEXT, ou par-dessus les autres scènes) ---
     static constexpr int maxTextLength = 40;
@@ -248,7 +274,7 @@ public:
     // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 8;
-    static constexpr int numLookParams = 19;
+    static constexpr int numLookParams = 23;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -304,6 +330,8 @@ private:
     std::array<std::atomic<float>*, numLookParams> lookRaw {};
     std::atomic<float>* lookParam = nullptr;
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
+    /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
+    std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
 
     prism::Analyzer analyzer;
     juce::CriticalSection imageLock;

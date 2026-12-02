@@ -3,15 +3,15 @@
 set(SRC ${CMAKE_SOURCE_DIR}/plugins/Prism/Source)
 ravie_add_render_tool(PrismRender PLUGIN_DIR ${SRC}
     SOURCES Main.cpp ${SRC}/PluginProcessor.cpp ${SRC}/PluginEditor.cpp ${SRC}/Visuals.cpp
-            ${SRC}/TakeRecorder.cpp ${SRC}/VideoExport.cpp ${SRC}/VideoEncoder.cpp
+            ${SRC}/TakeRecorder.cpp ${SRC}/VideoExport.cpp ${SRC}/VideoEncoder.cpp ${SRC}/VideoDecoder.cpp
             ${SRC}/Lights.cpp ${SRC}/SerialPort.cpp ${SRC}/DmxOutput.cpp ${SRC}/LiveStage.cpp ${SRC}/RemoteControl.cpp)
 target_link_libraries(PrismRender PRIVATE juce::juce_opengl prism_qrcodegen)
 if(WIN32)
     target_link_libraries(PrismRender PRIVATE mfplat mfreadwrite mfuuid ole32)
 endif()
 if(APPLE)
-    target_sources(PrismRender PRIVATE ${SRC}/VideoEncoderMac.mm ${SRC}/MacWindow.mm)
-    set_source_files_properties(${SRC}/VideoEncoderMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    target_sources(PrismRender PRIVATE ${SRC}/VideoEncoderMac.mm ${SRC}/VideoDecoderMac.mm ${SRC}/MacWindow.mm)
+    set_source_files_properties(${SRC}/VideoEncoderMac.mm ${SRC}/VideoDecoderMac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     target_link_libraries(PrismRender PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 if(UNIX AND NOT APPLE)

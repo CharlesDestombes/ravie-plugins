@@ -83,6 +83,15 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **MOVE** : STILL immobile, SCROLL les lignes défilent en sens opposé, SPIN chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), WAVE une vague de zoom part du centre à chaque temps.
   - **MIRROR** : les vignettes voisines se reflètent, comme dans un kaléidoscope.
   - Sur le kick, quelques vignettes s'allument ; les médiums colorent quelques vignettes aux couleurs de la palette. BANDS et la transition de DROP s'appliquent par-dessus. MIX passe maintenant aussi par MOSAIC. GRID, MOVE et MIRROR sont mémorisés dans les looks.
+- **CLIPS VIDÉO** (panneau IMAGES / CLIPS) : mets tes clips **MP4 ou MOV** dans le dossier d'images, à côté des photos. Ils se mélangent aux images (même ordre par nom de fichier, mêmes CHANGE, SHOW, IMAGE FX, OVERLAY). Les vignettes des clips ont un ▶ et leur durée. La lecture d'un clip prend quelques secondes (« LECTURE 2/5 40 % » à côté du nom du dossier) : prépare le dossier avant la soirée. Chaque clip est gardé en 854 px, 30 images/s, **30 secondes au plus** (au-delà, seul le début est gardé). Ligne **CLIPS** :
+  - **SPEED** : TEMPO (vitesse normale qui pompe sur chaque kick, ralenti quand le kick s'arrête, accélère avec la montée du break), 1X, 1/2X, 2X, ou BOUNCE (une mesure en avant, une en arrière).
+  - **CUT** : saut à un autre moment du clip sur chaque KICK, chaque temps (BEAT), chaque mesure (BAR) ou toutes les 4 mesures. OFF : le clip se déroule normalement.
+  - **Au drop**, le clip repart du début en négatif pendant un temps (un seul coup adouci avec FLASH SAFE).
+  - **TINT** : repeint les images et les clips aux couleurs de la palette (celles des lumières). Marche aussi sur les photos.
+  - Tous les IMAGE FX marchent sur les clips (KALEIDO, GLITCH plus fort sur les basses, MOSAIC...). **TRAILS** donne des traînées psychédéliques sur les clips.
+  - **Calque** : le menu à côté d'OVERLAY choisit le mélange avec la scène. BOX : dans un cadre (SIZE). SCREEN : le clip en plein écran ajouté à la scène (lasers sur de la fumée...). MASK : la scène n'apparaît qu'à travers les parties claires du clip.
+  - SPEED, CUT, TINT et le mélange sont mémorisés dans les looks.
+  - Windows lit le MP4 (H.264) sans rien installer. Les vidéos d'iPhone en HEVC demandent l'extension « HEVC Video Extensions » du Microsoft Store (ou exporte-les en H.264). Sur Mac, tout ce que QuickTime lit marche.
 - **Raccourcis clavier** (ils marchent partout dans la fenêtre principale, mode SCENE compris) :
   - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
   - flèches gauche / droite : SPEED (avec MAJ : SENS) ;
@@ -294,6 +303,7 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).
 - [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
+- [ ] CLIPS : un dossier avec 2 ou 3 clips MP4 (dont une vidéo de téléphone filmée en hauteur : elle doit s'afficher droite). Le clip se lit, pompe sur les kicks en TEMPO, ralentit au break ; CUT BEAT saute dans le clip à chaque temps ; au drop il repart du début en négatif. Calque SCREEN sur LASERS, MASK sur FRACTAL. En plein écran 1080p, ça reste fluide.
 - [ ] Drops : avec un morceau qui a un vrai break, DROP PRET s'affiche puis DROP ! au retour du kick, avec le zoom et l'onde de choc. Le look du drop tient N mesures puis on revient au look d'avant.
 - [ ] DETECTION AUTO coupée : une transition de DJ avec un trou de kick ne déclenche plus ni zoom de drop ni rafale de lumières.
 
@@ -317,6 +327,7 @@ Clique **DROPS...** dans la barre LIVE.
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
 | La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
+| Un clip n'apparaît pas dans les vignettes | Format lu par Windows ? (MP4 H.264 conseillé ; HEVC : extension du Microsoft Store). Attends la fin de LECTURE x/y à côté du nom du dossier. |
 | Image noire ou plantage au démarrage | Mets à jour le pilote de la carte graphique (il faut OpenGL 3.2). Un rapport est écrit dans `%TEMP%\RAVIE Prism Live crash.txt` (Mac : sur le Bureau) : envoie-le. |
 
 Pour tout retour après le test (valeurs de profils à corriger, comportements à ajuster), note le modèle exact des appareils et ce que montre le tableau UNIVERS DMX : c'est ce qui permet d'ajuster rapidement.

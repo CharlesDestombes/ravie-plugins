@@ -503,6 +503,7 @@ uniform sampler2D uImgB;
 uniform vec2 uRes;
 uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
 uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
+uniform float uTint, uStrobe; // TINT : couleurs de la palette ; négatif du drop (clips)
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -566,7 +567,7 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
     }
     else if (fx < 3.5)     // GLITCH : tranches, blocs, RVB séparés
     {
-        float g = 0.15 + 0.85 * uMove + 0.3 * uHigh;
+        float g = 0.15 + 0.85 * uMove + 0.3 * uHigh + 0.45 * uBass; // plus fort sur les basses
         float row = floor (vUv.y * 28.0);
         float h = hash (vec2 (row, uSeed));
         p.x += (h - 0.5) * g * step (0.6, h) * 0.3;
@@ -649,6 +650,11 @@ void main()
     vec3 col = a;
     if (uMix < 0.999)
         col = mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    // TINT : la lumière de l'image (ou du clip) repeinte avec la palette, comme les lumières DMX
+    if (uTint > 0.001)
+        col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.25, uTint);
+    // Drop (clips) : négatif
+    col = mix (col, vec3 (1.0) - clamp (col, 0.0, 1.0), uStrobe);
     gl_FragColor = vec4 (col * uGain * 1.15, 1.0);
 }
 )";
@@ -757,24 +763,53 @@ varying vec2 vUv;
 uniform sampler2D uImg;
 uniform vec2 uRes;
 uniform float uAsp, uSize, uOpacity, uMove, uFlash, uTint;
-uniform vec3 uCol3;
+uniform float uMode;    // 0 BOX : dans un carré ; 1 SCREEN : plein écran, ajouté ; 2 MASK : plein écran, la scène à travers les clairs
+uniform float uPalTint; // TINT : couleurs de la palette
+uniform vec3 uCol1, uCol2, uCol3;
+
+vec3 pal (float t)
+{
+    t = clamp (t, 0.0, 1.0);
+    return t < 0.5 ? mix (uCol1 * 0.15, uCol1, t * 2.0) : mix (uCol1, mix (uCol2, uCol3, t * 2.0 - 1.0), t * 2.0 - 1.0);
+}
+
 void main()
 {
     float screenAsp = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2 (screenAsp, 1.0);
     p /= 1.0 + 0.07 * uMove;
-    // L'image tient dans un carré de côté uSize (en hauteur d'écran)
-    float h = uAsp >= 1.0 ? uSize / uAsp : uSize;
-    vec2 uv = vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    vec2 uv;
+    if (uMode < 0.5)
+    {
+        // L'image tient dans un carré de côté uSize (en hauteur d'écran)
+        float h = uAsp >= 1.0 ? uSize / uAsp : uSize;
+        uv = vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    }
+    else
+    {
+        // Plein écran, bords coupés (COVER)
+        float h = max (1.0, screenAsp / uAsp);
+        uv = clamp (vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5), 0.0, 1.0);
+    }
     float split = 0.004 * uMove;
     vec4 c = texture2D (uImg, uv);
     float r = texture2D (uImg, uv + vec2 (split, 0.0)).r;
     float b = texture2D (uImg, uv - vec2 (split, 0.0)).b;
     vec3 rgb = vec3 (r, c.g, b);
     rgb = mix (rgb, uCol3 * c.a, uTint);           // le logo (blanc) prend la couleur de la palette
+    float lum = dot (rgb, vec3 (0.299, 0.587, 0.114));
+    if (uPalTint > 0.001)
+        rgb = mix (rgb, pal (lum) * 1.2 * c.a, uPalTint);
     rgb *= 1.0 + 0.4 * uFlash;
-    gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié
+    if (uMode > 1.5)
+    {
+        // MASK : multiplie la scène (1 = visible, 0 = noir) ; OPACITY règle la force du masque
+        float m = smoothstep (0.03, 0.5, lum) * (1.0 + 0.4 * uFlash);
+        gl_FragColor = vec4 (mix (vec3 (1.0), vec3 (min (m, 1.0)), uOpacity), 1.0);
+    }
+    else
+        gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié (SCREEN : ajouté sans dépasser le blanc)
 }
 )";
 } // namespace prism::shaders

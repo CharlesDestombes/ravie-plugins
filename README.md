@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -854,7 +854,8 @@ fermeture du projet).
 ### Les LOOKS
 
 Un look mémorise toute une mise en scène : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
-IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité), TEXT OVER et TEXT LINE.
+IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité, son mélange), TEXT OVER, TEXT LINE,
+BANDS, MOSAIC, CLIPS (SPEED, CUT) et TINT.
 
 - **Clic** sur un emplacement vide : il mémorise ce qu'on voit et devient actif. Clic sur un
   look : il s'active (re-clic : OFF).
@@ -866,6 +867,27 @@ IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité), TEXT OVER et
   par-dessus n'importe quel look.
 - Le paramètre **LOOK** (OFF, LOOK 1 à 8) s'automatise ; cliquer sur un look pendant
   l'enregistrement d'automation d'Ableton l'enregistre aussi.
+
+### Les clips vidéo
+
+Le dossier d'images accepte aussi des **clips MP4, MOV, M4V, WMV, AVI** (lus par Media Foundation
+sous Windows, AVFoundation sur Mac, sans rien installer ; les vidéos de téléphone filmées en hauteur
+sont redressées). Chaque clip est lu en tâche de fond, réduit à 854 px, 30 images/s et 30 s au plus,
+et gardé en JPEG en mémoire (environ 1 Mo par seconde, 1,2 Go au plus pour tout le dossier) ; une
+image n'est décodée qu'au moment de l'afficher (2 à 3 ms). Un clip se comporte comme une image :
+mêmes IMAGE FX, CHANGE, SHOW, calque. Ligne **CLIPS** :
+
+- **SPEED** : TEMPO (vitesse normale qui pompe sur chaque kick, ralenti à 0,3x quand le kick
+  s'arrête, puis accélère avec les aigus de la montée), 1X, 1/2X, 2X, BOUNCE (une mesure en avant,
+  une en arrière).
+- **CUT** : saut à l'un des 8 repères du clip sur chaque KICK, chaque temps, chaque mesure ou
+  toutes les 4 mesures (tirage identique à chaque export).
+- **Au drop** : le clip repart du début, en négatif pendant un temps (double croches sans
+  FLASH SAFE, un seul coup adouci avec).
+- **TINT** (images et clips) : la lumière de l'image repeinte avec la palette.
+- Le menu du calque : **BOX** (cadre), **SCREEN** (plein écran, ajouté à la scène), **MASK** (la scène
+  n'apparaît qu'à travers les clairs de l'image). TRAILS donne des traînées tournantes sur les clips,
+  GLITCH réagit plus fort aux basses.
 
 Autres nouveaux réglages : **HUE** fait tourner toutes les couleurs de la palette, **FADE**
 fond toute l'image au noir, **IMAGE** (AUTO ou 1 à 64) impose une image du dossier, et le
@@ -884,6 +906,7 @@ son ─────────────────────────�
                                    │  (atomiques, lus à chaque image)
                                    ▼
   dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
+  clips vidéo ──► décodés (Media Foundation / AVFoundation), 854 px, JPEG en mémoire ──┤
                                                                    ▼
   carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT / FRACTAL)
       + calque (image ou logo) + texte libre par-dessus

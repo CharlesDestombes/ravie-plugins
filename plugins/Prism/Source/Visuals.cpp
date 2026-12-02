@@ -732,9 +732,110 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
         g.texture = std::make_unique<juce::OpenGLTexture>();
         g.texture->loadImage (img->image);
         g.aspect = (float) img->image.getWidth() / (float) juce::jmax (1, img->image.getHeight());
+        g.seenCut = clipCuts;
+        g.seenRestart = clipRestarts;
     }
     g.lastUsedFrame = frameCounter;
+
+    // Clip vidéo : la tête de lecture avance une fois par image rendue, même s'il est dessiné deux fois
+    if (img->clip != nullptr && g.advancedFrame != frameCounter && img->clip->numFrames() > 1)
+    {
+        const auto& clip = *img->clip;
+        const double duration = clip.duration();
+        g.advancedFrame = frameCounter;
+        if (g.seenRestart != clipRestarts)
+        {
+            g.pos = 0.0; // drop : le clip repart du début
+            g.seenRestart = clipRestarts;
+            g.seenCut = clipCuts;
+        }
+        else if (g.seenCut != clipCuts)
+        {
+            // Coupe : saut à l'un des 8 repères du clip, tiré au sort (le même à chaque export), jamais sur place
+            g.seenCut = clipCuts;
+            const auto h = (uint32_t) img->id.hashCode() * 2654435761u + (uint32_t) clipCuts * 40503u;
+            int cue = (int) ((h >> 8) % 8u);
+            if (std::abs (cue * duration / 8.0 - g.pos) < duration / 16.0)
+                cue = (cue + 3) % 8;
+            g.pos = cue * duration / 8.0;
+        }
+        else
+            g.pos += clipStep;
+        g.pos = std::fmod (g.pos, duration);
+        if (g.pos < 0.0)
+            g.pos += duration;
+        const int frame = juce::jlimit (0, clip.numFrames() - 1, (int) (g.pos * clip.fps));
+        if (frame != g.frame)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            auto image = clip.decode (frame);
+            if (image.isValid())
+            {
+                g.texture->loadImage (image);
+                g.frame = frame;
+            }
+            clipDecodeMs.store (juce::Time::getMillisecondCounterHiRes() - t0);
+        }
+        clipFrameShown.store (g.frame);
+    }
     return &g;
+}
+
+void VisualView::updateClips (double now, float dt)
+{
+    auto get = [this] (const char* id) { return processor.value (id); };
+    const double beatSeconds = 60.0 / juce::jlimit (60.0, 220.0, processor.hostBpm.load());
+    // Break : plus de kick depuis 2 temps et demi (ou pas encore de kick)
+    const bool inBreak = now - lastKickTime > 2.5 * beatSeconds;
+    const float rise = juce::jlimit (0.0f, 1.0f, juce::jmax (drive.bands[high], drive.bands[air]));
+    clipRise += (rise - clipRise) * std::min (1.0f, dt * 1.5f);
+    float rate = 1.0f;
+    switch (juce::roundToInt (get ("clipspeed")))
+    {
+        case 0: // TEMPO : vitesse normale qui pompe sur chaque kick ; au break, ralenti puis accélération avec la montée
+        {
+            const float target = inBreak ? 0.3f + 1.4f * clipRise : 1.0f;
+            clipRate += (target - clipRate) * std::min (1.0f, dt * 2.5f);
+            rate = clipRate + (inBreak ? 0.0f : 1.4f * drive.move);
+            break;
+        }
+        case 2: rate = 0.5f; break;
+        case 3: rate = 2.0f; break;
+        case 4: rate = (((long long) std::floor (drive.beats / 4.0)) % 2 == 0) ? 1.0f : -1.0f; break; // BOUNCE : une mesure dans chaque sens
+        default: break;
+    }
+    clipStep = (double) dt * rate;
+    clipRateShown.store (rate);
+
+    // Coupes : saut dans le clip sur chaque kick, chaque temps, chaque mesure ou toutes les 4 mesures
+    const int cut = juce::roundToInt (get ("clipcut"));
+    if (cut == 1 && drive.newKicks > 0)
+        ++clipCuts;
+    else if (cut >= 2)
+    {
+        static constexpr double every[] = { 1.0, 4.0, 16.0 };
+        const auto block = (long long) std::floor (drive.beats / every[juce::jlimit (0, 2, cut - 2)]);
+        if (block != lastCutBlock)
+        {
+            if (lastCutBlock != std::numeric_limits<long long>::min())
+                ++clipCuts;
+            lastCutBlock = block;
+        }
+    }
+    clipCutsShown.store (clipCuts);
+
+    // Drop : le clip repart du début, en négatif pendant un temps (clignotant en double croches sans FLASH SAFE,
+    // un seul coup d'une croche, adouci, avec FLASH SAFE)
+    if (dropThisFrame)
+    {
+        ++clipRestarts;
+        dropBeat = drive.beats;
+    }
+    const double e = drive.beats - dropBeat;
+    if (e >= 0.0 && e < 1.0)
+        clipStrobe = get ("safe") > 0.5f ? (e < 0.5 ? 0.7f : 0.0f) : (std::fmod (e * 4.0, 1.0) < 0.5 ? 1.0f : 0.0f);
+    else
+        clipStrobe = 0.0f;
 }
 
 void VisualView::updateImageChoice (double now)
@@ -1165,6 +1266,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     ++frameCounter;
     updateDrive (now, dt);
     updateImageChoice (now);
+    updateClips (now, dt);
     imageTransition = juce::jmin (1.0f, imageTransition + dt / 0.45f);
 
     if (w != fboW || h != fboH)
@@ -1281,7 +1383,19 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case scope: fade = 0.45f + 0.45f * trails; zoom = 1.006f + 0.02f * drive.move; rot = 0.002f; break;
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
             case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
-            case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
+            case image:
+                if (isClip (imageIndex)) // clip : traînées psychédéliques (TRAILS), légère dérive tournante
+                {
+                    fade = 0.7f * trails;
+                    zoom = 1.0f + 0.012f * trails + 0.012f * drive.move;
+                    rot = 0.003f * trails;
+                }
+                else
+                {
+                    fade = 0.3f * trails;
+                    zoom = 1.0f + 0.01f * drive.move;
+                }
+                break;
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
             case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
@@ -1459,6 +1573,11 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uSeed", glitchSeed);
         f1 (*imageProg, "uSegments", segments);
         f1 (*imageProg, "uRot", kRot);
+        f1 (*imageProg, "uTint", get ("tint"));
+        // Négatif du drop : seulement sur les clips
+        const float strobe = isClip (imageIndex) ? clipStrobe : 0.0f;
+        f1 (*imageProg, "uStrobe", strobe);
+        clipStrobeShown.store (strobe);
         {
             // MOSAIC : défilement d'une vignette toutes les 4 temps, quart de tour en début de mesure, vague à chaque temps
             const double rate = get ("speed") < 0.34f ? 0.5 : (get ("speed") < 0.67f ? 1.0 : 2.0);
@@ -1481,10 +1600,22 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     if (get ("overlay") > 0.5f && scene != image && overlayProg != nullptr)
     {
         auto* a = glImages.empty() ? nullptr : textureFor (glImages[(size_t) juce::jlimit (0, (int) glImages.size() - 1, imageIndex)]);
+        // BOX : dans un carré au centre ; SCREEN : plein écran, s'ajoute à la scène ; MASK : la scène
+        // n'apparaît qu'à travers les parties claires de l'image (le logo s'affiche toujours en BOX)
+        const int blend = a != nullptr ? juce::roundToInt (get ("ovblend")) : 0;
         glEnable (GL_BLEND);
         glBlendEquation (GL_FUNC_ADD);
-        glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        if (blend == 1)
+            glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+        else if (blend == 2)
+            glBlendFunc (GL_ZERO, GL_SRC_COLOR);
+        else
+            glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         overlayProg->use();
+        f1 (*overlayProg, "uMode", (float) blend);
+        f1 (*overlayProg, "uPalTint", a != nullptr ? get ("tint") : 0.0f);
+        c3 (*overlayProg, "uCol1", pal.c1);
+        c3 (*overlayProg, "uCol2", pal.c2);
         glActiveTexture (GL_TEXTURE0);
         if (a != nullptr) a->texture->bind(); else logoTexture.bind();
         juce::OpenGLShaderProgram::Uniform (*overlayProg, "uImg").set (0);

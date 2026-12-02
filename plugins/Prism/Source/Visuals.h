@@ -9,6 +9,7 @@
 
 #include <array>
 #include <complex>
+#include <limits>
 #include <vector>
 
 namespace prism
@@ -260,8 +261,20 @@ private:
         std::unique_ptr<juce::OpenGLTexture> texture;
         float aspect = 1.0f;
         int lastUsedFrame = 0;
+        // Clip vidéo : tête de lecture (secondes), image envoyée à la carte graphique
+        double pos = 0.0;
+        int frame = 0, advancedFrame = -1, seenCut = 0, seenRestart = 0;
     };
+    /** Texture de l'image ; pour un clip, avance sa lecture (une fois par image rendue) et envoie l'image du moment. */
     GpuImage* textureFor (const std::shared_ptr<const PrismImage>& img);
+    // CLIPS : vitesse (TEMPO suit l'énergie : pompe au kick, ralenti au break, accélère à la montée),
+    // coupes au rythme (saut dans le clip), relance et négatif stroboscopique au drop
+    void updateClips (double now, float dt);
+    float clipRate = 1.0f, clipRise = 0.0f, clipStrobe = 0.0f;
+    double clipStep = 0.0, dropBeat = -1.0e9;
+    int clipCuts = 0, clipRestarts = 0;
+    long long lastCutBlock = std::numeric_limits<long long>::min();
+    bool isClip (int index) const noexcept { return index >= 0 && index < (int) glImages.size() && glImages[(size_t) index]->clip != nullptr; }
     void updateImageChoice (double now);
     std::map<juce::String, GpuImage> gpuImages;
     std::vector<std::shared_ptr<const PrismImage>> glImages;
@@ -279,6 +292,10 @@ private:
 
 public:
     std::atomic<int> shownImage { -1 }; // image affichée (vignette surlignée dans l'interface)
+    // CLIPS (tests) : image du clip affichée, vitesse de lecture, sauts, négatif du drop
+    std::atomic<int> clipFrameShown { -1 }, clipCutsShown { 0 };
+    std::atomic<float> clipRateShown { 1.0f }, clipStrobeShown { 0.0f };
+    std::atomic<double> clipDecodeMs { 0.0 }; // temps du dernier décodage d'image de clip
     float mosaicTilesNow() const noexcept { return mosaicTilesShown.load(); } // MOSAIC : vignettes par côté (tests)
 
 private:

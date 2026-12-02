@@ -140,6 +140,10 @@ private:
     ravie::ui::Choice mosGridChoice, mosMoveChoice; // MOSAIC : réglages de la grille
     ravie::ui::Toggle mosMirrorToggle;
     juce::Label mosaicLabel;
+    ravie::ui::Choice clipSpeedChoice, clipCutChoice, blendChoice; // CLIPS : vitesse, coupes ; mélange du calque
+    juce::Label clipsLabel;
+    juce::Slider tintBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> tintAttachment;
     juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Slider fadeBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment, fadeAttachment;
