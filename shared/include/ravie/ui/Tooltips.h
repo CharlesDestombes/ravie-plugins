@@ -222,6 +222,25 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Surge/ilevel", "Volume de l'impact sur le drop (grave + crash)" },
         { "Surge/idecay", "Duree de l'impact (grave + crash)" },
         { "Surge/output", "Volume de sortie" },
+        // PUMP
+        { "Pump/thresh", "Seuil : au-dessus, le compresseur baisse le son" },
+        { "Pump/ratio", "Force de la compression : 4:1 = 4 dB au-dessus du seuil n'en donnent plus qu'un. A fond = limiteur" },
+        { "Pump/attack", "Vitesse a laquelle la compression mord. Tres court = le son se creuse pile sur le kick" },
+        { "Pump/release", "Temps pour que le son remonte : c'est lui qui fait 'pomper' au tempo" },
+        { "Pump/knee", "Arrondi autour du seuil : 0 = net, haut = la compression arrive en douceur" },
+        { "Pump/lookahead", "Le son est retarde de quelques ms pour que la compression anticipe les attaques (Ableton compense le retard)" },
+        { "Pump/makeup", "Gain apres la compression, pour retrouver le volume" },
+        { "Pump/hpf", "Coupe-bas sur le signal de detection : ignore le grave (ex. la basse) pour declencher" },
+        { "Pump/lpf", "Coupe-haut sur le signal de detection : ne garde que le kick pour declencher" },
+        { "Pump/depth", "Profondeur du ducking dessine : 100 % = le son tombe a zero au creux de la courbe" },
+        { "Pump/sens", "Mode KICK : niveau a depasser pour relancer la courbe" },
+        { "Pump/xlow", "Frontiere entre les bandes grave et medium" },
+        { "Pump/xhigh", "Frontiere entre les bandes medium et aigu" },
+        { "Pump/alow", "Part de la reduction appliquee au grave (100 % = tout, 0 = le grave ne bouge pas)" },
+        { "Pump/amid", "Part de la reduction appliquee au medium" },
+        { "Pump/ahigh", "Part de la reduction appliquee a l'aigu (0 = les aigus restent fixes)" },
+        { "Pump/mix", "Compression parallele : melange son d'origine / son compresse" },
+        { "Pump/output", "Volume de sortie" },
     };
     const auto key = pluginName.fromFirstOccurrenceOf ("RAVIE ", false, false).trim() + "/" + paramId;
     const auto it = tips.find (key);

@@ -20,6 +20,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
 | **Orbit** | ORBIT - Delay + Reverb | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
 | **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère ou dessiné sur une grille de 16 pas, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+| **Pump** | PUMP - Sidechain Compressor | Effet | Compresseur sidechain complet : entrée sidechain (kick d'une autre piste) ou la piste elle-même, filtre de détection + écoute, lookahead, ducking dessiné rejoué au tempo / à chaque note MIDI / à chaque kick, 3 bandes (creuser seulement le grave), mix parallèle, réduction de gain affichée en direct, 12 réglages d'usine |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -53,6 +54,7 @@ comment en tirer le meilleur.
 - [Stab](#stab--stabs-et-voix-rave-années-90)
 - [Orbit](#orbit--délai-et-réverbe-psychédéliques)
 - [Surge](#surge--riser-calé-sur-le-tempo)
+- [Pump](#pump--compresseur-sidechain)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -66,6 +68,13 @@ mémorisés à rappeler d'un clic ou d'une automation), fais une **prise** en li
 (ou pendant « Exporter audio »), puis **EXPORTER MP4** calcule la vidéo image par image :
 1080p, 4K, vertical 9:16 pour Reels / TikTok ou carré, à 30 ou 60 images par seconde, son
 compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vidéo).
+
+### Nouveau : Pump, le compresseur sidechain
+
+- **[Pump](#pump--compresseur-sidechain)** : le kick d'une autre piste creuse la basse et les
+  nappes (vrai sidechain), ou une courbe de ducking dessinée rejouée au tempo, à chaque note
+  MIDI ou à chaque kick. Seuil, ratio, knee, attaque, relâchement, lookahead, filtre de
+  détection, 3 bandes pour ne creuser que le grave, mix parallèle.
 
 ### Quatre nouveaux plugins
 
@@ -1219,6 +1228,65 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 
 ---
 
+## Pump — compresseur sidechain
+
+**En une phrase :** Pump baisse le son d'une piste quand le kick frappe (ou quand une courbe
+dessinée le dit), pour que basse et nappes laissent la place au kick et « pompent » au tempo.
+C'est aussi un compresseur complet pour une piste ou un bus.
+
+```
+ piste ──────────────────► retard (LOOKAHEAD) ─► [ 3 bandes : LOW / MID / HIGH ] ─► MAKEUP ─► MIX ─► OUTPUT
+                                                       ▲ réduction de gain (dB)
+ sidechain (kick) ─┐                                   │   × part de chaque bande
+  ou la piste    ──┴► HPF / LPF ─► PEAK / RMS ─► seuil / ratio / knee ─► attaque / relâchement ─┐
+                       (LISTEN)                                                                ├─► somme
+ tempo / note MIDI / kick détecté ─► courbe dessinée (RATE, DEPTH) ────────────────────────────┘
+```
+
+### Ce qui se passe
+
+- **SOURCE** : ce qui fait réagir le compresseur. **AUTO** (défaut) prend l'entrée sidechain
+  dès qu'un son y arrive, sinon la piste elle-même ; **INPUT** et **SIDECHAIN** forcent l'un
+  ou l'autre. L'en-tête de l'affichage dit ce qui est utilisé (« SIDECHAIN (AUCUN SIGNAL) » si
+  le sidechain est choisi mais muet). Brancher le kick : déplie le plugin dans Ableton
+  (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick.
+- **Compresseur** : au-dessus de **THRESHOLD**, chaque dB en trop n'en donne plus que
+  1/**RATIO** (à fond : LIMIT). **KNEE** arrondit le passage autour du seuil. **ATTACK** et
+  **RELEASE** règlent la vitesse de la compression : attaque courte + relâchement de 100 à
+  250 ms = le pompage classique. **PEAK** réagit à chaque crête (kick), **RMS** au volume moyen
+  (bus). **MAKEUP** rend le volume perdu.
+- **LOOKAHEAD** (0 à 10 ms) retarde le son pour que la compression soit déjà là quand
+  l'attaque arrive. Ableton compense ce retard tout seul.
+- **DETECTOR** : **HPF** et **LPF** filtrent seulement le signal qui déclenche (pas le son).
+  LPF vers 150 Hz = ne réagir qu'au kick d'une boucle de batterie. **LISTEN** fait entendre ce
+  signal filtré pour le régler.
+- **DUCK** : une courbe de volume dessinée (glisser les points, clic = ajouter, double-clic =
+  supprimer, ou une forme du menu **SHAPE** : CLASSIC, HARD, SMOOTH, LATE, BOUNCE, SAW, GATE),
+  qui dure **RATE** (1/16 à 1 mesure) et creuse jusqu'à **DEPTH**. **TRIGGER** dit quand elle
+  repart : **TEMPO** (en boucle, calée sur Ableton, sans rien brancher), **MIDI** (à chaque
+  note reçue : envoie un clip MIDI de kicks), **KICK** (à chaque coup qui dépasse **KICK THR**
+  sur le signal de détection). Le ducking s'ajoute au compresseur ; mets RATIO à 1 pour
+  n'avoir que la courbe.
+- **MULTIBAND** coupe le son en 3 bandes (filtres Linkwitz-Riley : sans réduction, le son
+  ressort à l'identique). **LOW / MID / HIGH** disent quelle part de la réduction chaque bande
+  prend : 100 % / 25 % / 0 % = la basse se creuse sous le kick, les aigus restent fixes.
+- **MIX** mélange son d'origine et son compressé (compression parallèle).
+- **L'affichage** fait défiler l'entrée (gris), la sortie (violet) et la réduction de gain
+  (ligne violette qui descend du haut) sur ~4 s, avec le seuil en pointillé. À droite : la
+  courbe de transfert (le point blanc = le niveau détecté en ce moment) et les mètres IN /
+  GR / OUT.
+
+### Astuces
+
+- Le sidechain classique : **KICK SIDECHAIN** sur la basse, le kick en sidechain.
+- Pas envie de brancher quoi que ce soit : **PUMP 1/4** (courbe calée sur le tempo).
+- Garder les aigus de la nappe : **BASS ONLY** (seul le grave se creuse).
+- Kick dans une boucle de batterie : **KICK TRIGGER**, LPF bas, ajuste KICK THR.
+- Psytrance : **PSY ROLL** (creux à la double-croche, sur le grave seulement).
+- Bus de batterie : **BUS GLUE** ; compression parallèle « New York » : **NY PARALLEL**.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -1227,7 +1295,8 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 | Anthem → un autre synthé | Le MIDI produit par Anthem | Sur la piste du synthé : *MIDI From* = la piste d'Anthem, puis « RAVIE Anthem ». |
 | Euclide → un Drum Rack | Le MIDI produit par Euclide | Sur la piste du Drum Rack : *MIDI From* = la piste d'Euclide, puis « RAVIE Euclide ». |
 | AcidFilter, Shred, Rift | Notes MIDI (déclenchement, effets au clavier, KEYS) | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
-| Strobe, AcidFilter | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Strobe, AcidFilter, Pump | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Pump | Notes MIDI (TRIGGER MIDI : chaque note relance la courbe) | Sur une piste MIDI : *MIDI To* = la piste de Pump, puis « RAVIE Pump ». |
 | Rift | Pédale de sustain (CC64) | Sur la piste MIDI branchée vers Rift : la pédale fait FREEZE. |
 
 Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem et Euclide
@@ -1271,7 +1340,8 @@ ravie-plugins/
 │   ├── Grind/
 │   ├── Stab/
 │   ├── Orbit/
-│   └── Surge/
+│   ├── Surge/
+│   └── Pump/
 ├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
@@ -1334,7 +1404,7 @@ AcidFilterRender --tests        # modes LP / HP / BP, LFO, spread, sidechain
 RiftRender --tests              # KEYS, gamme, freeze calé, duck, pad X/Y
 ```
 
-Les outils de Shred, Strobe, Anthem, Verdict, Hoover, Euclide, Grind, Stab, Orbit et Surge
+Les outils de Shred, Strobe, Anthem, Verdict, Hoover, Euclide, Grind, Stab, Orbit, Surge et Pump
 lancent leurs tests à chaque rendu :
 
 ```bash
@@ -1344,6 +1414,7 @@ GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse
 StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
 OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité
 SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, grille GRID (pas 16 seul = 8 coups dans le dernier temps, BUILD, PITCH), hauteur, relâchement, saut de boucle
+PumpRender pump.wav --ui capture.png --demo demo.wav  # courbe statique, knee, sidechain, AUTO, filtre de détection, lookahead, release, ducking TEMPO / MIDI / KICK, multibande, LISTEN, MIX, état, mono, stabilité
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```
 
