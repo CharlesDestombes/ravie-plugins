@@ -12,7 +12,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Shred** | SHRED - Vocal Chopper | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | STROBE - Trance Gate | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
-| **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
+| **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, OSC 2 en couche, accords sur une touche, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 6 filtres, 5 distorsions, chorus, delay et reverb, 30 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
 | **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
@@ -661,15 +661,16 @@ d'une sync, d'une FM, d'un filtre, d'une saturation et d'un chorus.
 ```
 note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement) + LFO + bend
                  │
-   UNISON (1 à 7 oscillateurs désaccordés, étalés en stéréo)
+   CHORD (1 à 4 notes par touche) × UNISON (1 à 7 oscillateurs désaccordés, étalés en stéréo)
      forme SHAPE : SAW ── HOOVER ── PULSE   (+ PWM, SYNC x1..x8, FM x0.5..x7)
+   + OSC 2 (couche SAW / HOOVER / PULSE / SQUARE, OCTAVE, SEMI, FINE)
    + SUB (carré -1 / -2 oct) + NOISE
                  │
-   FILTRE (LP24 ladder, LP12, BP, HP) ◄── MOD ENV, KEY, LFO
+   FLT DRIVE ──► FILTRE (LP24 ladder, LP12, BP, HP, NOTCH, BP24) ◄── MOD ENV, KEY, LFO, VEL>CUT
                  │
    AMP (ADSR, vélocité)
                  │  ┌──────────── suréchantillonnage ×2 ────────────┐
-   somme des voix ──► DRIVE (SOFT, HARD, FOLD, RECT, CRUSH) ──► TONE ──► CHORUS ──► LEVEL + OUTPUT
+   somme des voix ──► DRIVE (SOFT, HARD, FOLD, RECT, CRUSH) ──► TONE ──► CHORUS ──► DELAY ──► REVERB ──► LEVEL + OUTPUT
 ```
 
 ### Ce qui se passe
@@ -685,6 +686,21 @@ note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement
   beaucoup plus haut (le zap), puis la ramène à sa hauteur. **FALL** la fait plonger pendant
   le relâchement. En **LEGATO**, une note liée ne relance pas les enveloppes : la mélodie coule
   et GLIDE glisse entre les notes.
+- **OSC 2** ajoute une 2e couche d'oscillateurs (jusqu'à 3, désaccordés comme l'unison et
+  placés à l'opposé dans le champ stéréo) décalée de -2 à +2 octaves, ±12 demi-tons et ±50
+  centièmes. Une octave dessous en HOOVER, c'est le hoover « gros ». Sans sync ni FM : la
+  couche reste propre sous un OSC 1 qui crie. LEVEL à OFF = le son d'origine.
+- **CHORD** fait jouer un accord à chaque touche (OCT, -OCT, 5TH, 5TH+OCT, MIN, MAJ, MIN7,
+  SUS4, MIN+OCT). L'accord vit dans une seule voix : il marche en MONO et en LEGATO, et glisse
+  en entier avec GLIDE. Avec un accord, l'unison est réduit pour rester à 14 oscillateurs
+  par voix (7 pour 2 notes, 4 pour 3 notes, 3 pour 4 notes).
+- **CHORD / MOD** : ENV>PITCH fait tirer la hauteur par MOD ENV (+ monte, − plonge),
+  FLT DRIVE sature avant le filtre (la résonance crie plus), VEL>CUT assombrit les notes
+  jouées doucement, LFO TRIG KEY relance le LFO à chaque nouvelle note (LFO en FREE).
+  Filtres en plus : NOTCH (un trou à la coupure, qui bouge avec l'enveloppe) et BP24 (deux
+  passe-bandes en série, plus étroit et nasal).
+- **DELAY / REVERB** : delay ping-pong calé sur le tempo (1/16 à 1/2, dont 1/8D) et
+  réverbération, tous deux en envoi (le son sec reste entier). MIX à OFF = rien n'est calculé.
 - **SYNC** relance l'oscillateur à chaque cycle d'un oscillateur maître invisible : le timbre
   « crie ». Modulée par MOD ENV ou par le LFO, elle donne les screech et les alarmes.
   **FM** module la phase par un sinus (rapport FM RATIO) : grain métallique.
@@ -704,6 +720,8 @@ note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement
   automatise le pitch bend vers le bas en fin de phrase.
 - Screech gabber : SCREECH, monte FM et descends CUTOFF en BP pour le rendre plus nasal.
 - Alarme : ALARM, LFO SQUARE en 1/8 avec > PITCH à 5 demi-tons (la quarte qui alterne).
+- Stab rave en accord : RAVE CHORD STAB ou MINOR HOOVER STAB, une seule touche par accord.
+- Gros hoover : OCTAVE HOOVER, ou n'importe quel hoover avec OSC 2 en HOOVER à -1 octave.
 
 ---
 

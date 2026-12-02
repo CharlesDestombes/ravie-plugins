@@ -12,6 +12,8 @@ namespace
 const float ratioValues[] = { 0.5f, 1.0f, 1.5f, 2.0f, 3.0f, 4.0f, 5.0f, 7.0f };
 // cycles du LFO par noire (0 = FREE)
 const double lfoCyclesPerQuarter[] = { 0.0, 0.25, 0.5, 1.0, 2.0, 4.0, 1.5, 3.0, 6.0 };
+// temps du delay en noires : 1/16, 1/8T, 1/8, 1/8D, 1/4, 1/4D, 1/2
+const double delayQuarters[] = { 0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0 };
 
 juce::String msText (float v, int)
 {
@@ -90,7 +92,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HooverAudioProcessor::create
     number ("lfofade", "LFO Fade In", 0.0f, 3000.0f, 0.0f, 400.0f, [] (float v, int) { return v < 1.0f ? String ("OFF") : msText (v, 0); });
 
     // Filtre + enveloppe de modulation
-    choice ("ftype", "Filter Type", { "LP24", "LP12", "BP", "HP" }, 0);
+    choice ("ftype", "Filter Type", { "LP24", "LP12", "BP", "HP", "NOTCH", "BP24" }, 0);
     number ("cutoff", "Cutoff", 30.0f, 20000.0f, 7000.0f, 1200.0f, [] (float v, int) {
         return v >= 1000.0f ? String (v / 1000.0f, 1) + " kHz" : String (roundToInt (v)) + " Hz"; });
     number ("reso", "Resonance", 0.0f, 1.0f, 0.2f, -1.0f, pctText);
@@ -133,6 +135,25 @@ juce::AudioProcessorValueTreeState::ParameterLayout HooverAudioProcessor::create
     choice ("trill", "Trill", { "OFF", "1/4", "1/8", "1/16", "1/8T", "1/16T" }, 0);
     intParam ("trillst", "Trill Interval", -12, 12, 5);
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Key Link", false));
+
+    // OSC 2 (couche), CHORD, filtre, ENV > PITCH, LFO relancé, delay, reverb
+    auto offOr = [] (std::function<String (float, int)> f) { return [f] (float v, int i) { return v < 0.005f ? String ("OFF") : f (v, i); }; };
+    number ("osc2lvl", "Osc2 Level", 0.0f, 1.0f, 0.0f, -1.0f, offOr (pctText));
+    choice ("osc2wave", "Osc2 Wave", { "SAW", "HOOVER", "PULSE", "SQUARE" }, 0);
+    intParam ("osc2oct", "Osc2 Octave", -2, 2, -1);
+    intParam ("osc2semi", "Osc2 Semitones", -12, 12, 0);
+    number ("osc2fine", "Osc2 Fine", -50.0f, 50.0f, 0.0f, -100.0f, [] (float v, int) {
+        const int c = roundToInt (v); return (c > 0 ? "+" : "") + String (c) + " ct"; });
+    choice ("chord", "Chord", { "OFF", "OCT", "-OCT", "5TH", "5TH+OCT", "MIN", "MAJ", "MIN7", "SUS4", "MIN+OCT" }, 0);
+    number ("fdrive", "Filter Drive", 0.0f, 1.0f, 0.0f, -1.0f, offOr (pctText));
+    number ("velcut", "Velocity > Cutoff", 0.0f, 1.0f, 0.0f, -1.0f, offOr (pctText));
+    number ("penv", "Env > Pitch", -24.0f, 24.0f, 0.0f, -100.0f, [] (float v, int) { return std::abs (v) < 0.05f ? String ("OFF") : stText (v, 0); });
+    choice ("lfotrig", "LFO Trigger", { "FREE", "KEY" }, 0);
+    choice ("dlytime", "Delay Time", { "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" }, 3);
+    number ("dlyfb", "Delay Feedback", 0.0f, 0.9f, 0.35f, -1.0f, pctText);
+    number ("dlymix", "Delay Mix", 0.0f, 1.0f, 0.0f, -1.0f, offOr (pctText));
+    number ("revsize", "Reverb Size", 0.0f, 1.0f, 0.6f, -1.0f, pctText);
+    number ("revmix", "Reverb Mix", 0.0f, 1.0f, 0.0f, -1.0f, offOr (pctText));
     return layout;
 }
 
@@ -156,6 +177,12 @@ void HooverAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     engine.prepare (sr * 2.0);
     distortion.prepare (sr * 2.0);
     chorus.prepare (sr);
+    delay.prepare (sr, 4.0);
+    delay.setDamping (5000.0f);
+    reverb.setSampleRate (sr);
+    reverb.reset();
+    fxL.assign ((size_t) maxBlock, 0.0f);
+    fxR.assign ((size_t) maxBlock, 0.0f);
     limiter.prepare (sr, 0.97f, 120.0f);
     toneL.reset();
     toneR.reset();
@@ -216,6 +243,14 @@ void HooverAudioProcessor::readParams (hoover::Params& p, int& distType, float& 
     p.lfo2Hz = get ("lfo2hz");
     p.wheelDest = (int) get ("wheeldst");
     p.pressDest = (int) get ("pressdst");
+    p.osc2Level = get ("osc2lvl");
+    p.osc2Wave = (int) get ("osc2wave");
+    p.osc2Semis = 12.0f * get ("osc2oct") + get ("osc2semi") + get ("osc2fine") * 0.01f;
+    p.chord = (int) get ("chord");
+    p.filterDrive = get ("fdrive");
+    p.velCut = get ("velcut");
+    p.pitchEnv = get ("penv");
+    p.lfoKeyTrig = (int) get ("lfotrig") == 1 && (int) get ("lforate") == 0; // calé sur le tempo : la phase suit la mesure
     distType = (int) get ("dtype");
     drive = get ("drive");
     dmix = get ("dmix");
@@ -348,17 +383,73 @@ void HooverAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (1);
     const bool useTone = drive > 0.005f;
+    const float dlyMix = apvts.getRawParameterValue ("dlymix")->load();
+    const float revMix = apvts.getRawParameterValue ("revmix")->load();
+    if (dlyMix > 0.001f)
+    {
+        const int t = juce::jlimit (0, 6, (int) apvts.getRawParameterValue ("dlytime")->load());
+        delay.setDelaySamples ((float) (delayQuarters[t] * 60.0 / juce::jmax (30.0, host.bpm) * sampleRate));
+        delay.setFeedback (apvts.getRawParameterValue ("dlyfb")->load());
+    }
+    else if (delayWasOn)
+        delay.reset();
+    delayWasOn = dlyMix > 0.001f;
+    if (revMix > 0.001f)
+    {
+        juce::Reverb::Parameters rp;
+        const float size = apvts.getRawParameterValue ("revsize")->load();
+        rp.roomSize = 0.45f + 0.53f * size;
+        rp.damping = 0.55f - 0.3f * size;
+        rp.wetLevel = 1.0f;
+        rp.dryLevel = 0.0f;
+        rp.width = 1.0f;
+        reverb.setParameters (rp);
+    }
+    else if (reverbWasOn)
+        reverb.reset();
+    reverbWasOn = revMix > 0.001f;
+
+    for (int start = 0; start < n; start += maxBlock)
+    {
+        const int len = juce::jmin (maxBlock, n - start);
+        for (int i = start; i < start + len; ++i)
+        {
+            float l = left[i], r = right[i];
+            if (useTone)
+            {
+                l = toneL.process (l);
+                r = toneR.process (r);
+            }
+            chorus.process (l, r, chorusAmt);
+            if (delayWasOn) // delay ping-pong en envoi : le son sec reste entier
+            {
+                float dl, dr;
+                delay.process (l, r, dl, dr);
+                l += dl * dlyMix * 0.8f;
+                r += dr * dlyMix * 0.8f;
+            }
+            left[i] = l;
+            right[i] = r;
+        }
+        if (reverbWasOn) // réverbération en envoi
+        {
+            std::copy (left + start, left + start + len, fxL.begin());
+            std::copy (right + start, right + start + len, fxR.begin());
+            reverb.processStereo (fxL.data(), fxR.data(), len);
+            const float wet = revMix * revMix * 0.9f;
+            for (int i = 0; i < len; ++i)
+            {
+                left[start + i] += fxL[(size_t) i] * wet;
+                right[start + i] += fxR[(size_t) i] * wet;
+            }
+        }
+    }
+
     float peak = 0.0f;
     int w = scopeWrite.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
     {
         float l = left[i], r = right[i];
-        if (useTone)
-        {
-            l = toneL.process (l);
-            r = toneR.process (r);
-        }
-        chorus.process (l, r, chorusAmt);
         const float g = outGain.getNextValue();
         l *= g;
         r *= g;

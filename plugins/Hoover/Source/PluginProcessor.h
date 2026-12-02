@@ -6,6 +6,7 @@
 #include <ravie/dsp/Biquad.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/dsp/SafetyLimiter.h>
+#include <ravie/dsp/PingPongDelay.h>
 
 #include "HooverEngine.h"
 #include <ravie/KeyLink.h>
@@ -31,7 +32,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override { return 6.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -65,6 +66,10 @@ private:
     hoover::Engine engine;
     hoover::Distortion distortion;
     hoover::Chorus chorus;
+    ravie::dsp::PingPongDelay delay;
+    juce::Reverb reverb;
+    std::vector<float> fxL, fxR;
+    bool delayWasOn = false, reverbWasOn = false;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampling;
     ravie::dsp::Biquad toneL, toneR;
     ravie::dsp::SafetyLimiter limiter;
