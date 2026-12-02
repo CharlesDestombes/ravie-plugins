@@ -17,7 +17,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "AUTO" }, autoScene));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI" }, 0));
@@ -145,6 +145,8 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             midiScene.store (retroScene);
         else if (pc == 10)
             midiScene.store (textScene);
+        else if (pc == 11)
+            midiScene.store (fractalScene);
     }
     midi.clear();
     // Le son n'est jamais modifié : on l'analyse seulement.
@@ -792,7 +794,7 @@ juce::StringArray PrismAudioProcessor::getTextLines() const
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
-    state.setProperty ("version", 5, nullptr);
+    state.setProperty ("version", 6, nullptr);
     if (isLive())
     {
         state.setProperty ("livebpm", liveBpm.load(), nullptr);
@@ -849,7 +851,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2) puis 8 (v3), il est maintenant à 10
+    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2), 8 (v3) puis 10 (v4, v5), il est maintenant à 11
     const int version = (int) state.getProperty ("version", 1);
     if (state.hasProperty ("livebpm"))
     {
@@ -913,6 +915,10 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
                 if ((version < 2 && v == 3) || (version == 2 && v == 7) || (version == 3 && v == 8))
                     child.setProperty ("value", autoScene, nullptr);
             }
+    if (version >= 4 && version < 6) // FRACTAL a pris l'index 10, AUTO passe à 11
+        for (auto child : state)
+            if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == fractalScene)
+                child.setProperty ("value", autoScene, nullptr);
     // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
     for (auto& used : lookUsed)
         used.store (false);
@@ -927,7 +933,10 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             // un réglage absent (look d'une version plus ancienne) prend sa valeur par défaut
             auto* p = apvts.getParameter (lookParamIds[i]);
             const float def = p->convertFrom0to1 (p->getDefaultValue());
-            looks[(size_t) slot - 1][i].store ((float) look.getProperty (lookParamIds[i], def));
+            float v = (float) look.getProperty (lookParamIds[i], def);
+            if (version < 6 && juce::String (lookParamIds[i]) == "scene" && juce::roundToInt (v) == fractalScene)
+                v = (float) autoScene; // look d'avant FRACTAL réglé sur AUTO
+            looks[(size_t) slot - 1][i].store (v);
         }
         lookUsed[(size_t) slot - 1].store (true);
     }

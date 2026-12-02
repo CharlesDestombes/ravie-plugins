@@ -653,6 +653,104 @@ void main()
 }
 )";
 
+// --- FRACTAL : ensemble de Julia, zoom sans fin vers un point périodique ----------------------
+// Le zoom se fait dans les coordonnées « linéarisées » du point périodique z0 (fonction de Poincaré) :
+// l'image y est exactement identique à elle-même quand on zoome d'un facteur lambda (le multiplicateur
+// du cycle). La boucle de zoom est donc parfaite, et comme on ne calcule jamais plus profond qu'une
+// boucle, la précision des flottants ne se perd jamais. Le calcul suit l'écart d au cycle
+// (z = cycle + d), précis même pour d minuscule.
+inline const char* fractalFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform vec2 uO0, uO1, uO2, uO3; // le cycle (1 à 4 points)
+uniform float uPeriod;
+uniform float uLogLam, uArgLam;  // multiplicateur du cycle : exp (uLogLam + i uArgLam)
+uniform vec2 uScale;             // écran -> coordonnées linéarisées (complexe : zoom et rotation)
+uniform float uShift;            // période x phase de la boucle (couleurs immobiles pendant le zoom)
+uniform float uCycle;            // défilement des couleurs
+uniform float uFold;             // symétrie autour du centre (1 à 3)
+
+vec2 cmul (vec2 a, vec2 b) { return vec2 (a.x * b.x - a.y * b.y, a.x * b.y + a.y * b.x); }
+
+vec2 orbit (float k)
+{
+    if (k < 0.5) return uO0;
+    if (k < 1.5) return uO1;
+    if (k < 2.5) return uO2;
+    return uO3;
+}
+
+vec3 pal (float t)
+{
+    t = fract (t) * 3.0;
+    vec3 a = t < 1.0 ? uCol1 : (t < 2.0 ? uCol2 : uCol3);
+    vec3 b = t < 1.0 ? uCol2 : (t < 2.0 ? uCol3 : uCol1);
+    float f = fract (t);
+    return mix (a, b, f * f * (3.0 - 2.0 * f));
+}
+
+void main()
+{
+    vec2 p = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0) * 2.0;
+    // Symétrie : u = p^uFold (2 ou 3 copies tout autour du centre, le zoom reste exact)
+    vec2 pk = p, pw = vec2 (1.0, 0.0);
+    if (uFold > 1.5) { pw = p; pk = cmul (p, p); }
+    if (uFold > 2.5) { pw = pk; pk = cmul (pk, p); }
+    vec2 u = cmul (pk, uScale);
+    // Pré-zoom : on part de u / lambda^m (assez près du cycle pour que tout y soit linéaire)
+    float m = max (0.0, ceil (log (max (length (u), 1.0e-30) / 1.0e-4) / uLogLam));
+    float a = -m * uArgLam;
+    vec2 lm = exp (-m * uLogLam) * vec2 (cos (a), sin (a));
+    vec2 d = cmul (u, lm);
+    vec2 dz = uFold * cmul (cmul (uScale, pw), lm); // dérivée (distance au bord pour des filaments nets)
+    float dzLog = 0.0;
+    float k = 0.0, n = -1.0;
+    vec2 z = orbit (0.0) + d;
+    const float R = 1000.0;
+    for (int i = 0; i < 170; ++i)
+    {
+        vec2 o = orbit (k);
+        z = o + d;
+        dz = 2.0 * cmul (z, dz);
+        d = 2.0 * cmul (o, d) + cmul (d, d);
+        k += 1.0;
+        if (k > uPeriod - 0.5) k = 0.0;
+        z = orbit (k) + d;
+        if (dot (dz, dz) > 1.0e20) { dz *= 1.0e-10; dzLog += 23.02585; }
+        if (dot (z, z) > R * R)
+        {
+            float lz = log (length (z));
+            n = float (i + 1) - m * uPeriod - log2 (lz / log (R));
+            break;
+        }
+    }
+    vec3 col;
+    if (n < 0.0)
+    {
+        // Intérieur (ensemble rempli) : sombre, il respire avec les basses
+        col = uCol1 * (0.06 + 0.1 * uBass);
+    }
+    else
+    {
+        float lz = log (length (z));
+        float dist = length (z) * lz / length (dz) * exp (-dzLog); // en unités d'écran
+        float px = dist / (2.0 / uRes.y);
+        float v = sqrt (max (n - uShift, 0.0)) * 1.1;
+        vec3 base = pal (v / 3.0 + uCycle);
+        float width = 1.1 + 2.2 * uBass + 1.5 * uMove;
+        float glow = exp (-px / width) + (0.22 + 0.25 * uMid) * exp (-px / 14.0);
+        col = base * min (glow, 1.4) + base * 0.04;
+        // Aigus : le cœur des filaments scintille en blanc
+        col += vec3 (0.9) * uHigh * exp (-px / 0.7) * (0.5 + 0.5 * sin (v * 9.0 - uTime * 7.0));
+    }
+    col *= 0.75 + 0.5 * uGain + 0.35 * uFlash;
+    gl_FragColor = vec4 (col, 1.0);
+}
+)";
+
 // --- Calque : une image (ou le logo) par-dessus les autres scènes ----------------------------
 inline const char* overlayFragment = R"(
 varying vec2 vUv;

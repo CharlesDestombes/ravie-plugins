@@ -6,7 +6,7 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "AUTO" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "AUTO" };
 
 juce::String formatTime (double seconds)
 {
@@ -15,8 +15,8 @@ juce::String formatTime (double seconds)
 }
 } // namespace
 
-const char* prismShortcutHelp = "1-0 SCENES  A AUTO  P PALETTE  <- -> SPEED  HAUT/BAS INTENSITY  MAJ+HAUT/BAS TRAILS  "
-                                "MAJ+<- -> SENS  T TEXTE  O CALQUE  F PLEIN ECRAN  M MAPPING";
+const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  A AUTO  P PALETTE  <- -> SPEED (MAJ SENS)  HAUT/BAS INTENSITY (MAJ TRAILS)  "
+                                "T TEXTE  O CALQUE  F ECRAN  M MAPPING";
 
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
 {
@@ -102,6 +102,7 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
     switch (ch)
     {
         case 'A': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::autoScene);
+        case 'Z': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::fractalScene);
         case 'P':
         {
             takeControl ("palette");
@@ -284,7 +285,7 @@ void LookStrip::paint (juce::Graphics& g)
                 g.setColour (hueShift > 0.001f ? c.withRotatedHue (hueShift) : c);
                 g.fillRect (band.withX (band.getX() + bw * (float) k++).withWidth (bw));
             }
-            const int scene = juce::jlimit (0, 10, juce::roundToInt (processor.lookValue (slot, sceneIdx)));
+            const int scene = juce::jlimit (0, PrismAudioProcessor::autoScene, juce::roundToInt (processor.lookValue (slot, sceneIdx)));
             g.setColour (on ? highlight : text);
             g.setFont (monoFont (10.0f, true));
             g.drawFittedText (sceneNames[scene], cell.reduced (4.0f, 0.0f).withTrimmedTop (20.0f).withTrimmedBottom (12.0f).toNearestInt(),
@@ -477,7 +478,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
 
     autoChoice.attach (*this, s, "autobars", "AUTO EVERY");
     autoChoice.box.setTooltip ("En AUTO : changer de scene toutes les 4 a 32 mesures, ou a chaque drop (le kick revient apres un break). "
-                               "Notes MIDI : C a G = une scene, G# = retour au reglage.");
+                               "Notes MIDI : C a G = une scene, G# = retour au reglage, A = RETRO, A# = TEXT, B = FRACTAL.");
     paletteChoice.attach (*this, s, "palette", "PALETTE");
     sensKnob.attach (*this, s, "sens", "SENS");
     speedKnob.attach (*this, s, "speed", "SPEED");

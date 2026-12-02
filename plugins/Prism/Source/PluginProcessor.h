@@ -186,9 +186,9 @@ public:
     /** Copie les n derniers échantillons (n <= ringSize), du plus ancien au plus récent. */
     void copyRecent (float* left, float* right, int n) const noexcept;
 
-    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, autoScene = 10; // index dans le paramètre "scene"
+    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, fractalScene = 10, autoScene = 11; // index dans le paramètre "scene"
     static constexpr int numPalettes = 7;
-    /** Scène imposée par une note MIDI (C = TUNNEL ... G = IMAGE, G# = retour au réglage, A = RETRO, A# = TEXT) ; -1 = aucune. */
+    /** Scène imposée par une note MIDI (C = TUNNEL ... G = IMAGE, G# = retour au réglage, A = RETRO, A# = TEXT, B = FRACTAL) ; -1 = aucune. */
     std::atomic<int> midiScene { -1 };
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---

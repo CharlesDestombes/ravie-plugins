@@ -50,7 +50,15 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ## 4. Les visuels
 
-- **Scènes** : panneau SCENE, ou touches **1 à 0**. **A** active AUTO, qui change de scène toutes les N mesures.
+- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL (note MIDI **B**). **A** active AUTO, qui change de scène toutes les N mesures.
+- **FRACTAL** (nouvelle scène) : on plonge sans fin dans une forme fractale (ensemble de Julia). Ce qu'il faut vérifier :
+  - le zoom ne s'arrête jamais et ne devient jamais flou ou « pixelisé », même après plusieurs minutes (la boucle est exacte : l'image redevient identique à elle-même un cran plus loin) ;
+  - aucun saut visible pendant le zoom, hors changement de forme ;
+  - le zoom accélère avec les basses et sur le kick, les filaments s'épaississent avec les basses et scintillent avec les aigus, les couleurs suivent la palette (essaie MULTI) ;
+  - la forme change toutes les 16 mesures et à chaque drop (6 formes : éclairs, fleurs, spirales, lapin, hippocampes, étoiles) ;
+  - SPEED règle la vitesse du zoom, TRAILS laisse des traînées dans le sens du zoom ; FRACTAL se range dans un look comme les autres scènes et passe dans le tour d'AUTO ;
+  - en plein écran 1080p, l'image reste fluide (c'est la scène la plus gourmande pour la carte graphique : si ça saccade sur le PC du set, dis-le moi).
+  - une ancienne session réglée sur AUTO reste sur AUTO.
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop (retour du kick après un break, ou drop cue), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
@@ -62,6 +70,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 - **Raccourcis clavier** :
   - flèches gauche / droite : SPEED ;
   - flèches haut / bas : INTENSITY ;
+  - **Z** : scène FRACTAL ;
   - **T** : texte ;
   - **O** : calque (logo) ;
   - **F** : plein écran ;

@@ -122,11 +122,11 @@ std::pair<uint32_t, uint32_t> analyse (PrismAudioProcessor& proc, FakePlayHead& 
 void pump (double ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) ms); }
 
 /**
-    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s]
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal]
     Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
     4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
 */
-int runDemo (const juce::File& wavFile, const juce::File& output, double bpm, int w, int h, int fps)
+int runDemo (const juce::File& wavFile, const juce::File& output, double bpm, int w, int h, int fps, int onlyScene = -1)
 {
     std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (wavFile), true));
     if (reader == nullptr)
@@ -154,12 +154,21 @@ int runDemo (const juce::File& wavFile, const juce::File& output, double bpm, in
         setP (tp, "textline", (float) line);
         tp.storeLook (slot);
     };
-    look (1, prism::kaleido, 6, 0.6f, 0.6f, false, 0);
-    look (2, prism::lasers, 3, 0.7f, 0.5f, true, 1);
-    look (3, prism::retro, 2, 0.6f, 0.7f, true, 2);
-    setP (tp, "scene", (float) prism::tunnel);
+    if (onlyScene >= 0) // une seule scène, avec trois palettes
+    {
+        look (1, onlyScene, 6, 0.6f, 0.5f, false, 0);
+        look (2, onlyScene, 3, 0.7f, 0.5f, false, 0);
+        look (3, onlyScene, 1, 0.6f, 0.6f, false, 0);
+    }
+    else
+    {
+        look (1, prism::kaleido, 6, 0.6f, 0.6f, false, 0);
+        look (2, prism::lasers, 3, 0.7f, 0.5f, true, 1);
+        look (3, prism::retro, 2, 0.6f, 0.7f, true, 2);
+    }
+    setP (tp, "scene", (float) (onlyScene >= 0 ? onlyScene : prism::tunnel));
     setP (tp, "palette", 0.0f);
-    setP (tp, "textover", 1.0f);
+    setP (tp, "textover", onlyScene >= 0 ? 0.0f : 1.0f);
     setP (tp, "textline", 0.0f);
     tp.recorder.arm (tp.getParameterIds());
     th.playing = true;
@@ -205,7 +214,8 @@ int main (int argc, char* argv[])
         const auto cwd = juce::File::getCurrentWorkingDirectory();
         return runDemo (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 150.0,
                         argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
-                        argc > 7 ? juce::String (argv[7]).getIntValue() : 30);
+                        argc > 7 ? juce::String (argv[7]).getIntValue() : 30,
+                        argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal : -1);
     }
     auto outDir = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File::getCurrentWorkingDirectory();
     outDir.createDirectory();
@@ -321,6 +331,31 @@ int main (int argc, char* argv[])
         check (value == expected, "session v3 scene " + juce::String (before) + " -> " + juce::String (value) + " (" + juce::String (expected) + ")");
     }
 
+    // Session v5 (AUTO = index 10, avant FRACTAL) : doit rester en AUTO, y compris dans un look ; TEXT reste TEXT
+    for (int before : { 10, 9 })
+    {
+        juce::ValueTree old ("PARAMS");
+        old.setProperty ("version", 5, nullptr);
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", before, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::ValueTree looksTree ("LOOKS"), look ("LOOK");
+        look.setProperty ("slot", 1, nullptr);
+        look.setProperty ("scene", before, nullptr);
+        looksTree.addChild (look, -1, nullptr);
+        old.addChild (looksTree, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        const int inLook = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("scene")));
+        const int expected = before == 10 ? PrismAudioProcessor::autoScene : PrismAudioProcessor::textScene;
+        check (value == expected && inLook == expected,
+               "session v5 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected) + ")");
+    }
+
     // Texte libre : gardé dans la session, retours à la ligne retirés, longueur limitée
     {
         PrismAudioProcessor a;
@@ -351,7 +386,8 @@ int main (int argc, char* argv[])
         ok = ok && press (juce::KeyPress::downKey, 0) && value ("intensity") < int0;
         ok = ok && press (juce::KeyPress::upKey, 0, juce::ModifierKeys::shiftModifier) && value ("trails") > trails0;
         ok = ok && press ('T', 't') && value ("textover") > 0.5f;
-        ok = ok && ! press ('Z', 'z');                                               // touche libre : laissee a Ableton
+        ok = ok && press ('Z', 'z') && (int) value ("scene") == PrismAudioProcessor::fractalScene; // Z = FRACTAL
+        ok = ok && ! press ('Q', 'q');                                               // touche libre : laissee a Ableton
         check (ok, "raccourcis clavier (dernier retour : " + fb + ")");
     }
 
@@ -1328,7 +1364,7 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text" };
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text", "fractal" };
     proc.setText ("HARDCORE 200");
     for (int s = 0; s < prism::numScenes; ++s)
     {
@@ -1339,6 +1375,17 @@ int main (int argc, char* argv[])
         for (int k = 0; k < 40 && ! view.captureDone(); ++k)
             pump (50);
         check (file.existsAsFile() && view.shownScene.load() == s, juce::String ("capture ") + names[s]);
+    }
+    // FRACTAL : le zoom avance sans fin (il ne s'arrête jamais sur une limite de précision) et la forme change au drop
+    {
+        setP (proc, "scene", (float) PrismAudioProcessor::fractalScene);
+        pump (300);
+        const double depth0 = view.fractalDepth.load();
+        const int shape0 = view.fractalShown.load();
+        pump (3000);
+        const double depth1 = view.fractalDepth.load();
+        check (view.shownScene.load() == prism::fractal && shape0 >= 0 && shape0 < prism::numFractals && depth1 - depth0 > 0.5,
+               "FRACTAL : zoom x" + juce::String (std::exp (depth1 - depth0), 1) + " en 3 s, forme " + juce::String (shape0));
     }
     // Effets d'image (sur la photo) puis le calque (le logo PNG transparent) sur le tunnel
     {
