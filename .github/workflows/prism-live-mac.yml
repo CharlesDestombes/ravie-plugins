@@ -5,23 +5,14 @@ name: Prism Live Mac
 # sur un tag v*). L'appli n'est pas notarisée (pas de compte développeur Apple) : voir
 # docs/PRISM-LIVE-Mac.txt pour l'ouvrir la première fois.
 #
-# Les minutes Mac comptent 10 fois sur un dépôt privé : ce build ne tourne que si Prism,
-# le code commun ou la CI ont changé (ou à la main, ou sur un tag).
+# Les minutes Mac coûtent cher sur un dépôt privé : ce build ne tourne pas sur les PR, seulement
+# sur main quand Prism, le code commun ou la CI ont changé, sur un tag v*, ou à la main
+# (onglet Actions > Prism Live Mac > Run workflow).
 
 on:
   push:
     branches: [main]
     tags: ["v*"]
-    paths:
-      - "plugins/Prism/**"
-      - "shared/**"
-      - "cmake/**"
-      - "libs/**"
-      - "CMakeLists.txt"
-      - "tools/video-check/**"
-      - "docs/PRISM-LIVE-Mac.txt"
-      - ".github/workflows/prism-live-mac.yml"
-  pull_request:
     paths:
       - "plugins/Prism/**"
       - "shared/**"
