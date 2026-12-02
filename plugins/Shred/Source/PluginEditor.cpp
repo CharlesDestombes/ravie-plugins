@@ -82,6 +82,7 @@ void SliceDisplay::paint (juce::Graphics& g)
 ShredAudioProcessorEditor::ShredAudioProcessorEditor (ShredAudioProcessor& p)
     : AudioProcessorEditor (&p),
       processor (p),
+      presetPicker (ShredAudioProcessor::factoryPresets(), [&p] (int i) { p.loadFactoryPreset (i); }, [&p] { return p.presetIndex.load(); }),
       display (p),
       stepRow ({ [&p] (int i) { return p.currentPattern().get (i); }, [&p] (int i, int s) { p.currentPattern().set (i, s); },
                  [&p] { return p.currentPattern().getVersion() + (uint32_t) p.playingBank.load() * 0x10000u; }, [&p] { return p.getPatternLength(); }, &p.playingStep,
@@ -128,9 +129,35 @@ ShredAudioProcessorEditor::ShredAudioProcessorEditor (ShredAudioProcessor& p)
     for (auto* b : { &randomButton, &resetButton, &clearButton })
         addAndMakeVisible (b);
 
+    // GESTE : appuyer = départ, relâcher = coupure (les notes F / F# font la même chose au clavier)
+    gestureLenChoice.attach (*this, s, "glen", "LENGTH");
+    gestureLenChoice.box.setTooltip ("Duree du geste (s'il est tenu jusqu'au bout)");
+    gesturePitchKnob.attach (*this, s, "gpitch", "PITCH");
+    gestureUpButton.setTooltip ("Maintiens : la derniere syllabe se repete de plus en plus vite, monte et s'amincit (montee facon Stutter Edit). "
+                                "Au clavier : note F (toutes octaves), en mode KEYS EFFECTS.");
+    gestureDownButton.setTooltip ("Maintiens : la syllabe ralentit, descend et s'assourdit. Au clavier : note F#.");
+    auto hook = [this] (juce::TextButton& b, bool& wasDown, bool up)
+    {
+        b.onStateChange = [this, &b, &wasDown, up]
+        {
+            const bool down = b.isDown();
+            if (down == wasDown)
+                return;
+            wasDown = down;
+            if (down)
+                processor.pressGesture (up);
+            else
+                processor.releaseGesture();
+        };
+        addAndMakeVisible (b);
+    };
+    hook (gestureUpButton, gestureUpDown, true);
+    hook (gestureDownButton, gestureDownDown, false);
+
+    addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
     addAndMakeVisible (stepRow);
-    setSize (1120, 624);
+    setSize (1400, 624);
     startTimerHz (10);
 }
 
@@ -158,6 +185,7 @@ void ShredAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, slicePanel.toFloat(), "DETECT / SLICE");
     drawPanel (g, rollPanel.toFloat(), "ROLL");
     drawPanel (g, outPanel.toFloat(), "OUT");
+    drawPanel (g, gesturePanel.toFloat(), "GESTURE");
     drawPanel (g, seqPanel.toFloat(), "SEQUENCER");
     drawSerialPlate (g, getLocalBounds(), "RVE-SH01 / V" + juce::String (JucePlugin_VersionString));
 }
@@ -170,6 +198,8 @@ void ShredAudioProcessorEditor::resized()
     auto buttons = header.removeFromRight (330).reduced (0, 5);
     for (auto* b : { &randomButton, &resetButton, &clearButton })
         b->setBounds (buttons.removeFromLeft (110).reduced (3, 0));
+    header.removeFromRight (10);
+    presetPicker.setBounds (header.removeFromRight (300).reduced (0, 7));
     area.removeFromTop (16);
 
     displayPanel = area.removeFromTop (190);
@@ -188,8 +218,21 @@ void ShredAudioProcessorEditor::resized()
         layoutKnobs (r, rollKnobs, kw);
     }
     row.removeFromLeft (10);
-    outPanel = row;
-    layoutKnobs (panelInner (outPanel).withSizeKeepingCentre (2 * kw, panelInner (outPanel).getHeight()), outKnobs, kw);
+    outPanel = row.removeFromLeft (44 + 2 * kw);
+    layoutKnobs (panelInner (outPanel), outKnobs, kw);
+    row.removeFromLeft (10);
+    gesturePanel = row;
+    {
+        auto r = panelInner (gesturePanel);
+        auto col = r.removeFromLeft (140).withTrimmedTop (6);
+        gestureUpButton.setBounds (col.removeFromTop (40));
+        col.removeFromTop (8);
+        gestureDownButton.setBounds (col.removeFromTop (40));
+        r.removeFromLeft (12);
+        gestureLenChoice.setBounds (r.removeFromLeft (100).withTrimmedTop (10));
+        r.removeFromLeft (10);
+        gesturePitchKnob.setBounds (r.removeFromLeft (kw));
+    }
     area.removeFromTop (10);
 
     seqPanel = area;

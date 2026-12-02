@@ -1182,6 +1182,158 @@ private:
     VerdictAudioProcessor& processor;
 };
 
+//==============================================================================
+/**
+    KICK / BASS : masquage entre la piste où est VERDICT et celle envoyée dans son entrée sidechain.
+    Les deux spectres du grave sont superposés ; les barres rouges montrent où ils se marchent dessus.
+*/
+class MaskingPage : public Page
+{
+public:
+    explicit MaskingPage (VerdictAudioProcessor& p) : Page (p, 30.0) {}
+
+    void paint (juce::Graphics& g) override
+    {
+        using M = MaskingAnalyzer;
+        auto& m = processor.masking;
+        smoother.nextFrame();
+        const float k = smoother.coefficient (0.25f);
+        for (int b = 0; b < M::numBands; ++b)
+        {
+            const auto bi = (size_t) b;
+            shownT[bi] += k * (juce::jmax (-80.0f, m.trackDb[bi].load()) - shownT[bi]);
+            shownS[bi] += k * (juce::jmax (-80.0f, m.sideDb[bi].load()) - shownS[bi]);
+            shownC[bi] += k * (m.conflict[bi].load() - shownC[bi]);
+        }
+        const bool side = m.hasSide.load();
+
+        auto r = getLocalBounds().reduced (16).toFloat();
+        auto advice = r.removeFromBottom (150.0f);
+        r.removeFromBottom (12.0f);
+
+        // --- Graphique : niveaux par bande (lignes) et conflit (barres) ---
+        g.setColour (background);
+        g.fillRect (r);
+        const juce::Colour trackCol (0xffffb020), sideCol (0xff40c8ff), clashCol (0xffff4060);
+        drawChartHeader (g, r, "KICK / BASSE : CETTE PISTE CONTRE LE SIDECHAIN",
+                         { { trackCol, "CETTE PISTE" }, { sideCol, "SIDECHAIN" }, { clashCol, "CONFLIT" } });
+        auto plot = r.reduced (40.0f, 0.0f).withTrimmedTop (34.0f).withTrimmedBottom (34.0f);
+        const float colW = plot.getWidth() / (float) M::numBands;
+        auto yForDb = [&] (float db) { return juce::jmap (juce::jlimit (-70.0f, 0.0f, db), -70.0f, 0.0f, plot.getBottom(), plot.getY()); };
+
+        g.setFont (monoFont (9.0f));
+        for (float db : { 0.0f, -20.0f, -40.0f, -60.0f })
+        {
+            const float y = yForDb (db);
+            g.setColour (outline);
+            g.drawHorizontalLine ((int) y, plot.getX(), plot.getRight());
+            g.setColour (textDim);
+            g.drawText (juce::String ((int) db), juce::Rectangle<float> (plot.getX() - 38.0f, y - 6.0f, 32.0f, 12.0f), juce::Justification::centredRight);
+        }
+        for (int b = 0; b < M::numBands; ++b)
+        {
+            const auto bi = (size_t) b;
+            auto col = juce::Rectangle<float> (plot.getX() + colW * (float) b, plot.getY(), colW, plot.getHeight());
+            const float c = side ? shownC[bi] : 0.0f;
+            if (c > 0.02f)
+            {
+                g.setColour (clashCol.withAlpha (0.25f + 0.6f * c));
+                g.fillRect (col.reduced (colW * 0.18f, 0.0f).withTop (plot.getBottom() - plot.getHeight() * c));
+            }
+            g.setColour (textDim);
+            const float hz = M::bandHz (b);
+            g.drawText (juce::String (juce::roundToInt (hz)), juce::Rectangle<float> (col.getX(), plot.getBottom() + 4.0f, colW, 12.0f), juce::Justification::centred);
+            if (side && c > 0.02f)
+            {
+                g.setColour (c > 0.6f ? clashCol : text);
+                g.drawText (juce::String (juce::roundToInt (c * 100.0f)) + "%", juce::Rectangle<float> (col.getX(), plot.getBottom() + 17.0f, colW, 12.0f), juce::Justification::centred);
+            }
+        }
+        g.setColour (textDim);
+        g.drawText ("HZ", juce::Rectangle<float> (plot.getRight() + 4.0f, plot.getBottom() + 4.0f, 30.0f, 12.0f), juce::Justification::centredLeft);
+
+        auto drawCurve = [&] (const std::array<float, M::numBands>& v, juce::Colour colour)
+        {
+            juce::Path p;
+            for (int b = 0; b < M::numBands; ++b)
+            {
+                const juce::Point<float> pt { plot.getX() + colW * ((float) b + 0.5f), yForDb (v[(size_t) b]) };
+                if (b == 0)
+                    p.startNewSubPath (pt);
+                else
+                    p.lineTo (pt);
+            }
+            g.setColour (colour);
+            g.strokePath (p, juce::PathStrokeType (2.2f, juce::PathStrokeType::curved));
+        };
+        drawCurve (shownT, trackCol);
+        if (side)
+            drawCurve (shownS, sideCol);
+        g.setColour (outlineStrong);
+        g.drawRect (r, 1.0f);
+
+        // --- Verdict en mots ---
+        g.setColour (panelLight);
+        g.fillRect (advice);
+        auto a = advice.reduced (14.0f, 10.0f);
+        g.setFont (monoFont (13.0f, true));
+        if (! side)
+        {
+            g.setColour (accentBright);
+            g.drawText ("RIEN N'ARRIVE DANS L'ENTREE SIDECHAIN", a.removeFromTop (22.0f), juce::Justification::centredLeft);
+            g.setFont (monoFont (11.0f));
+            g.setColour (text);
+            g.drawFittedText ("1. Mets VERDICT sur la piste de la basse.\n"
+                              "2. Dans Ableton, ouvre la fleche du plug-in (Sidechain) et choisis la piste du kick comme entree.\n"
+                              "3. Lance la lecture : VERDICT montre ou les deux se marchent dessus dans le grave (30-320 Hz).",
+                              a.toNearestInt(), juce::Justification::topLeft, 5);
+            return;
+        }
+
+        int worst = 0;
+        for (int b = 1; b < M::numBands; ++b)
+            if (shownC[(size_t) b] > shownC[(size_t) worst])
+                worst = b;
+        const float wc = shownC[(size_t) worst];
+        const int hz = juce::roundToInt (M::bandHz (worst));
+        // Qui domine dans la bande du conflit
+        const float diff = shownT[(size_t) worst] - shownS[(size_t) worst];
+
+        Severity sev = Severity::ok;
+        juce::String title, body;
+        if (wc < 0.35f)
+        {
+            title = "CHACUN A SA PLACE";
+            body = "Le kick et la basse ne jouent presque jamais au meme moment dans les memes frequences. Rien a corriger.";
+        }
+        else
+        {
+            sev = wc > 0.6f ? Severity::problem : Severity::warning;
+            title = juce::String (wc > 0.6f ? "CONFLIT FORT" : "CONFLIT") + " VERS " + juce::String (hz) + " HZ (" + juce::String (juce::roundToInt (wc * 100.0f)) + " %)";
+            body = "Les deux pistes occupent " + juce::String (hz) + " Hz en meme temps et presque aussi fort";
+            if (std::abs (diff) > 3.0f)
+                body << " (" << (diff > 0.0f ? "cette piste" : "le sidechain") << " domine de " << juce::roundToInt (std::abs (diff)) << " dB)";
+            body << ". Solutions : baisse la basse quand le kick tape (PUMP en sidechain sur le kick), "
+                 << "ou creuse " << hz << " Hz de 3 a 6 dB sur l'une des deux, ou decale la basse d'une octave pour laisser ce grave au kick.";
+        }
+        g.setColour (severityColour (sev));
+        g.fillRect (a.removeFromLeft (5.0f));
+        a.removeFromLeft (10.0f);
+        g.drawText (title, a.removeFromTop (22.0f), juce::Justification::centredLeft);
+        g.setFont (monoFont (11.0f));
+        g.setColour (text);
+        g.drawFittedText (body, a.removeFromTop (54.0f).toNearestInt(), juce::Justification::topLeft, 3);
+        g.setColour (textDim);
+        g.drawFittedText ("Le conflit compte la part du temps ou les deux pistes remplissent la meme bande au meme niveau (moyenne sur ~3 s). "
+                          "Sous 35 % : tout va bien. Au-dessus de 60 % : le kick perd son impact.",
+                          a.toNearestInt(), juce::Justification::topLeft, 3);
+    }
+
+private:
+    DisplaySmoother smoother;
+    std::array<float, MaskingAnalyzer::numBands> shownT {}, shownS {}, shownC {};
+};
+
 class ReportPage : public Page
 {
 public:
@@ -1336,8 +1488,8 @@ VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor&
     bringBackButton.onClick = [this] { closeFloatingWindow (processor); };
     addChildComponent (bringBackButton);
 
-    const char* names[] = { "COMPARE", "SPECTRUM", "LOUDNESS", "STEREO", "SYSTEMS", "REPORT" };
-    for (int i = 0; i < 6; ++i)
+    const char* names[] = { "COMPARE", "SPECTRUM", "LOUDNESS", "STEREO", "SYSTEMS", "REPORT", "KICK / BASS" };
+    for (int i = 0; i < 7; ++i)
     {
         auto* b = tabs.add (new juce::TextButton (names[i]));
         b->setClickingTogglesState (false);
@@ -1350,6 +1502,7 @@ VerdictAudioProcessorEditor::VerdictAudioProcessorEditor (VerdictAudioProcessor&
     pages.add (new verdict::ui::StereoPage (p));
     pages.add (new verdict::ui::SystemsPage (p));
     pages.add (new verdict::ui::ReportPage (p));
+    pages.add (new verdict::ui::MaskingPage (p));
     for (auto* page : pages)
         addChildComponent (page);
 
@@ -1493,7 +1646,7 @@ void VerdictAudioProcessorEditor::resized()
 
     auto tabRow = area.removeFromTop (32);
     for (auto* t : tabs)
-        t->setBounds (tabRow.removeFromLeft (150).reduced (2, 0));
+        t->setBounds (tabRow.removeFromLeft (140).reduced (2, 0));
     sourceArea = tabRow.withTrimmedLeft (8).withTrimmedRight (4);
     area.removeFromTop (6);
     contentArea = area;

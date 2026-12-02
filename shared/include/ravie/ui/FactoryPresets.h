@@ -39,6 +39,26 @@ inline void applyFactoryPreset (juce::AudioProcessorValueTreeState& apvts, const
 }
 
 /**
+    Variante qui ne touche qu'aux paramètres listés (les autres, comme un séquenceur ou des motifs,
+    restent tels quels) : chaque paramètre listé prend la valeur du réglage, sinon sa valeur par défaut.
+*/
+template <typename IdList>
+inline void applyFactoryPresetTo (juce::AudioProcessorValueTreeState& apvts, const FactoryPreset& preset, const IdList& ids)
+{
+    for (const char* id : ids)
+        if (auto* param = apvts.getParameter (id))
+        {
+            float normalised = param->getDefaultValue();
+            for (const auto& [pid, v] : preset.values)
+                if (juce::String (pid) == id)
+                    normalised = param->convertTo0to1 (v);
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (normalised);
+            param->endChangeGesture();
+        }
+}
+
+/**
     À appeler juste après apvts.replaceState() : JUCE saute un paramètre dont la valeur enregistrée
     est égale à sa valeur arrondie actuelle. Un interrupteur posé à 0,7 par l'hôte « vaut » déjà 1
     et n'était donc pas remis à 1 au rechargement. Ici, chaque paramètre reprend exactement sa valeur.

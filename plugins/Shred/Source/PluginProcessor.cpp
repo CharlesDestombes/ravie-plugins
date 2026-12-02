@@ -13,7 +13,75 @@ const juce::StringArray burstChoices { "1/16", "1/32", "1/64", "1/16T", "1/32T" 
 const double burstPerQuarter[] = { 4.0, 8.0, 16.0, 6.0, 12.0 };          // répétitions par noire
 const juce::StringArray chainChoices { "OFF", "2 PATTERNS", "4 PATTERNS" };
 const int chainLengths[] = { 1, 2, 4 };
+const juce::StringArray gestureChoices { "1/2 BAR", "1 BAR", "2 BARS", "4 BARS" };
+const double gestureBars[] = { 0.5, 1.0, 2.0, 4.0 };
+
+// Réglages d'usine : le son et un motif écrit dans le pattern choisi (C = chop, R = roll, S = tape stop)
+const char* const soundIds[] = { "sens", "rate", "burst", "gate", "ramp", "decay", "reverse", "chance", "lock", "mix", "glen", "gpitch" };
+struct ShredPreset
+{
+    ravie::ui::FactoryPreset sound;
+    const char* line; // nullptr = ne touche pas au pattern
+};
+// rate : 0 1/4, 1 1/8, 2 1/16, 3 1/32    burst : 0 1/16, 1 1/32, 2 1/64, 3 1/16T, 4 1/32T    glen : 0 1/2, 1 1, 2 2, 3 4 mesures
+const std::vector<ShredPreset>& shredPresets()
+{
+    static const std::vector<ShredPreset> list {
+        { { "INIT (SOUND ONLY)", {} }, nullptr },
+        { { "VOCAL CHOPS 16TH", { { "rate", 2 }, { "gate", 0.7f }, { "reverse", 0.1f }, { "decay", 0.05f } } }, "C.C.C...C.CC..C." },
+        { { "TRANCE STUTTER", { { "rate", 2 }, { "burst", 1 }, { "ramp", 7.0f }, { "decay", 0.05f }, { "reverse", 0.0f } } }, "....C.......RRRR" },
+        { { "HARDCORE ROLLS", { { "rate", 3 }, { "burst", 2 }, { "gate", 0.6f }, { "ramp", 12.0f }, { "decay", 0.0f }, { "chance", 0.9f } } },
+          "C...R...C.R.RRRR" },
+        { { "TAPE STOP ENDINGS", { { "rate", 1 }, { "gate", 0.9f }, { "reverse", 0.0f } } }, "...C...S...C.R.S" },
+        { { "REVERSE GHOSTS", { { "rate", 2 }, { "reverse", 0.8f }, { "gate", 0.5f }, { "mix", 0.7f }, { "decay", 0.25f } } }, "..C...C...C...C." },
+        { { "GLITCH RANDOM 60%", { { "rate", 3 }, { "burst", 4 }, { "chance", 0.6f }, { "reverse", 0.3f }, { "ramp", -5.0f } } }, "CRCRCRCRCRCRCRCR" },
+        { { "LOCKED SYLLABLE", { { "rate", 2 }, { "lock", 1 }, { "burst", 3 }, { "gate", 0.75f } } }, "C.C.R.C.C.C.R.RR" },
+        { { "GESTURE 2 BARS +24", { { "glen", 2 }, { "gpitch", 24.0f }, { "gate", 0.8f } } }, nullptr },
+    };
+    return list;
+}
 } // namespace
+
+const std::vector<ravie::ui::FactoryPreset>& ShredAudioProcessor::factoryPresets()
+{
+    static const std::vector<ravie::ui::FactoryPreset> names = []
+    {
+        std::vector<ravie::ui::FactoryPreset> v;
+        for (const auto& p : shredPresets())
+            v.push_back (p.sound);
+        return v;
+    }();
+    return names;
+}
+
+void ShredAudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& list = shredPresets();
+    if (index < 0 || index >= (int) list.size())
+        return;
+    const auto& preset = list[(size_t) index];
+    for (const char* id : soundIds)
+        if (auto* param = apvts.getParameter (id))
+        {
+            float normalised = param->getDefaultValue();
+            for (const auto& [pid, v] : preset.sound.values)
+                if (juce::String (pid) == id)
+                    normalised = param->convertTo0to1 (v);
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (normalised);
+            param->endChangeGesture();
+        }
+    if (preset.line != nullptr)
+    {
+        auto& p = banks[(size_t) juce::jlimit (0, shred::numBanks - 1, (int) apvts.getRawParameterValue ("bank")->load())];
+        for (int i = 0; i < shred::maxSteps; ++i)
+        {
+            const char c = preset.line[i];
+            p.set (i, c == 'C' ? shred::stepChop : (c == 'R' ? shred::stepRoll : (c == 'S' ? shred::stepStop : shred::stepOff)));
+        }
+    }
+    presetIndex.store (index);
+}
 
 juce::AudioProcessorValueTreeState::ParameterLayout ShredAudioProcessor::createParameterLayout()
 {
@@ -41,6 +109,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout ShredAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "keys", 1 }, "Keyboard Mode", StringArray { "EFFECTS", "PITCH" }, 0));
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 1.0f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return String (v, 1) + " dB"; });
+    // GESTE (notes F / F# ou boutons) : durée et montée de hauteur
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "glen", 1 }, "Gesture Length", gestureChoices, 1));
+    floatParam ("gpitch", "Gesture Pitch", { 0.0f, 24.0f }, 12.0f, [] (float v) { return "+-" + String (roundToInt (v)) + " st"; });
     return layout;
 }
 
@@ -150,6 +221,13 @@ void ShredAudioProcessor::handleMidi (const juce::MidiMessage& m)
     if (m.isNoteOn())
     {
         const int pc = m.getNoteNumber() % 12;
+        if (pc == 5 || pc == 6) // F = GESTE UP, F# = GESTE DOWN
+        {
+            startGesture (pc == 5);
+            midiNote = m.getNoteNumber();
+            midiGain = (float) m.getVelocity() / 127.0f;
+            return;
+        }
         if (pc > 4)
             return;
         auto s = pending;
@@ -176,6 +254,20 @@ void ShredAudioProcessor::handleMidi (const juce::MidiMessage& m)
     }
 }
 
+void ShredAudioProcessor::startGesture (bool up)
+{
+    auto s = pending;
+    s.mode = up ? shred::gestureUp : shred::gestureDown;
+    s.stepSamples = gestureSamples;
+    s.burstSamples = samplesPerQuarterNow * 0.5;
+    s.rampSt = apvts.getRawParameterValue ("gpitch")->load();
+    s.pitchSt = 0.0f;
+    s.reverse = false;
+    s.lock = false;
+    engine.startEvent (s);
+    visEventCount.fetch_add (1, std::memory_order_relaxed);
+}
+
 void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
@@ -198,6 +290,20 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     pending.decay = get ("decay");
     pending.lock = get ("lock") > 0.5f;
     midiEventSamples = samplesPerQuarter * 4.0;
+    samplesPerQuarterNow = samplesPerQuarter;
+    gestureSamples = samplesPerQuarter * 4.0 * gestureBars[juce::jlimit (0, 3, (int) get ("glen"))];
+    // Boutons GESTURE de l'interface (appui = départ, relâché = coupure)
+    if (const int g = gestureRequest.exchange (0); g != 0)
+    {
+        startGesture (g == 1);
+        midiNote = 1000; // comme une note tenue : le séquenceur attend
+        midiGain = 1.0f;
+    }
+    if (gestureRelease.exchange (false) && midiNote == 1000)
+    {
+        engine.releaseEvent();
+        midiNote = -1;
+    }
     auto midiIt = midi.cbegin();
 
     if (! host.playing && wasPlaying)
@@ -263,6 +369,7 @@ void ShredAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             steps << banks[(size_t) b].get (i);
         state.setProperty (b == 0 ? juce::Identifier ("pattern") : juce::Identifier ("pattern" + juce::String (b + 1)), steps, nullptr);
     }
+    state.setProperty ("preset", presetIndex.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -273,6 +380,8 @@ void ShredAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
+    presetIndex.store ((int) state.getProperty ("preset", -1));
+    state.removeProperty ("preset", nullptr);
     for (int b = 0; b < shred::numBanks; ++b)
     {
         const juce::Identifier id (b == 0 ? juce::String ("pattern") : "pattern" + juce::String (b + 1));

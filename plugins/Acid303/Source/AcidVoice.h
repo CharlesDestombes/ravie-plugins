@@ -22,7 +22,31 @@ struct VoiceParams
     float sub = 0.0f;         // 0..1 : carré une octave en dessous (mod Devil Fish)
     float filterFm = 0.0f;    // 0..1 : l'oscillateur module la coupure (mod Devil Fish)
     float bendSemis = 0.0f;   // pitch bend MIDI, en demi-tons
+    int distType = 0;         // 0 SOFT (tanh d'origine), 1 OVERDRIVE, 2 FUZZ, 3 TUBE
 };
+
+/** Couleurs de la saturation de sortie. x a déjà reçu le gain de DRIVE. */
+inline float acidDistort (int type, float x) noexcept
+{
+    switch (type)
+    {
+        case 1: // OVERDRIVE : asymétrique (harmoniques paires), façon pédale
+            return x >= 0.0f ? std::tanh (1.25f * x) : 0.85f * std::tanh (0.95f * x);
+        case 2: // FUZZ : écrêtage presque dur, le carré qui arrache
+        {
+            const float y = 2.0f * x;
+            return y / std::pow (1.0f + std::pow (std::abs (y), 6.0f), 1.0f / 6.0f);
+        }
+        case 3: // TUBE : chaud, rond, compresse plus qu'il ne déchire
+        {
+            constexpr float bias = 0.35f;
+            static const float offset = std::tanh (bias);
+            return (std::tanh (0.8f * x + bias) - offset) * 1.15f;
+        }
+        default: // SOFT : la saturation d'origine
+            return std::tanh (x);
+    }
+}
 
 /**
     Voix monophonique façon TB-303 :
@@ -131,7 +155,7 @@ public:
         // --- VCA + saturation ---
         y *= amp * (accented ? 1.0f + params.accent : 1.0f);
         const float driveGain = 1.0f + params.drive * params.drive * 24.0f;
-        y = std::tanh (y * driveGain);
+        y = acidDistort (params.distType, y * driveGain);
 
         // --- Anti-DC ---
         const float out = y - dcX + dcR * dcY;

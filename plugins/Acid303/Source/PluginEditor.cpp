@@ -3,7 +3,7 @@
 
 namespace
 {
-constexpr int editorWidth = 1000;
+constexpr int editorWidth = 1160;
 constexpr int editorHeight = 900;
 } // namespace
 
@@ -22,6 +22,32 @@ Acid303AudioProcessorEditor::Acid303AudioProcessorEditor (Acid303AudioProcessor&
     };
     for (size_t i = 0; i < synthKnobs.size(); ++i)
         setupKnob (synthKnobs[i], synthParams[i].first, synthParams[i].second);
+
+    // Couleur de la saturation + balayage du cutoff calé
+    setupKnob (sweepKnob, "sweep", "SWEEP");
+    auto setupBox = [this] (juce::ComboBox& box, juce::Label& label, const juce::String& paramId, const juce::String& name,
+                            std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment>& att, const juce::String& tip)
+    {
+        if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter (paramId)))
+            box.addItemList (c->choices, 1);
+        box.setTooltip (tip);
+        addAndMakeVisible (box);
+        att = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, paramId, box);
+        label.setText (name, juce::dontSendNotification);
+        label.setFont (ravie::ui::monoFont (11.0f, true));
+        label.setColour (juce::Label::textColourId, ravie::ui::colours::textDim);
+        addAndMakeVisible (label);
+    };
+    setupBox (distTypeBox, distTypeLabel, "dtype", "DRIVE TYPE", distTypeAttachment,
+              "Couleur de la saturation (DRIVE) : SOFT = celle d'origine, OVERDRIVE = pedale asymetrique, FUZZ = ecretage qui arrache, TUBE = chaud et rond");
+    setupBox (sweepRateBox, sweepRateLabel, "swrate", "SWEEP LEN", sweepRateAttachment, "Duree du balayage du cutoff, calee sur les mesures d'Ableton");
+    setupBox (sweepShapeBox, sweepShapeLabel, "swshape", "SHAPE", sweepShapeAttachment,
+              "UP : le filtre s'ouvre sur toute la duree puis repart d'en bas.  DOWN : il se referme.  UP-DOWN : aller-retour");
+
+    presetPicker = std::make_unique<ravie::ui::FactoryPresetPicker> (Acid303AudioProcessor::factoryPresets(),
+                                                                       [this] (int i) { processor.loadFactoryPreset (i); },
+                                                                       [this] { return processor.presetIndex.load(); });
+    addAndMakeVisible (*presetPicker);
 
     setupKnob (seqKnobs[0], "length", "LENGTH");
     setupKnob (seqKnobs[1], "swing", "SWING");
@@ -224,6 +250,8 @@ void Acid303AudioProcessorEditor::resized()
     auto buttons = header.removeFromRight (330).reduced (0, 5);
     for (auto* b : { &randomButton, &mutateButton, &clearButton })
         b->setBounds (buttons.removeFromLeft (110).reduced (3, 0));
+    header.removeFromRight (10);
+    presetPicker->setBounds (header.removeFromRight (300).reduced (0, 7));
 
     area.removeFromTop (16); // bande de signalisation
 
@@ -231,6 +259,23 @@ void Acid303AudioProcessorEditor::resized()
     synthPanel = area.removeFromTop (150);
     {
         auto r = synthPanel.reduced (22, 0).withTrimmedTop (24).withTrimmedBottom (4);
+        // À droite : DRIVE TYPE / SWEEP
+        auto color = r.removeFromRight (290);
+        r.removeFromRight (10);
+        {
+            auto col = color.removeFromLeft (110);
+            distTypeLabel.setBounds (col.removeFromTop (16));
+            distTypeBox.setBounds (col.removeFromTop (28).reduced (4, 0));
+            col.removeFromTop (8);
+            sweepShapeLabel.setBounds (col.removeFromTop (16));
+            sweepShapeBox.setBounds (col.removeFromTop (28).reduced (4, 0));
+            auto cell = color.removeFromLeft (80);
+            sweepKnob.label.setBounds (cell.removeFromTop (16));
+            sweepKnob.slider.setBounds (cell.reduced (4, 0));
+            col = color;
+            sweepRateLabel.setBounds (col.removeFromTop (16));
+            sweepRateBox.setBounds (col.removeFromTop (28).reduced (4, 0));
+        }
         const int w = r.getWidth() / (int) synthKnobs.size();
         for (auto& k : synthKnobs)
         {

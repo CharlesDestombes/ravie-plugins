@@ -70,7 +70,7 @@ public:
     void filesDropped (const juce::StringArray& files, int, int) override;
 
 private:
-    void showMenu();
+    void showMenu (int pos);
     EuclideAudioProcessor& processor;
     int track;
     bool dragOver = false;

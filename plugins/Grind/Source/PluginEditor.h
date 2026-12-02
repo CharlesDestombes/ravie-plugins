@@ -51,10 +51,12 @@ private:
     std::array<ravie::ui::Knob, 5> globalKnobs; // lowx highx tone mix output
     ravie::ui::Choice listenChoice;
     ravie::ui::Toggle autoGainToggle, monoBassToggle;
+    ravie::ui::Choice modSrcChoice, modRateChoice, modBandChoice;
+    ravie::ui::Knob modDepthKnob;
     ravie::ui::FactoryPresetPicker presetPicker;
 
     GrindDisplay display;
-    juce::Rectangle<int> displayPanel, globalPanel;
+    juce::Rectangle<int> displayPanel, globalPanel, modPanel;
     std::array<juce::Rectangle<int>, GrindAudioProcessor::numBands> bandPanels;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrindAudioProcessorEditor)

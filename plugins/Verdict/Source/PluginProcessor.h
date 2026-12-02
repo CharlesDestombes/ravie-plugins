@@ -7,6 +7,7 @@
 #include "Advice.h"
 #include "Analyzer.h"
 #include "Loudness.h"
+#include "Masking.h"
 #include "Monitor.h"
 
 /** Une piste de référence chargée en mémoire (déjà rééchantillonnée au taux de l'hôte). */
@@ -70,6 +71,7 @@ public:
     std::array<std::array<float, 4096>, 2> scopeData {};
 
     verdict::Analyzer analyzer;
+    verdict::MaskingAnalyzer masking; // kick / basse : cette piste contre l'entrée sidechain
     void resetAnalysis() { resetRequested.store (true); analyzer.requestReset(); }
 
     // --- Références (4 emplacements, une seule écoutée / analysée à la fois) ---

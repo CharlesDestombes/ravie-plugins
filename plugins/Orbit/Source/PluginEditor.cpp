@@ -116,6 +116,10 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     delayKnobs[2].attach (*this, s, "dhigh", "HIGH CUT");
     delayKnobs[3].attach (*this, s, "dwow", "WOW");
     delayKnobs[4].attach (*this, s, "dlevel", "LEVEL");
+    delayKnobs[5].attach (*this, s, "dms", "TIME MS");
+    delayKnobs[6].attach (*this, s, "doffset", "L/R OFFSET");
+    modeChoice.attach (*this, s, "dmode", "MODE");
+    modeChoice.box.setTooltip ("SYNC : TIME en notes, cale sur le tempo.  MS : temps libre en millisecondes (slapback, effet Haas)");
 
     routingChoice.attach (*this, s, "routing", "ROUTING");
     routingChoice.box.setTooltip ("PARALLEL : echos et reverbe separes.  DELAY > VERB : les echos passent aussi dans la reverbe (plus large, plus lointain)");
@@ -127,18 +131,23 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     verbKnobs[3].attach (*this, s, "shimmer", "SHIMMER");
     verbKnobs[4].attach (*this, s, "predelay", "PRE-DELAY");
     verbKnobs[5].attach (*this, s, "vmod", "MOD");
-    verbKnobs[6].attach (*this, s, "vlevel", "LEVEL");
+    verbKnobs[6].attach (*this, s, "vlowcut", "LOW CUT");
+    verbKnobs[7].attach (*this, s, "vlevel", "LEVEL");
 
     rateChoice.attach (*this, s, "prate", "RATE");
     rateChoice.box.setTooltip ("Duree d'un aller-retour du phaser, calee sur les mesures");
     psycheKnobs[0].attach (*this, s, "phaser", "PHASER");
     psycheKnobs[1].attach (*this, s, "duck", "DUCK");
-    outKnobs[0].attach (*this, s, "mix", "MIX");
-    outKnobs[1].attach (*this, s, "output", "OUTPUT");
+    duckSrcChoice.attach (*this, s, "ducksrc", "DUCK BY");
+    duckSrcChoice.box.setTooltip ("INPUT : l'effet baisse quand le son de la piste joue.  SIDECHAIN : il baisse sur le kick d'une autre piste "
+                                  "(dans Ableton, choisis la piste du kick dans le menu Sidechain d'Orbit)");
+    outKnobs[0].attach (*this, s, "width", "WIDTH");
+    outKnobs[1].attach (*this, s, "mix", "MIX");
+    outKnobs[2].attach (*this, s, "output", "OUTPUT");
 
     addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
-    setSize (1120, 610);
+    setSize (1440, 610);
     startTimerHz (6);
 }
 
@@ -151,6 +160,9 @@ OrbitAudioProcessorEditor::~OrbitAudioProcessorEditor()
 void OrbitAudioProcessorEditor::timerCallback()
 {
     rateChoice.box.setEnabled (processor.apvts.getRawParameterValue ("phaser")->load() > 0.001f);
+    const bool ms = processor.apvts.getRawParameterValue ("dmode")->load() > 0.5f;
+    timeChoice.box.setEnabled (! ms);
+    delayKnobs[5].setActive (ms);
 }
 
 void OrbitAudioProcessorEditor::paint (juce::Graphics& g)
@@ -178,7 +190,7 @@ void OrbitAudioProcessorEditor::resized()
     area.removeFromTop (10);
 
     auto row = area.removeFromTop (160);
-    delayPanel = row.removeFromLeft (44 + 120 + 10 + 5 * kw);
+    delayPanel = row.removeFromLeft (44 + 120 + 10 + 100 + 10 + 7 * kw);
     {
         auto r = panelInner (delayPanel);
         auto left = r.removeFromLeft (120);
@@ -188,19 +200,24 @@ void OrbitAudioProcessorEditor::resized()
         left.removeFromTop (4);
         pongToggle.button.setBounds (left.removeFromTop (26));
         r.removeFromLeft (10);
+        modeChoice.setBounds (r.removeFromLeft (100).removeFromTop (44));
+        r.removeFromLeft (10);
         layoutKnobs (r.withTrimmedTop (10), delayKnobs, kw);
     }
     row.removeFromLeft (10);
     psychePanel = row.removeFromLeft (44 + 110 + 10 + 2 * kw);
     {
         auto r = panelInner (psychePanel);
-        rateChoice.setBounds (r.removeFromLeft (110).withTrimmedTop (10));
+        auto left = r.removeFromLeft (110);
+        rateChoice.setBounds (left.removeFromTop (44));
+        left.removeFromTop (8);
+        duckSrcChoice.setBounds (left.removeFromTop (44));
         r.removeFromLeft (10);
         layoutKnobs (r.withTrimmedTop (10), psycheKnobs, kw);
     }
     row.removeFromLeft (10);
     outPanel = row;
-    layoutKnobs (panelInner (outPanel).withTrimmedTop (10).withSizeKeepingCentre (2 * kw, panelInner (outPanel).getHeight() - 10), outKnobs, kw);
+    layoutKnobs (panelInner (outPanel).withTrimmedTop (10).withSizeKeepingCentre (3 * kw, panelInner (outPanel).getHeight() - 10), outKnobs, kw);
     area.removeFromTop (10);
 
     verbPanel = area;

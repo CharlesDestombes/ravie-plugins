@@ -31,6 +31,12 @@ float sineGain (int type, float amp, float g, float bits)
 }
 } // namespace
 
+const juce::StringArray& GrindAudioProcessor::modRateChoices()
+{
+    static const juce::StringArray c { "1/16", "1/8", "1/4", "1/2", "1 BAR", "2 BARS", "4 BARS" };
+    return c;
+}
+
 juce::String GrindAudioProcessor::bandParam (int band, const char* name) { return juce::String (bandPrefix[band]) + name; }
 
 juce::AudioProcessorValueTreeState::ParameterLayout GrindAudioProcessor::createParameterLayout()
@@ -72,6 +78,12 @@ juce::AudioProcessorValueTreeState::ParameterLayout GrindAudioProcessor::createP
     floatParam ("tone", "Tone", toneRange, 20000.0f, [] (float v) { return v >= 19900.0f ? String ("OPEN") : (v >= 1000.0f ? String (v / 1000.0f, 1) + " kHz" : String (roundToInt (v)) + " Hz"); });
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 1.0f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, db);
+
+    // MOD : le drive bouge avec le volume d'entree (ENV) ou un LFO cale sur le tempo
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "modsrc", 1 }, "Mod Source", StringArray { "OFF", "ENV", "LFO" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "modrate", 1 }, "Mod Rate", modRateChoices(), 3));
+    floatParam ("moddepth", "Mod Depth", { -24.0f, 24.0f }, 12.0f, db);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "modband", 1 }, "Mod Band", StringArray { "ALL", "LOW", "MID", "HIGH" }, 0));
     return layout;
 }
 
@@ -96,6 +108,13 @@ const std::vector<ravie::ui::FactoryPreset>& GrindAudioProcessor::factoryPresets
                          { "hitype", 0 }, { "tone", 13000 } } },
         { "TERROR", { { "lowx", 90 }, { "highx", 2000 }, { "lodrive", 42 }, { "lotype", 1 }, { "middrive", 44 }, { "midtype", 3 }, { "midlevel", -4 },
                       { "hidrive", 36 }, { "hitype", 2 }, { "hilevel", -9 }, { "monobass", 1 }, { "tone", 8000 } } },
+        // modrate : 0 1/16, 1 1/8, 2 1/4, 3 1/2, 4 1 BAR, 5 2 BARS, 6 4 BARS
+        { "KICK BREATH", { { "lowx", 120 }, { "highx", 3000 }, { "lodrive", 18 }, { "lotype", 1 }, { "middrive", 20 }, { "midtype", 1 },
+                           { "hidrive", 6 }, { "monobass", 1 }, { "modsrc", 1 }, { "moddepth", -14 }, { "modband", 0 } } },
+        { "ACID WOBBLE GRIT", { { "lowx", 200 }, { "highx", 3500 }, { "lodrive", 4 }, { "middrive", 14 }, { "midtype", 2 }, { "hidrive", 8 },
+                                { "modsrc", 2 }, { "modrate", 1 }, { "moddepth", 18 }, { "modband", 2 } } },
+        { "BUILD-UP SWELL", { { "lowx", 150 }, { "highx", 2500 }, { "lodrive", 6 }, { "middrive", 8 }, { "midtype", 0 }, { "hidrive", 4 },
+                              { "hitype", 4 }, { "modsrc", 2 }, { "modrate", 6 }, { "moddepth", 24 }, { "modband", 0 } } },
     };
     return presets;
 }
@@ -178,6 +197,10 @@ void GrindAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     outSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
     for (auto& t : toneFilters)
         t.reset();
+    modEnv = 0.0f;
+    lfoFree = 0.0;
+    modAttack = 1.0f - std::exp (-1.0f / (0.004f * (float) sr));
+    modRelease = 1.0f - std::exp (-1.0f / (0.15f * (float) sr));
 }
 
 void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -191,11 +214,57 @@ void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
     std::array<double, numBands> sumIn {}, sumOut {};
     float peak = 0.0f;
-    for (int start = 0; start < total; start += maxBlock)
+    int chunks = 0;
+
+    // MOD : en ENV ou LFO on avance par petits morceaux pour que le drive suive de pres
+    const int modSrc = (int) apvts.getRawParameterValue ("modsrc")->load();
+    const float modDepth = apvts.getRawParameterValue ("moddepth")->load();
+    const int modBand = (int) apvts.getRawParameterValue ("modband")->load();
+    static constexpr double rateBeats[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
+    const double lfoBeats = rateBeats[juce::jlimit (0, 6, (int) apvts.getRawParameterValue ("modrate")->load())];
+    const auto host = ravie::ui::HostPosition::read (getPlayHead());
+    const double beatsPerSample = host.bpm / 60.0 / sampleRate;
+    const int step = modSrc > 0 ? juce::jmin (maxBlock, 64) : maxBlock;
+    float modShownNow = 0.0f;
+
+    for (int start = 0; start < total; start += step)
     {
-        const int n = juce::jmin (maxBlock, total - start);
+        const int n = juce::jmin (step, total - start);
         float* chans[2] = { buffer.getWritePointer (0, start), buffer.getWritePointer (numCh > 1 ? 1 : 0, start) };
-        processChunk (chans, numCh, n);
+        std::array<float, numBands> modDb {};
+        if (modSrc > 0)
+        {
+            float amount = 0.0f; // 0..1
+            if (modSrc == 1)
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    const float pk = juce::jmax (std::abs (chans[0][i]), std::abs (chans[1][i]));
+                    modEnv += (pk - modEnv) * (pk > modEnv ? modAttack : modRelease);
+                }
+                amount = juce::jlimit (0.0f, 1.0f, (juce::Decibels::gainToDecibels (modEnv, -100.0f) + 40.0f) / 40.0f);
+            }
+            else
+            {
+                double pos;
+                if (host.playing)
+                    pos = (host.ppq + (start + 0.5 * n) * beatsPerSample) / lfoBeats;
+                else
+                {
+                    lfoFree += n * beatsPerSample / lfoBeats;
+                    lfoFree -= std::floor (lfoFree);
+                    pos = lfoFree;
+                }
+                pos -= std::floor (pos);
+                amount = 0.5f - 0.5f * std::cos (juce::MathConstants<float>::twoPi * (float) pos);
+            }
+            modShownNow = amount * modDepth;
+            for (int b = 0; b < numBands; ++b)
+                if (modBand == 0 || modBand == b + 1)
+                    modDb[(size_t) b] = modShownNow;
+        }
+        processChunk (chans, numCh, n, modDb);
+        ++chunks;
         for (int b = 0; b < numBands; ++b)
         {
             sumIn[(size_t) b] += envIn[(size_t) b];
@@ -204,7 +273,8 @@ void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         for (int c = 0; c < numCh; ++c)
             peak = juce::jmax (peak, juce::FloatVectorOperations::findMaximum (chans[c], n), -juce::FloatVectorOperations::findMinimum (chans[c], n));
     }
-    const int chunks = (total + maxBlock - 1) / maxBlock;
+    modShown.store (modSrc > 0 ? modShownNow : 0.0f, std::memory_order_relaxed);
+    chunks = juce::jmax (1, chunks);
     for (int b = 0; b < numBands; ++b)
     {
         bandIn[(size_t) b].store (std::sqrt ((float) (sumIn[(size_t) b] / chunks)), std::memory_order_relaxed);
@@ -213,7 +283,7 @@ void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     outPeak.store (juce::jmax (peak, outPeak.load (std::memory_order_relaxed) * 0.92f), std::memory_order_relaxed);
 }
 
-void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n)
+void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n, const std::array<float, numBands>& modDb)
 {
     auto get = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
 
@@ -267,7 +337,7 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
     {
         const bool on = get (bandParam (b, "on")) > 0.5f;
         const int type = (int) get (bandParam (b, "type"));
-        const float driveDb = get (bandParam (b, "drive"));
+        const float driveDb = juce::jlimit (0.0f, 48.0f, get (bandParam (b, "drive")) + modDb[(size_t) b]);
         const float bits = grind::crushBits (driveDb);
         auto& ds = driveSmooth[(size_t) b];
         ds.setTargetValue (juce::Decibels::decibelsToGain (driveDb));
@@ -356,7 +426,8 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
         lastTone = tone;
     }
     const bool toneOn = tone < 19900.0f;
-    mixSmooth.setTargetValue (get ("mix"));
+    // LISTEN sur une bande : on n'entend que cette bande, sans le son sec (meme si MIX < 100 %)
+    mixSmooth.setTargetValue (listen != 0 ? 1.0f : get ("mix"));
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (get ("output")));
     for (int i = 0; i < n; ++i)
     {

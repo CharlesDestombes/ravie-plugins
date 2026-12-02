@@ -88,7 +88,131 @@ juce::AudioProcessorValueTreeState::ParameterLayout Acid303AudioProcessor::creat
     floatParam ("evolve", "Evolve", { 0.0f, 1.0f }, 0.0f, [] (float v) { return v < 0.005f ? String ("OFF") : String (roundToInt (v * 100.0f)) + " %"; });
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "link", 1 }, "Key Link", false));
 
+    // Couleur de la saturation, balayage du cutoff calé sur les mesures
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "dtype", 1 }, "Drive Type", StringArray { "SOFT", "OVERDRIVE", "FUZZ", "TUBE" }, 0));
+    floatParam ("sweep", "Cutoff Sweep", { 0.0f, 4.0f }, 0.0f, [] (float v) { return v < 0.01f ? String ("OFF") : "+" + String (v, 1) + " oct"; });
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "swrate", 1 }, "Sweep Length", sweepRateChoices(), 2));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "swshape", 1 }, "Sweep Shape", StringArray { "UP", "DOWN", "UP-DOWN" }, 0));
+
     return layout;
+}
+
+const juce::StringArray& Acid303AudioProcessor::sweepRateChoices()
+{
+    static const juce::StringArray c { "1 BAR", "2 BARS", "4 BARS", "8 BARS", "16 BARS" };
+    return c;
+}
+
+//==============================================================================
+// Réglages d'usine : le son (et, pour la plupart, une ligne écrite dans la banque affichée).
+// Ils ne touchent ni au séquenceur (SEQ, RATE, LENGTH, banques, chaîne), ni au volume, ni à MIDI OUT / KEY LINK.
+namespace
+{
+const char* const soundIds[] = { "tune", "wave", "cutoff", "reso", "envmod", "decay", "accent", "slide", "drive", "sub", "ffm",
+                                 "dtime", "dfb", "dmix", "dtype", "sweep", "swrate", "swshape" };
+
+// Lignes : note (0..12), octave, gate, accent, slide
+using Line = std::array<acid::Step, acid::maxSteps>;
+const Line lines[] = {
+    // 0 : squelch classique, fondamentale martelée
+    { { { 0, 0, true, true, false }, { 0, 0, true, false, false }, { 12, 0, true, false, true }, { 0, 0, true, false, false },
+        { 0, 0, true, true, false }, { 3, 0, true, false, false }, { 0, 0, false, false, false }, { 0, 0, true, false, true },
+        { 7, 0, true, true, false }, { 0, 0, true, false, false }, { 0, 1, true, false, true }, { 0, 0, true, false, false },
+        { 10, -1, true, true, false }, { 0, 0, true, false, false }, { 3, 0, true, false, true }, { 0, 0, true, false, false } } },
+    // 1 : techno sombre (phrygien : 1 = seconde mineure)
+    { { { 0, 0, true, true, false }, { 0, 0, false, false, false }, { 1, 0, true, false, true }, { 0, 0, true, false, false },
+        { 0, 0, true, false, false }, { 0, 0, true, true, false }, { 7, -1, true, false, false }, { 0, 0, true, false, true },
+        { 1, 0, true, true, false }, { 0, 0, true, false, false }, { 0, 0, false, false, false }, { 3, 0, true, false, true },
+        { 0, 0, true, true, false }, { 1, 0, true, false, true }, { 0, 0, true, false, false }, { 0, 1, true, false, false } } },
+    // 2 : bulles en croches, beaucoup de slides
+    { { { 0, 0, true, false, true }, { 3, 0, true, false, true }, { 7, 0, true, true, false }, { 0, 0, false, false, false },
+        { 5, 0, true, false, true }, { 3, 0, true, false, false }, { 0, 0, true, true, false }, { 0, 0, false, false, false },
+        { 0, 1, true, false, true }, { 10, 0, true, false, true }, { 7, 0, true, true, false }, { 0, 0, false, false, false },
+        { 3, 0, true, false, true }, { 5, 0, true, false, false }, { 0, 0, true, true, true }, { 0, 0, true, false, false } } },
+    // 3 : hurleur, accents en rafale (les accents s'additionnent)
+    { { { 0, 0, true, true, false }, { 0, 1, true, true, false }, { 0, 0, true, true, true }, { 3, 0, true, false, false },
+        { 0, 0, true, false, false }, { 0, 0, true, true, false }, { 12, 0, true, true, true }, { 10, 0, true, false, false },
+        { 0, 0, true, true, false }, { 0, 0, false, false, false }, { 7, 0, true, true, true }, { 5, 0, true, true, false },
+        { 3, 0, true, false, true }, { 0, 0, true, true, false }, { 0, 1, true, true, false }, { 0, 0, true, false, false } } },
+    // 4 : roulement grave et hypnotique
+    { { { 0, 0, true, false, false }, { 0, 0, true, false, false }, { 0, 0, true, true, false }, { 0, 0, true, false, false },
+        { 0, 0, true, false, false }, { 0, 0, true, false, true }, { 3, 0, true, false, false }, { 0, 0, true, false, false },
+        { 0, 0, true, false, false }, { 0, 0, true, false, false }, { 0, 0, true, true, false }, { 0, 0, true, false, false },
+        { 0, 0, true, false, false }, { 0, 0, true, false, true }, { 5, 0, true, false, false }, { 3, 0, true, false, false } } },
+    // 5 : ligne longue pour les balayages, peu de notes, beaucoup d'espace
+    { { { 0, 0, true, true, false }, { 0, 0, false, false, false }, { 0, 0, true, false, false }, { 0, 1, true, false, true },
+        { 0, 0, true, false, false }, { 0, 0, false, false, false }, { 0, 0, true, true, false }, { 0, 0, false, false, false },
+        { 0, 0, true, false, false }, { 7, 0, true, false, true }, { 0, 0, true, false, false }, { 0, 0, false, false, false },
+        { 0, 0, true, true, false }, { 0, 0, true, false, false }, { 10, -1, true, false, true }, { 0, 0, true, false, false } } },
+};
+
+struct AcidPreset
+{
+    ravie::ui::FactoryPreset sound;
+    int line; // -1 = ne touche pas au pattern
+};
+
+// dtype : 0 SOFT, 1 OVERDRIVE, 2 FUZZ, 3 TUBE    swrate : 0 1, 1 2, 2 4, 3 8, 4 16 mesures    swshape : 0 UP, 1 DOWN, 2 UP-DOWN
+const std::vector<AcidPreset>& acidPresets()
+{
+    static const std::vector<AcidPreset> list {
+        { { "INIT (SOUND ONLY)", {} }, -1 },
+        { { "CLASSIC SQUELCH", { { "cutoff", 350 }, { "reso", 0.8f }, { "envmod", 0.6f }, { "decay", 400 }, { "accent", 0.7f }, { "drive", 0.2f } } }, 0 },
+        { { "DARK ACID TECHNO", { { "cutoff", 200 }, { "reso", 0.85f }, { "envmod", 0.45f }, { "decay", 300 }, { "sub", 0.5f }, { "ffm", 0.15f },
+                                  { "dtype", 1 }, { "drive", 0.45f } } }, 1 },
+        { { "SQUARE BUBBLES", { { "wave", 1.0f }, { "cutoff", 500 }, { "reso", 0.7f }, { "envmod", 0.5f }, { "decay", 250 }, { "slide", 90 },
+                                { "drive", 0.1f }, { "dmix", 0.25f }, { "dfb", 0.4f } } }, 2 },
+        { { "FUZZ SCREAMER", { { "cutoff", 600 }, { "reso", 0.9f }, { "envmod", 0.7f }, { "accent", 0.95f }, { "dtype", 2 }, { "drive", 0.6f } } }, 3 },
+        { { "DEEP ROLLER", { { "cutoff", 150 }, { "reso", 0.5f }, { "envmod", 0.35f }, { "decay", 900 }, { "sub", 0.7f }, { "dtype", 3 },
+                             { "drive", 0.3f } } }, 4 },
+        { { "8 BAR SWEEP UP", { { "cutoff", 120 }, { "reso", 0.85f }, { "envmod", 0.5f }, { "sweep", 3.0f }, { "swrate", 3 }, { "swshape", 0 },
+                                { "drive", 0.25f } } }, 5 },
+        { { "HYPNOTIC 4 BAR WAVE", { { "cutoff", 250 }, { "reso", 0.8f }, { "envmod", 0.4f }, { "sweep", 2.5f }, { "swrate", 2 }, { "swshape", 2 },
+                                     { "dmix", 0.3f }, { "dtime", 2 } } }, 0 },
+        { { "DEVIL FISH GROWL", { { "cutoff", 300 }, { "reso", 0.8f }, { "ffm", 0.5f }, { "sub", 0.4f }, { "dtype", 1 }, { "drive", 0.4f } } }, 1 },
+        { { "TUBE WARM 303", { { "cutoff", 450 }, { "reso", 0.7f }, { "envmod", 0.55f }, { "dtype", 3 }, { "drive", 0.35f } } }, -1 },
+    };
+    return list;
+}
+} // namespace
+
+const std::vector<ravie::ui::FactoryPreset>& Acid303AudioProcessor::factoryPresets()
+{
+    static const std::vector<ravie::ui::FactoryPreset> names = []
+    {
+        std::vector<ravie::ui::FactoryPreset> v;
+        for (const auto& p : acidPresets())
+            v.push_back (p.sound);
+        return v;
+    }();
+    return names;
+}
+
+void Acid303AudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& list = acidPresets();
+    if (index < 0 || index >= (int) list.size())
+        return;
+    const auto& preset = list[(size_t) index];
+    for (const char* id : soundIds)
+        if (auto* param = apvts.getParameter (id))
+        {
+            float normalised = param->getDefaultValue();
+            for (const auto& [pid, v] : preset.sound.values)
+                if (juce::String (pid) == id)
+                    normalised = param->convertTo0to1 (v);
+            param->beginChangeGesture();
+            param->setValueNotifyingHost (normalised);
+            param->endChangeGesture();
+        }
+    if (preset.line >= 0)
+    {
+        auto& pattern = currentPattern();
+        const auto& line = lines[(size_t) preset.line];
+        for (int i = 0; i < acid::maxSteps; ++i)
+            pattern.set (i, line[(size_t) i]);
+    }
+    presetIndex.store (index);
 }
 
 //==============================================================================
@@ -122,6 +246,10 @@ Acid303AudioProcessor::Acid303AudioProcessor()
     pBankLen = apvts.getRawParameterValue ("banklen");
     pEvolve = apvts.getRawParameterValue ("evolve");
     pLink = apvts.getRawParameterValue ("link");
+    pDistType = apvts.getRawParameterValue ("dtype");
+    pSweep = apvts.getRawParameterValue ("sweep");
+    pSweepRate = apvts.getRawParameterValue ("swrate");
+    pSweepShape = apvts.getRawParameterValue ("swshape");
     midiOut.ensureSize (2048);
 }
 
@@ -226,6 +354,10 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         }
     }
 
+    hostPlaying = playing;
+    blockPpq = ppq;
+    ppqPerSample = bpm / 60.0 / sampleRate;
+
     seqActive = seqOn && playing;
     if (! seqActive && seqWasActive)
         stopSequencer();
@@ -319,7 +451,13 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
     vp.sub = pSub->load();
     vp.filterFm = pFfm->load();
     vp.bendSemis = bend;
+    vp.distType = juce::jlimit (0, 3, (int) pDistType->load());
     const float brightness = std::exp2 (2.0f * juce::jmax (modWheel, pressure)); // molette / aftertouch : jusqu'à +2 octaves
+    // SWEEP : le cutoff s'ouvre (ou se ferme) tout seul sur 1 à 16 mesures, calé sur Ableton
+    const float sweep = pSweep->load();
+    static constexpr double sweepBars[] = { 1.0, 2.0, 4.0, 8.0, 16.0 };
+    const double sweepQuarters = sweepBars[juce::jlimit (0, 4, (int) pSweepRate->load())] * 4.0;
+    const int sweepShape = (int) pSweepShape->load();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -335,7 +473,17 @@ void Acid303AudioProcessor::renderChunk (float* os, int startSample, int numSamp
         if (seqActive)
             runSequencer (blockStepPos + sampleIndex * stepsPerSample);
 
-        vp.cutoffHz = juce::jmin (12000.0f, cutoffSmooth.getNextValue() * brightness);
+        float sweepMul = 1.0f;
+        if (sweep > 0.01f && hostPlaying)
+        {
+            double phase = (blockPpq + sampleIndex * ppqPerSample) / sweepQuarters;
+            phase -= std::floor (phase);
+            const float lfo = sweepShape == 0 ? (float) phase : (sweepShape == 1 ? 1.0f - (float) phase : (float) (1.0 - std::abs (2.0 * phase - 1.0)));
+            sweepMul = std::exp2 (sweep * lfo);
+        }
+        if (i == 0)
+            sweepShown.store (sweepMul, std::memory_order_relaxed);
+        vp.cutoffHz = juce::jmin (12000.0f, cutoffSmooth.getNextValue() * brightness * sweepMul);
         vp.resonance = resoSmooth.getNextValue();
         vp.envMod = envModSmooth.getNextValue();
         vp.drive = driveSmooth.getNextValue();

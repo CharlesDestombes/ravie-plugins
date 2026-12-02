@@ -46,7 +46,9 @@ private:
     StabAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
-    ravie::ui::Choice sourceChoice, modeChoice, chordChoice, vintageChoice;
+    ravie::ui::Choice sourceChoice, modeChoice, chordChoice, vintageChoice, keyChoice, scaleChoice;
+    ravie::ui::Toggle linkToggle;
+    juce::TextButton learnButton { "LEARN" };
     std::array<ravie::ui::Knob, 3> sourceKnobs; // root tune fine
     std::array<ravie::ui::Knob, 4> playKnobs;   // speed grain start length
     std::array<ravie::ui::Knob, 2> chordKnobs;  // spread vel

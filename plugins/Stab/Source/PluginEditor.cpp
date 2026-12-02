@@ -114,7 +114,24 @@ StabAudioProcessorEditor::StabAudioProcessorEditor (StabAudioProcessor& p)
     oneShotToggle.attach (*this, s, "oneshot", "ONE SHOT");
     oneShotToggle.button.setTooltip ("Le sample est joue jusqu'au bout meme si tu relaches la touche (le stab classique)");
     chordChoice.attach (*this, s, "chord", "CHORD");
-    chordChoice.box.setTooltip ("Memoire d'accord : chaque touche joue l'accord entier, transpose (le stab rave par excellence)");
+    chordChoice.box.setTooltip ("Memoire d'accord : chaque touche joue l'accord entier, transpose (le stab rave par excellence). "
+                                "LEARNED : l'accord joue avec LEARN.  IN KEY : l'accord de la gamme sur chaque note (reste dans la tonalite)");
+    learnButton.setTooltip ("Clique, puis joue un accord au clavier et relache-le : il est memorise et CHORD passe sur LEARNED");
+    learnButton.setClickingTogglesState (false);
+    learnButton.onClick = [this]
+    {
+        if (processor.learning.load())
+            processor.cancelLearn();
+        else
+            processor.startLearn();
+    };
+    addAndMakeVisible (learnButton);
+    keyChoice.attach (*this, s, "skey", "KEY");
+    keyChoice.box.setTooltip ("Tonalite des accords IN KEY");
+    scaleChoice.attach (*this, s, "sscale", "SCALE");
+    scaleChoice.box.setTooltip ("Gamme des accords IN KEY");
+    linkToggle.attach (*this, s, "slink", "KEY LINK");
+    linkToggle.button.setTooltip ("Prend la tonalite envoyee par Anthem au lieu de KEY / SCALE");
     chordKnobs[0].attach (*this, s, "spread", "SPREAD");
     chordKnobs[1].attach (*this, s, "vel", "VELOCITY");
     ampKnobs[0].attach (*this, s, "attack", "ATTACK");
@@ -146,7 +163,7 @@ StabAudioProcessorEditor::StabAudioProcessorEditor (StabAudioProcessor& p)
     for (auto* c : std::initializer_list<juce::Component*> { &loadButton, &clearButton, &userLabel, &presetPicker, &display })
         addAndMakeVisible (c);
 
-    setSize (1200, 640);
+    setSize (1340, 640);
     startTimerHz (8);
 }
 
@@ -168,7 +185,21 @@ void StabAudioProcessorEditor::updateActive()
     const bool stretch = processor.apvts.getRawParameterValue ("mode")->load() > 0.5f;
     playKnobs[0].setActive (stretch);
     playKnobs[1].setActive (stretch);
-    chordKnobs[0].setActive (processor.apvts.getRawParameterValue ("chord")->load() > 0.5f);
+    const int chord = (int) processor.apvts.getRawParameterValue ("chord")->load();
+    chordKnobs[0].setActive (chord > 0);
+    const bool inKey = chord >= 10;
+    keyChoice.box.setEnabled (inKey);
+    scaleChoice.box.setEnabled (inKey);
+    linkToggle.button.setEnabled (inKey);
+    // LEARN : le bouton clignote pendant l'écoute ; à la fin, CHORD passe sur LEARNED
+    const bool learning = processor.learning.load() || processor.learnRequestPending();
+    learnButton.setButtonText (learning ? "PLAY..." : "LEARN");
+    learnButton.setToggleState (learning, juce::dontSendNotification);
+    learnButton.setTooltip ("Clique, puis joue un accord au clavier et relache-le : il est memorise et CHORD passe sur LEARNED.  Accord appris : "
+                            + processor.learnedText());
+    if (processor.learnDone.exchange (false))
+        if (auto* p = processor.apvts.getParameter ("chord"))
+            p->setValueNotifyingHost (p->convertTo0to1 (9.0f));
 }
 
 bool StabAudioProcessorEditor::isInterestedInFileDrag (const juce::StringArray& files)
@@ -261,10 +292,20 @@ void StabAudioProcessorEditor::resized()
     area.removeFromTop (10);
 
     row = area;
-    chordPanel = row.removeFromLeft (44 + 120 + 10 + 2 * kw);
+    chordPanel = row.removeFromLeft (44 + 120 + 10 + 90 + 10 + 2 * kw);
     {
         auto r = panelInner (chordPanel);
-        chordChoice.setBounds (r.removeFromLeft (120).withTrimmedTop (10));
+        auto col = r.removeFromLeft (120).withTrimmedTop (4);
+        chordChoice.setBounds (col.removeFromTop (44));
+        col.removeFromTop (6);
+        learnButton.setBounds (col.removeFromTop (26));
+        r.removeFromLeft (10);
+        col = r.removeFromLeft (90).withTrimmedTop (4);
+        keyChoice.setBounds (col.removeFromTop (44));
+        col.removeFromTop (2);
+        scaleChoice.setBounds (col.removeFromTop (44));
+        col.removeFromTop (2);
+        linkToggle.button.setBounds (col.removeFromTop (24));
         r.removeFromLeft (10);
         layoutKnobs (r, chordKnobs, kw);
     }

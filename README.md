@@ -20,6 +20,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
 | **Orbit** | ORBIT - Delay + Reverb | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
 | **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère ou dessiné sur une grille de 16 pas, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+| **Surge FX** | SURGE FX - Build-up | Effet | Le build-up appliqué à ta piste : passe-haut qui monte, réverbe qui noie, hachage qui accélère et blanc avant le drop, calé sur les phrases comme Surge |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -53,6 +54,7 @@ comment en tirer le meilleur.
 - [Stab](#stab--stabs-et-voix-rave-années-90)
 - [Orbit](#orbit--délai-et-réverbe-psychédéliques)
 - [Surge](#surge--riser-calé-sur-le-tempo)
+- [Surge FX](#surge-fx--build-up-sur-ta-piste)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -77,6 +79,37 @@ compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vid�
   et freeze, phaser et ducking pour les breaks trance.
 - **[Surge](#surge--riser-calé-sur-le-tempo)** : la montée avant le drop, toute seule à la fin
   de chaque phrase, avec l'impact pile sur le premier temps.
+
+### Deuxième vague d'améliorations (12 plugins)
+
+- **Acid303** : 10 réglages d'usine (son + ligne acid) dans le bandeau ; 4 couleurs de
+  saturation (**SOFT, OVERDRIVE, FUZZ, TUBE**) ; **SWEEP** : le cutoff monte et descend tout
+  seul sur 1 à 16 mesures (UP, DOWN, UP-DOWN), calé sur Ableton.
+- **AcidFilter** et **Shred** : réglages d'usine (10 pour AcidFilter, 9 pour Shred).
+- **Shred** : **GESTE** façon Stutter Edit : maintiens F (montée) ou F# (descente), ou le
+  bouton à l'écran, et la syllabe se répète de plus en plus vite en montant (ou ralentit en
+  descendant) pendant 1/2 à 4 mesures, avec un filtre qui suit.
+- **Surge** : **WHICH DROPS** choisit les phrases qui montent (sauter l'intro, une phrase sur 2
+  ou sur 4, ou couper l'automatique) ; **FALL** : une descente (souffle qui se ferme et sub qui
+  plonge) juste après l'impact.
+- **Surge FX** (nouveau plugin, effet) : la même montée calée sur les phrases, mais appliquée à
+  ta piste : passe-haut qui grimpe, réverbe qui noie, hachage qui accélère, blanc avant le drop.
+- **Euclide** : groupes de coupure **CHOKE A / B / C** (une piste coupe les autres du même
+  groupe ; le charley fermé coupait déjà l'ouvert) ; clic droit sur un pas : **vélocité**
+  (douce / moyenne / forte) et **chance** (75, 50, 25 %).
+- **Orbit** : **LOW CUT** sur la réverbe, ducking par l'entrée **SIDECHAIN** (le kick), délai
+  libre en millisecondes (**MS**), décalage gauche / droite (**L/R OFFSET**), **WIDTH**.
+- **Grind** : **DRIVE MOD** : le drive suit l'enveloppe du son ou un LFO calé (1/16 à 4
+  mesures), sur toutes les bandes ou une seule ; correction : **LISTEN** n'est plus pollué par
+  le son sec quand MIX est sous 100 %.
+- **Stab** : **LEARN** : joue un accord au clavier, Stab le retient (accord LEARNED) ; accords
+  **IN KEY** et **IN KEY 7TH** construits dans la tonalité choisie ou celle de KEY LINK.
+- **Strobe** : le gate peut aussi piloter le **PAN** (le son saute d'un côté à l'autre) ou le
+  **CRUSH** (bitcrush quand le gate est fermé).
+- **Verdict** : page **KICK / BASS** : mets Verdict sur la basse, envoie le kick dans son
+  entrée sidechain, et il montre où les deux se marchent dessus entre 30 et 320 Hz, avec la
+  correction à faire.
+- **Rift** : **MORPH AUTO** fait glisser A vers B (ou A et retour) sur 4, 8 ou 16 mesures.
 
 ### KEY LINK : une tonalité pour tous les plugins
 
@@ -638,6 +671,16 @@ d'autres systèmes. Il ne modifie jamais le son exporté.
 - **Carte du morceau** : le court terme est rangé à la seconde selon la position dans
   Ableton. Joue la track une fois en entier : tu vois les drops, les breaks, et l'écart
   entre le passage le plus fort et le plus calme.
+
+### Kick contre basse (page KICK / BASS)
+
+Mets Verdict sur la piste de la basse et, dans la section *Sidechain* du plugin, choisis la
+piste du kick. Le grave (30 à 320 Hz) est coupé en 12 bandes ; dans chacune, Verdict suit les
+deux sons et mesure la part du temps où ils remplissent la bande **ensemble et au même
+niveau** (moyenne sur environ 3 s). Les barres rouges montrent ces conflits : sous 35 %,
+chacun a sa place ; au-dessus de 60 %, le kick perd son impact. Le texte nomme la bande la
+plus encombrée, dit qui domine et propose la correction (sidechain avec PUMP, creux d'EQ,
+basse à l'octave).
 
 ### Écouter ailleurs, sans risque
 
@@ -1219,6 +1262,26 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 
 ---
 
+## Surge FX — build-up sur ta piste
+
+**En une phrase :** Surge FX fait monter la tension sur la piste où il est inséré (ton lead,
+tes accords, le bus entier) pendant les dernières mesures de chaque phrase, puis rend le son
+intact pile sur le drop.
+
+- **Quand** : mêmes règles que Surge. En AUTO, la montée remplit les RISE LENGTH dernières
+  mesures de chaque phrase ; **SKIP**, **EVERY** et **ARMED** choisissent les phrases
+  concernées. En MIDI NOTE, une note tenue lance la montée.
+- **HP TO** : un passe-haut monte de 20 Hz jusqu'à cette fréquence (**RESO** le fait siffler).
+- **WASH** : de plus en plus de réverbe (**SIZE** règle la salle) ; sa queue continue de
+  sonner après le drop.
+- **CHOP** : un hachage en volume qui accélère vers la fin.
+- **GAP** : un blanc juste avant le drop (1/2 temps à 1 mesure), le classique « silence puis
+  boum ».
+- **CURVE** règle la forme de la montée (lente au début ou régulière). Hors montée, le son passe
+  tel quel.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -1227,7 +1290,9 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 | Anthem → un autre synthé | Le MIDI produit par Anthem | Sur la piste du synthé : *MIDI From* = la piste d'Anthem, puis « RAVIE Anthem ». |
 | Euclide → un Drum Rack | Le MIDI produit par Euclide | Sur la piste du Drum Rack : *MIDI From* = la piste d'Euclide, puis « RAVIE Euclide ». |
 | AcidFilter, Shred, Rift | Notes MIDI (déclenchement, effets au clavier, KEYS) | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
-| Strobe, AcidFilter | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Strobe, AcidFilter, Orbit | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Verdict (page KICK / BASS) | Sidechain (la piste à comparer) | Verdict sur la basse, *Sidechain* = la piste du kick. |
+| Surge FX, Shred (geste F / F#) | Notes MIDI | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
 | Rift | Pédale de sustain (CC64) | Sur la piste MIDI branchée vers Rift : la pédale fait FREEZE. |
 
 Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem et Euclide

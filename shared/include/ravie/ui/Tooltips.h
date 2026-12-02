@@ -25,6 +25,8 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Acid303/drive", "Saturation en sortie" },
         { "Acid303/volume", "Volume de sortie" },
         { "Acid303/swing", "Swing du sequenceur" },
+        { "Shred/gpitch", "GESTE : de combien de demi-tons la syllabe monte (UP) ou descend (DOWN) sur toute la duree du geste" },
+        { "Acid303/sweep", "Balayage du cutoff cale sur les mesures : de combien d'octaves le filtre s'ouvre en plus de CUTOFF (OFF = pas de balayage)" },
         // ACIDFILTER
         { "AcidFilter/cutoff", "Frequence du filtre diode ladder" },
         { "AcidFilter/reso", "Resonance : au maximum, le filtre auto-oscille" },
@@ -168,6 +170,7 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Grind/tone", "Passe-bas final : adoucit les aigus agressifs (OPEN = sans filtre)" },
         { "Grind/mix", "Melange son sec / distordu (le sec est recale, pas de phasing)" },
         { "Grind/output", "Volume de sortie" },
+        { "Grind/moddepth", "De combien de dB le drive monte (ou descend si negatif) au plus fort de la modulation" },
         // STAB
         { "Stab/root", "Note du clavier qui joue le son a sa hauteur d'origine" },
         { "Stab/tune", "Transposition en demi-tons" },
@@ -204,6 +207,10 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Orbit/duck", "L'effet baisse quand le son joue et remonte dans les trous : clair et immense" },
         { "Orbit/mix", "Sec / effet. Jusqu'a 50 % le sec reste a fond ; 100 % = que l'effet (piste de retour)" },
         { "Orbit/output", "Volume de sortie" },
+        { "Orbit/dms", "Temps d'un echo en millisecondes (MODE MS)" },
+        { "Orbit/doffset", "Decale un cote des echos de quelques ms : effet Haas, l'echo s'ouvre en largeur" },
+        { "Orbit/vlowcut", "Coupe-bas a l'entree de la reverbe : kick et basse restent secs, la queue ne bave plus (OFF = tout passe)" },
+        { "Orbit/width", "Largeur stereo de l'effet : 0 = mono, 100 % = normal, 200 % = tres large" },
         // SURGE
         { "Surge/curve", "Forme de la montee : 0 = reguliere, a fond = lente au debut puis tout s'emballe" },
         { "Surge/nlevel", "Volume du souffle (bruit blanc filtre)" },
@@ -222,6 +229,17 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Surge/ilevel", "Volume de l'impact sur le drop (grave + crash)" },
         { "Surge/idecay", "Duree de l'impact (grave + crash)" },
         { "Surge/output", "Volume de sortie" },
+        { "Surge FX/curve", "Forme de la montee : 0 = reguliere, a fond = lente au debut puis tout s'emballe" },
+        { "Surge FX/skip", "Mode AUTO : nombre de phrases sans montee au debut du morceau (l'intro)" },
+        { "Surge FX/hpto", "Frequence atteinte par le passe-haut a la fin de la montee : plus haut = plus de grave retire" },
+        { "Surge FX/hpreso", "Resonance du passe-haut : le sifflement qui monte" },
+        { "Surge FX/wash", "Reverbe qui gonfle pendant la montee et sonne dans le trou avant le drop" },
+        { "Surge FX/washsize", "Taille de la reverbe" },
+        { "Surge FX/chop", "Hachage de volume qui accelere (de la noire a la triple-croche)" },
+        { "Surge FX/mix", "Sec / effet" },
+        { "Surge FX/output", "Volume de sortie" },
+        { "Surge/skip", "Mode AUTO : nombre de phrases sans montee au debut du morceau (l'intro). 1 avec DROP EVERY 32 = premier drop mesure 65" },
+        { "Surge/flevel", "Descente apres l'impact (downlifter) : le souffle se referme et un grave plonge. 0 = pas de descente" },
     };
     const auto key = pluginName.fromFirstOccurrenceOf ("RAVIE ", false, false).trim() + "/" + paramId;
     const auto it = tips.find (key);

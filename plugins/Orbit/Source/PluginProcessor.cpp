@@ -60,6 +60,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout OrbitAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "freeze", 1 }, "Freeze", false));
     floatParam ("mix", "Mix", { 0.0f, 1.0f }, 0.35f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; });
+
+    // Ajouts : temps libre en ms, decalage gauche / droite, coupe-bas de reverbe, largeur, ducking en sidechain
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "dmode", 1 }, "Delay Mode", StringArray { "SYNC", "MS" }, 0));
+    floatParam ("dms", "Delay Time ms", skewed (10.0f, 2000.0f, 300.0f), 375.0f, [] (float v) { return String (roundToInt (v)) + " ms"; });
+    floatParam ("doffset", "Delay L/R Offset", { -40.0f, 40.0f }, 0.0f,
+                [] (float v) { return std::abs (v) < 0.05f ? String ("0 ms") : (v > 0 ? "R +" : "L +") + String (std::abs (v), 1) + " ms"; });
+    floatParam ("vlowcut", "Reverb Low Cut", skewed (20.0f, 1000.0f, 200.0f), 20.0f, [hz] (float v) { return v <= 20.5f ? String ("OFF") : hz (v); });
+    floatParam ("width", "Width", { 0.0f, 2.0f }, 1.0f, percent);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ducksrc", 1 }, "Duck Source", StringArray { "INPUT", "SIDECHAIN" }, 0));
     return layout;
 }
 
@@ -81,6 +90,12 @@ const std::vector<ravie::ui::FactoryPreset>& OrbitAudioProcessor::factoryPresets
         { "INFINITE PAD", { { "dlevel", 0.0f }, { "decay", 30.0f }, { "size", 1.0f }, { "damp", 0.5f }, { "vmod", 0.7f }, { "shimmer", 0.25f }, { "vlevel", 1.0f },
                             { "mix", 0.6f }, { "phaser", 0.3f }, { "prate", 5 } } },
         { "GATED HALL", { { "dlevel", 0.0f }, { "decay", 1.2f }, { "size", 0.7f }, { "duck", 1.0f }, { "vlevel", 1.0f }, { "mix", 0.4f } } },
+        { "TECHNO SEND", { { "dtime", 3 }, { "dfeed", 0.4f }, { "dlow", 400 }, { "decay", 5.0f }, { "size", 0.8f }, { "vlowcut", 350 }, { "duck", 0.6f },
+                           { "ducksrc", 1 }, { "mix", 1.0f }, { "width", 1.3f } } },
+        { "HAAS WIDE", { { "dmode", 1 }, { "dms", 120 }, { "doffset", 18 }, { "dfeed", 0.2f }, { "dpong", 0 }, { "dlevel", 0.5f }, { "vlevel", 0.3f },
+                         { "decay", 1.5f }, { "vlowcut", 250 }, { "width", 1.6f }, { "mix", 0.35f } } },
+        { "SLAPBACK", { { "dmode", 1 }, { "dms", 95 }, { "dfeed", 0.15f }, { "dpong", 0 }, { "dhigh", 4000 }, { "dlevel", 0.7f }, { "vlevel", 0.0f },
+                        { "mix", 0.3f } } },
     };
     return presets;
 }
@@ -103,7 +118,8 @@ void OrbitAudioProcessor::loadFactoryPreset (int index)
 OrbitAudioProcessor::OrbitAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
 }
@@ -111,6 +127,12 @@ OrbitAudioProcessor::OrbitAudioProcessor()
 bool OrbitAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo())
+            return false;
+    }
     return (out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo()) && layouts.getMainInputChannelSet() == out;
 }
 
@@ -119,7 +141,8 @@ void OrbitAudioProcessor::prepareToPlay (double sr, int)
     sampleRate = sr;
     for (int c = 0; c < 2; ++c)
     {
-        delayLines[(size_t) c].prepare ((int) (maxDelaySeconds * sr) + 4096);
+        delayLines[(size_t) c].prepare ((int) ((maxDelaySeconds + 0.05) * sr) + 4096);
+        verbLowCut[(size_t) c].reset();
         delayShifters[(size_t) c].prepare (sr);
         delayLow[(size_t) c] = {};
         delayHigh[(size_t) c] = {};
@@ -136,6 +159,7 @@ void OrbitAudioProcessor::prepareToPlay (double sr, int)
     wowPhase = 0.0f;
     freePhase = 0.0;
     duckEnv = 0.0f;
+    lastLowCut = -1.0f;
     duckAttack = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
     duckRelease = 1.0f - std::exp (-1.0f / (0.3f * (float) sr));
     limiter.prepare (sr, 0.95f, 200.0f);
@@ -165,7 +189,33 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // --- Réglages du bloc ---
     const bool freeze = get ("freeze") > 0.5f;
     const double beats = delayBeats ((int) get ("dtime"));
-    delayTarget = (float) juce::jlimit (16.0, maxDelaySeconds * sampleRate, beats * 60.0 / host.bpm * sampleRate);
+    const bool msMode = get ("dmode") > 0.5f;
+    const double delaySeconds = msMode ? get ("dms") * 0.001 : beats * 60.0 / host.bpm;
+    delayTarget = (float) juce::jlimit (16.0, maxDelaySeconds * sampleRate, delaySeconds * sampleRate);
+    const float offset = get ("doffset") * 0.001f * fs;
+    const float offL = juce::jmax (0.0f, -offset), offR = juce::jmax (0.0f, offset);
+    const float lowCut = get ("vlowcut");
+    const bool lowCutOn = lowCut > 20.5f;
+    if (lowCutOn && lowCut != lastLowCut)
+    {
+        for (auto& f : verbLowCut)
+            f.setHighpass (sampleRate, lowCut, 0.707);
+        lastLowCut = lowCut;
+    }
+    const float width = get ("width");
+    const bool widthOn = std::abs (width - 1.0f) > 1.0e-4f;
+    // Ducking pilote par une autre piste (le kick) via l'entree sidechain
+    const float* scL = nullptr;
+    const float* scR = nullptr;
+    if (get ("ducksrc") > 0.5f && getBusCount (true) > 1 && getBus (true, 1)->isEnabled())
+    {
+        auto sc = getBusBuffer (buffer, true, 1);
+        if (sc.getNumChannels() > 0)
+        {
+            scL = sc.getReadPointer (0);
+            scR = sc.getReadPointer (sc.getNumChannels() > 1 ? 1 : 0);
+        }
+    }
     if (delaySamples <= 0.0f)
         delaySamples = delayTarget;
     const bool pong = get ("dpong") > 0.5f;
@@ -199,7 +249,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         const float inL = left[i], inR = numCh > 1 ? right[i] : left[i];
 
         // Ducking : le retour baisse tant que le son sec joue, remonte dans les trous
-        const float peak = juce::jmax (std::abs (inL), std::abs (inR));
+        const float peak = scL != nullptr ? juce::jmax (std::abs (scL[i]), std::abs (scR[i])) : juce::jmax (std::abs (inL), std::abs (inR));
         duckEnv += (peak - duckEnv) * (peak > duckEnv ? duckAttack : duckRelease);
         const float envDb = juce::Decibels::gainToDecibels (duckEnv, -100.0f);
         const float duckGain = 1.0f - 0.92f * duck * juce::jlimit (0.0f, 1.0f, (envDb + 40.0f) / 30.0f);
@@ -210,8 +260,8 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         wowPhase += 0.55f / fs;
         wowPhase -= std::floor (wowPhase);
         const float wobble = wow * (0.5f + 0.5f * std::sin (orbit::twoPi * wowPhase));
-        const float readL = delayLines[0].read (delaySamples + wobble);
-        const float readR = delayLines[1].read (delaySamples + wobble * 0.85f);
+        const float readL = delayLines[0].read (delaySamples + offL + wobble);
+        const float readR = delayLines[1].read (delaySamples + offR + wobble * 0.85f);
         const float fb = feedbackSmooth.getNextValue();
         float loopL = delayShifters[0].process (delayHigh[0].lp (delayLow[0].hp (readL)));
         float loopR = delayShifters[1].process (delayHigh[1].lp (delayLow[1].hp (readR)));
@@ -243,6 +293,11 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         predelayLine[1].push (vinR);
         vinL = predelayLine[0].read (predelay) + shimmerFeedback;
         vinR = predelayLine[1].read (predelay) + shimmerFeedback;
+        if (lowCutOn) // coupe-bas de la reverbe : le kick et la basse restent secs et nets
+        {
+            vinL = verbLowCut[0].process (vinL);
+            vinR = verbLowCut[1].process (vinR);
+        }
         float verbL, verbR;
         fdn.process (vinL, vinR, verbL, verbR);
         // Shimmer : la queue repasse dans la réverbe une octave au-dessus
@@ -269,6 +324,12 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             wetR = phasers[1].process (wetR, lfoR, phaserDepth, fs);
             if (i == n - 1)
                 phaserPos.store (lfoL, std::memory_order_relaxed);
+        }
+        if (widthOn) // largeur de l'effet (mid / side)
+        {
+            const float mid = 0.5f * (wetL + wetR), side = 0.5f * (wetL - wetR) * width;
+            wetL = mid + side;
+            wetR = mid - side;
         }
         wetL *= duckGain;
         wetR *= duckGain;
