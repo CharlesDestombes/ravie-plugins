@@ -117,7 +117,8 @@ void main()
     {
         vec2 q0 = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
         float radius = (1.0 - uDropFx) * 1.3;
-        float ring = exp (-pow ((length (q0) - radius) * 18.0, 2.0)) * uDropFx;
+        float ringD = (length (q0) - radius) * 18.0; // pas de pow() : base négative = indéfini en GLSL
+        float ring = exp (-ringD * ringD) * uDropFx;
         col += ring * (uSafe > 0.5 ? 0.35 : 0.8) * vec3 (1.0);
     }
     vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
@@ -508,7 +509,8 @@ void main()
         float wall = exp (-abs (r - open) / (0.05 + 0.25 * r)) * smoothstep (0.02, 0.3, r);
         sheet += wall * streak * 0.9;
         // bord net du cône (là où il traverse la nappe de fumée la plus dense)
-        acc.x += exp (-pow ((r - open) / (px * (1.2 + 1.5 * open)), 2.0)) * 0.6 * smoothstep (0.3, 1.1, streak);
+        float edge = (r - open) / (px * (1.2 + 1.5 * open)); // pas de pow() : base négative = indéfini en GLSL
+        acc.x += exp (-edge * edge) * 0.6 * smoothstep (0.3, 1.1, streak);
         acc.z += exp (-r / (3.0 * px));
         // à chaque mesure, un anneau plus fin traverse le cône vers nous
         float ph = fract (uBeat / 4.0);

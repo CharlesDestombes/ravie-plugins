@@ -159,7 +159,10 @@ bool readLayout (IMFSourceReader* reader, Layout& l)
     if (FAILED (MFGetAttributeSize (type.p, MF_MT_FRAME_SIZE, &l.width, &l.height)) || l.width == 0 || l.height == 0)
         return false;
     UINT32 s = 0;
-    l.stride = SUCCEEDED (type->GetUINT32 (MF_MT_DEFAULT_STRIDE, &s)) ? (LONG) (INT32) s : (LONG) l.width * 4;
+    if (SUCCEEDED (type->GetUINT32 (MF_MT_DEFAULT_STRIDE, &s)))
+        l.stride = (LONG) (INT32) s;
+    else if (FAILED (MFGetStrideForBitmapInfoHeader (MFVideoFormat_RGB32.Data1, l.width, &l.stride)))
+        l.stride = -(LONG) l.width * 4; // RGB sans indication : rangé de bas en haut (convention Windows)
     l.cropX = l.cropY = 0;
     l.cropW = l.width;
     l.cropH = l.height;

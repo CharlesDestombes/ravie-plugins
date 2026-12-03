@@ -345,7 +345,7 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         {
             double pos;
             if (host.playing)
-                pos = (host.ppq + i * host.bpm / 60.0 / sampleRate) / beatsPerCurve;
+                pos = (host.ppq + (i - la) * host.bpm / 60.0 / sampleRate) / beatsPerCurve; // - la : le son sort avec le retard du lookahead
             else
             {
                 freePhase += phaseInc;

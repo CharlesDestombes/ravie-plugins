@@ -191,8 +191,10 @@ bool AnthemAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void AnthemAudioProcessor::prepareToPlay (double sr, int)
+void AnthemAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+    fxL.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f); // tampons de la réverbe : pas d'allocation pendant le son
+    fxR.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f);
     sampleRate = sr;
     synth.prepare (sr);
     fxDelay.prepare (sr, 4.0);
@@ -675,8 +677,11 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         rp.dryLevel = 0.0f;
         rp.width = 1.0f;
         reverb.setParameters (rp);
-        fxL.resize ((size_t) n);
-        fxR.resize ((size_t) n);
+        if (fxL.size() < (size_t) n) // bloc plus grand qu'annoncé par l'hôte (rare)
+        {
+            fxL.resize ((size_t) n);
+            fxR.resize ((size_t) n);
+        }
         std::copy (left, left + n, fxL.begin());
         std::copy (right != nullptr ? right : left, (right != nullptr ? right : left) + n, fxR.begin());
         reverb.processStereo (fxL.data(), fxR.data(), n);
