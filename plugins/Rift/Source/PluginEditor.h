@@ -93,6 +93,8 @@ private:
     juce::ToggleButton keysButton { "KEYS" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> keysAttachment;
     Knob duckKnob, morphKnob;
+    juce::ComboBox morphAutoBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> morphAutoAttachment;
     juce::TextButton snapAButton { "SNAP A" }, snapBButton { "SNAP B" };
     juce::ToggleButton morphButton { "MORPH" };
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> morphAttachment;

@@ -608,6 +608,39 @@ void VisualView::drawQuad (juce::OpenGLShaderProgram& prog)
     glDisableVertexAttribArray ((GLuint) loc);
 }
 
+/** LASERS : choisit la figure. Elle change à chaque phrase de 16 temps (en fondu d'un demi-temps),
+    et tout de suite au drop, avec l'autre couleur de la palette. Pendant un break (plus de kick),
+    seulement les figures douces : nappe, tunnel, éventail lent. */
+void VisualView::updateLasers (double now)
+{
+    const bool calm = lastKickTime <= 0.0 || now - lastKickTime > 1.6;
+    const auto phrase = (long long) std::floor (drive.beats / 16.0);
+    if (dropCount != laserDropsSeen)
+    {
+        laserDropsSeen = dropCount;
+        laserPattern = laserPattern == 0 ? 1 : 0;
+        laserAlt = 1.0f - laserAlt;
+        // la figure du drop tient toute la phrase, même si le kick arrive juste avant la barre de phrase
+        laserPhrase = (long long) std::floor ((drive.beats + 1.0) / 16.0);
+        return;
+    }
+    if (laserPhrase < 0) // première image : on commence par l'éventail
+        laserPhrase = phrase;
+    if (phrase == laserPhrase || phrase + 1 == laserPhrase) // (2e cas : juste avant la phrase réservée par un drop)
+        return;
+    laserPhrase = phrase;
+    static const int busy[] = { 0, 1, 2, 4, 0, 3, 1, 2 };
+    static const int quiet[] = { 3, 4, 0 };
+    const int before = laserPattern;
+    for (int tries = 0; tries < 3 && laserPattern == before; ++tries)
+    {
+        ++laserStep;
+        laserPattern = calm ? quiet[laserStep % 3] : busy[laserStep % 8];
+    }
+    if (laserStep % 2 == 0)
+        laserAlt = 1.0f - laserAlt; // la couleur qui mène change toutes les deux phrases
+}
+
 void VisualView::updateDrive (double now, float dt)
 {
     auto& f = processor.features;
@@ -732,9 +765,151 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
         g.texture = std::make_unique<juce::OpenGLTexture>();
         g.texture->loadImage (img->image);
         g.aspect = (float) img->image.getWidth() / (float) juce::jmax (1, img->image.getHeight());
+        g.seenCut = clipCuts;
+        g.seenRestart = clipRestarts;
     }
     g.lastUsedFrame = frameCounter;
+
+    // Clip vidéo : la tête de lecture avance une fois par image rendue, même s'il est dessiné deux fois
+    if (img->clip != nullptr && g.advancedFrame != frameCounter && img->clip->numFrames() > 1)
+    {
+        const auto& clip = *img->clip;
+        const double duration = clip.duration();
+        g.advancedFrame = frameCounter;
+        if (g.seenRestart != clipRestarts)
+        {
+            g.pos = 0.0; // drop : le clip repart du début
+            g.seenRestart = clipRestarts;
+            g.seenCut = clipCuts;
+        }
+        else if (g.seenCut != clipCuts)
+        {
+            // Coupe : saut à l'un des 8 repères du clip, tiré au sort (le même à chaque export), jamais sur place
+            g.seenCut = clipCuts;
+            const auto h = (uint32_t) img->id.hashCode() * 2654435761u + (uint32_t) clipCuts * 40503u;
+            int cue = (int) ((h >> 8) % 8u);
+            if (std::abs (cue * duration / 8.0 - g.pos) < duration / 16.0)
+                cue = (cue + 3) % 8;
+            g.pos = cue * duration / 8.0;
+        }
+        else
+            g.pos += clipStep;
+        g.pos = std::fmod (g.pos, duration);
+        if (g.pos < 0.0)
+            g.pos += duration;
+        const int frame = juce::jlimit (0, clip.numFrames() - 1, (int) (g.pos * clip.fps));
+        if (frame != g.frame)
+        {
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            auto image = clip.decode (frame);
+            if (image.isValid())
+            {
+                g.texture->loadImage (image);
+                g.frame = frame;
+            }
+            clipDecodeMs.store (juce::Time::getMillisecondCounterHiRes() - t0);
+        }
+        clipFrameShown.store (g.frame);
+    }
     return &g;
+}
+
+void VisualView::updateCamera()
+{
+    int serial = processor.cameraFrameSerial();
+    cameraOn = processor.value ("camera") > 0.5f && serial > 0;
+    cameraShown.store (cameraOn);
+    if (! cameraOn)
+    {
+        if (cameraImage.texture != nullptr && frameCounter - cameraImage.lastUsedFrame > 240)
+            cameraImage.texture.reset(); // libère la carte graphique
+        cameraSerialSeen = -1;
+        return;
+    }
+    // CUT : image figée entre deux coupes (stop-motion au rythme) ; sinon chaque nouvelle image
+    const bool frozen = juce::roundToInt (processor.value ("clipcut")) > 0 && cameraImage.texture != nullptr && cameraCutSeen == clipCuts
+                        && cameraSerialSeen > 0;
+    if (frozen || serial == cameraSerialSeen)
+        return;
+    const auto img = processor.getCameraFrame (serial);
+    if (! img.isValid())
+        return;
+    if (cameraImage.texture == nullptr)
+        cameraImage.texture = std::make_unique<juce::OpenGLTexture>();
+    cameraImage.texture->loadImage (img);
+    cameraImage.aspect = (float) img.getWidth() / (float) juce::jmax (1, img.getHeight());
+    cameraSerialSeen = serial;
+    cameraCutSeen = clipCuts;
+    cameraFramesShown.fetch_add (1);
+}
+
+VisualView::GpuImage* VisualView::sourceFor (int index)
+{
+    if (cameraOn && cameraImage.texture != nullptr)
+    {
+        cameraImage.lastUsedFrame = frameCounter;
+        return &cameraImage;
+    }
+    if (index < 0 || index >= (int) glImages.size())
+        return nullptr;
+    return textureFor (glImages[(size_t) index]);
+}
+
+void VisualView::updateClips (double now, float dt)
+{
+    auto get = [this] (const char* id) { return processor.value (id); };
+    const double beatSeconds = 60.0 / juce::jlimit (60.0, 220.0, processor.hostBpm.load());
+    // Break : plus de kick depuis 2 temps et demi (ou pas encore de kick)
+    const bool inBreak = now - lastKickTime > 2.5 * beatSeconds;
+    const float rise = juce::jlimit (0.0f, 1.0f, juce::jmax (drive.bands[high], drive.bands[air]));
+    clipRise += (rise - clipRise) * std::min (1.0f, dt * 1.5f);
+    float rate = 1.0f;
+    switch (juce::roundToInt (get ("clipspeed")))
+    {
+        case 0: // TEMPO : vitesse normale qui pompe sur chaque kick ; au break, ralenti puis accélération avec la montée
+        {
+            const float target = inBreak ? 0.3f + 1.4f * clipRise : 1.0f;
+            clipRate += (target - clipRate) * std::min (1.0f, dt * 2.5f);
+            rate = clipRate + (inBreak ? 0.0f : 1.4f * drive.move);
+            break;
+        }
+        case 2: rate = 0.5f; break;
+        case 3: rate = 2.0f; break;
+        case 4: rate = (((long long) std::floor (drive.beats / 4.0)) % 2 == 0) ? 1.0f : -1.0f; break; // BOUNCE : une mesure dans chaque sens
+        default: break;
+    }
+    clipStep = (double) dt * rate;
+    clipRateShown.store (rate);
+
+    // Coupes : saut dans le clip sur chaque kick, chaque temps, chaque mesure ou toutes les 4 mesures
+    const int cut = juce::roundToInt (get ("clipcut"));
+    if (cut == 1 && drive.newKicks > 0)
+        ++clipCuts;
+    else if (cut >= 2)
+    {
+        static constexpr double every[] = { 1.0, 4.0, 16.0 };
+        const auto block = (long long) std::floor (drive.beats / every[juce::jlimit (0, 2, cut - 2)]);
+        if (block != lastCutBlock)
+        {
+            if (lastCutBlock != std::numeric_limits<long long>::min())
+                ++clipCuts;
+            lastCutBlock = block;
+        }
+    }
+    clipCutsShown.store (clipCuts);
+
+    // Drop : le clip repart du début, en négatif pendant un temps (clignotant en double croches sans FLASH SAFE,
+    // un seul coup d'une croche, adouci, avec FLASH SAFE)
+    if (dropThisFrame)
+    {
+        ++clipRestarts;
+        dropBeat = drive.beats;
+    }
+    const double e = drive.beats - dropBeat;
+    if (e >= 0.0 && e < 1.0)
+        clipStrobe = get ("safe") > 0.5f ? (e < 0.5 ? 0.7f : 0.0f) : (std::fmod (e * 4.0, 1.0) < 0.5 ? 1.0f : 0.0f);
+    else
+        clipStrobe = 0.0f;
 }
 
 void VisualView::updateImageChoice (double now)
@@ -1165,6 +1340,8 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     ++frameCounter;
     updateDrive (now, dt);
     updateImageChoice (now);
+    updateClips (now, dt);
+    updateCamera();
     imageTransition = juce::jmin (1.0f, imageTransition + dt / 0.45f);
 
     if (w != fboW || h != fboH)
@@ -1240,8 +1417,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     field.update (dt, drive, aspect, speed, rng);
     spectrumFrac = spectrum.update (processor, dt, speed); // SPEED règle le défilement du terrain
     scopeSpin += dt * (0.05f + 0.25f * b[mid]) * speed;
-    laserSweep += dt * (0.6f + 2.0f * b[bass] + 1.5f * drive.move) * speed;
-    laserCount += ((6.0f + 9.0f * b[mid]) - laserCount) * std::min (1.0f, dt * 2.0f);
+    if (scene == lasers)
+        updateLasers (now);
+    laserCalm += (((now - lastKickTime > 1.6 || lastKickTime <= 0.0) ? 1.0f : 0.0f) - laserCalm) * std::min (1.0f, dt * 1.5f);
     glitchAmount = juce::jmax (glitchAmount * std::exp (-dt / 0.15f), drive.move * 0.9f, b[high] * 0.25f, 0.05f);
     if (drive.newKicks > 0 || rng.chance (glitchAmount * 0.6f))
         glitchSeed = rng.next01() * 100.0f;
@@ -1280,8 +1458,20 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case kaleido: fade = 0.6f * trails; zoom = 1.01f + 0.03f * drive.move; rot = 0.003f; break;
             case scope: fade = 0.45f + 0.45f * trails; zoom = 1.006f + 0.02f * drive.move; rot = 0.002f; break;
             case terrain: fade = 0.3f * trails; zoom = 1.0f; break;
-            case lasers: fade = 0.55f * trails; zoom = 1.0f; break;
-            case image: fade = 0.3f * trails; zoom = 1.0f + 0.01f * drive.move; break;
+            case lasers: fade = 0.25f * trails; zoom = 1.0f; break; // peu de traînées : un faisceau reste net
+            case image:
+                if (cameraOn || isClip (imageIndex)) // clip ou caméra : traînées psychédéliques (TRAILS), légère dérive tournante
+                {
+                    fade = 0.7f * trails;
+                    zoom = 1.0f + 0.012f * trails + 0.012f * drive.move;
+                    rot = 0.003f * trails;
+                }
+                else
+                {
+                    fade = 0.3f * trails;
+                    zoom = 1.0f + 0.01f * drive.move;
+                }
+                break;
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
             case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
@@ -1377,12 +1567,18 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         glBlendEquation (GL_MAX);
         lasersProg->use();
         common (*lasersProg);
-        // Balayages calés sur le tempo : SPEED choisit demi-vitesse, normal ou double
+        // Mouvements calés sur le tempo : SPEED choisit demi-vitesse, normal ou double ; un break ralentit encore
         const float rate = get ("speed") < 0.34f ? 0.5f : (get ("speed") < 0.67f ? 1.0f : 2.0f);
         f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
-        f1 (*lasersProg, "uMode", (float) (((long long) std::floor (drive.beats / 8.0)) % 4));
-        f1 (*lasersProg, "uCount", laserCount);
-        f1 (*lasersProg, "uSweep", laserSweep);
+        // Les figures changent à la phrase (16 temps) : extinction d'un demi-temps de part et d'autre
+        const float inPhrase = (float) std::fmod (juce::jmax (0.0, drive.beats), 16.0);
+        const float env = juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
+        f1 (*lasersProg, "uPattern", (float) laserPattern);
+        f1 (*lasersProg, "uEnv", juce::jmax (env, drive.dropFx));
+        f1 (*lasersProg, "uCalm", laserCalm);
+        f1 (*lasersProg, "uDrop", drive.dropFx);
+        f1 (*lasersProg, "uPhrase", inPhrase);
+        f1 (*lasersProg, "uAlt", laserAlt);
         drawQuad (*lasersProg);
     }
     else if (scene == glitch && glitchProg != nullptr)
@@ -1432,8 +1628,8 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     else if (scene == image && imageProg != nullptr)
     {
         const int n = (int) glImages.size();
-        auto* a = n > 0 ? textureFor (glImages[(size_t) imageIndex]) : nullptr;
-        auto* prevTex = (n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
+        auto* a = sourceFor (imageIndex);
+        auto* prevTex = (! cameraOn && n > 0 && previousImage >= 0 && previousImage < n && imageTransition < 1.0f) ? textureFor (glImages[(size_t) previousImage]) : nullptr;
         const int fxParam = (int) get ("imgfx");
         // MIX (5) : un effet différent par image, MOSAIC compris ; MOSAIC (6) est l'effet n° 5 du shader
         const int fx = fxParam == 5 ? changeCount % 6 : (fxParam == 6 ? 5 : fxParam);
@@ -1459,6 +1655,11 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uSeed", glitchSeed);
         f1 (*imageProg, "uSegments", segments);
         f1 (*imageProg, "uRot", kRot);
+        f1 (*imageProg, "uTint", get ("tint"));
+        // Négatif du drop : seulement sur les clips
+        const float strobe = (cameraOn || isClip (imageIndex)) ? clipStrobe : 0.0f;
+        f1 (*imageProg, "uStrobe", strobe);
+        clipStrobeShown.store (strobe);
         {
             // MOSAIC : défilement d'une vignette toutes les 4 temps, quart de tour en début de mesure, vague à chaque temps
             const double rate = get ("speed") < 0.34f ? 0.5 : (get ("speed") < 0.67f ? 1.0 : 2.0);
@@ -1480,11 +1681,23 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     // Calque : l'image en cours (ou le logo) par-dessus les autres scènes
     if (get ("overlay") > 0.5f && scene != image && overlayProg != nullptr)
     {
-        auto* a = glImages.empty() ? nullptr : textureFor (glImages[(size_t) juce::jlimit (0, (int) glImages.size() - 1, imageIndex)]);
+        auto* a = sourceFor (glImages.empty() ? -1 : juce::jlimit (0, (int) glImages.size() - 1, imageIndex));
+        // BOX : dans un carré au centre ; SCREEN : plein écran, s'ajoute à la scène ; MASK : la scène
+        // n'apparaît qu'à travers les parties claires de l'image (le logo s'affiche toujours en BOX)
+        const int blend = a != nullptr ? juce::roundToInt (get ("ovblend")) : 0;
         glEnable (GL_BLEND);
         glBlendEquation (GL_FUNC_ADD);
-        glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+        if (blend == 1)
+            glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_COLOR);
+        else if (blend == 2)
+            glBlendFunc (GL_ZERO, GL_SRC_COLOR);
+        else
+            glBlendFunc (GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
         overlayProg->use();
+        f1 (*overlayProg, "uMode", (float) blend);
+        f1 (*overlayProg, "uPalTint", a != nullptr ? get ("tint") : 0.0f);
+        c3 (*overlayProg, "uCol1", pal.c1);
+        c3 (*overlayProg, "uCol2", pal.c2);
         glActiveTexture (GL_TEXTURE0);
         if (a != nullptr) a->texture->bind(); else logoTexture.bind();
         juce::OpenGLShaderProgram::Uniform (*overlayProg, "uImg").set (0);
@@ -1520,10 +1733,14 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     glBindTexture (GL_TEXTURE_2D, fbo[(size_t) current].getTextureID());
     juce::OpenGLShaderProgram::Uniform (*postProg, "uTex").set (0);
     juce::OpenGLShaderProgram::Uniform (*postProg, "uRes").set ((float) w, (float) h);
-    f1 (*postProg, "uAberr", 0.004f + 0.012f * drive.move);
-    f1 (*postProg, "uFlash", drive.flash);
+    // LASERS : image « propre » (pas de franges de couleur ni de lignes d'écran sur des faisceaux d'un pixel,
+    // pas d'arc-en-ciel MULTI en travers des faisceaux, flash du kick discret)
+    const bool clean = scene == lasers;
+    f1 (*postProg, "uAberr", clean ? 0.0f : 0.004f + 0.012f * drive.move);
+    f1 (*postProg, "uClean", clean ? 1.0f : 0.0f);
+    f1 (*postProg, "uFlash", clean ? 0.35f * drive.flash : drive.flash);
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
-    f1 (*postProg, "uRainbow", paletteIndex >= multiPalette ? 1.0f : 0.0f);
+    f1 (*postProg, "uRainbow", paletteIndex >= multiPalette && ! clean ? 1.0f : 0.0f);
     f1 (*postProg, "uHueShift", rainbowHue * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uHue", get ("hue") * juce::MathConstants<float>::twoPi);
     f1 (*postProg, "uFade", get ("fade"));

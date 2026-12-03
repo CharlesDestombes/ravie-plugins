@@ -15,7 +15,14 @@
       ratio  0 0.5, 1 1, 2 1.5, 3 2, 4 3, 5 4, 6 5, 7 7
       lfowave 0 SINE, 1 TRI, 2 SAW DN, 3 SQUARE, 4 S&H
       lforate 0 FREE, 1 1/1, 2 1/2, 3 1/4, 4 1/8, 5 1/16, 6 1/4T, 7 1/8T, 8 1/16T
-      ftype  0 LP24, 1 LP12, 2 BP, 3 HP        dtype 0 SOFT, 1 HARD, 2 FOLD, 3 RECT, 4 CRUSH
+      ftype  0 LP24, 1 LP12, 2 BP, 3 HP, 4 NOTCH, 5 BP24
+      dtype 0 SOFT, 1 HARD, 2 FOLD, 3 RECT, 4 CRUSH
+      osc2wave 0 SAW, 1 HOOVER, 2 PULSE, 3 SQUARE      lfotrig 0 FREE, 1 KEY
+      chord  0 OFF, 1 OCT, 2 -OCT, 3 5TH, 4 5TH+OCT, 5 MIN, 6 MAJ, 7 MIN7, 8 SUS4, 9 MIN+OCT
+      dlytime 0 1/16, 1 1/8T, 2 1/8, 3 1/8D, 4 1/4, 5 1/4D, 6 1/2
+
+    Les sons ajoutés après SPIRAL HOOVER utilisent OSC 2, CHORD, les nouveaux filtres et les effets.
+    On les ajoute toujours à la fin de la liste : l'index des sons existants (sauvé dans les projets) ne bouge pas.
 */
 namespace hoover
 {
@@ -139,6 +146,49 @@ inline const std::vector<FactoryPreset>& factoryPresets()
           { { "level", -4.0f }, { "mode", 2 }, { "glide", 50 }, { "shape", 0.5f }, { "pw", 0.3f }, { "pwm", 0.6f }, { "unison", 5 },
             { "detune", 0.45f }, { "sub", 0.35f }, { "fall", 12 }, { "lfowave", 4 }, { "lforate", 5 }, { "lfocut", 0.3f },
             { "cutoff", 3800 }, { "reso", 0.3f }, { "dtype", 0 }, { "drive", 0.4f }, { "chorus", 0.8f } } },
+
+        // --- Sons qui utilisent OSC 2, CHORD, NOTCH / BP24, ENV > PITCH, LFO KEY, delay et reverb ---
+        { hardcore, "OCTAVE HOOVER",
+          { { "level", -0.6f }, { "mode", 2 }, { "glide", 90 }, { "shape", 0.5f }, { "pw", 0.3f }, { "pwm", 0.65f }, { "unison", 5 },
+            { "detune", 0.45f }, { "sub", 0.2f }, { "osc2lvl", 0.75f }, { "osc2wave", 1 }, { "osc2oct", -1 }, { "osc2fine", 8 },
+            { "pstart", -7 }, { "ptime", 220 }, { "fall", 24 }, { "lfohz", 1.0f }, { "cutoff", 4200 }, { "reso", 0.15f },
+            { "envamt", 0.15f }, { "release", 500 }, { "drive", 0.2f }, { "chorus", 0.9f },
+            { "dlytime", 3 }, { "dlyfb", 0.35f }, { "dlymix", 0.22f }, { "revsize", 0.7f }, { "revmix", 0.3f } } },
+        { hardcore, "RAVE CHORD STAB",
+          { { "level", 6.0f }, { "mode", 0 }, { "shape", 0.8f }, { "pw", 0.4f }, { "pwm", 0.2f }, { "unison", 3 }, { "detune", 0.25f },
+            { "sub", 0.0f }, { "chord", 9 }, { "cutoff", 2400 }, { "reso", 0.3f }, { "envamt", 0.5f }, { "mdecay", 200 },
+            { "msustain", 0.0f }, { "velcut", 0.4f }, { "decay", 320 }, { "sustain", 0.0f }, { "release", 150 }, { "chorus", 0.5f },
+            { "dlytime", 3 }, { "dlyfb", 0.4f }, { "dlymix", 0.3f }, { "revsize", 0.6f }, { "revmix", 0.35f } } },
+        { hardcore, "FIFTH HOOVER",
+          { { "level", 5.0f }, { "mode", 2 }, { "glide", 70 }, { "shape", 0.5f }, { "pw", 0.3f }, { "pwm", 0.7f }, { "unison", 5 },
+            { "detune", 0.5f }, { "sub", 0.4f }, { "chord", 3 }, { "penv", -5 }, { "mattack", 2 }, { "mdecay", 250 },
+            { "msustain", 0.0f }, { "fall", 12 }, { "cutoff", 4500 }, { "reso", 0.1f }, { "release", 450 }, { "chorus", 1.0f },
+            { "revsize", 0.8f }, { "revmix", 0.25f } } },
+        { gabber, "NOTCH SCREAM",
+          { { "level", -6.6f }, { "mode", 1 }, { "glide", 25 }, { "shape", 0.0f }, { "unison", 2 }, { "detune", 0.15f }, { "sub", 0.0f },
+            { "sync", 0.3f }, { "syncenv", 0.35f }, { "mdecay", 250 }, { "msustain", 0.1f }, { "penv", 12 }, { "ftype", 4 },
+            { "cutoff", 1800 }, { "reso", 0.6f }, { "envamt", 0.4f }, { "fdrive", 0.5f }, { "dtype", 1 }, { "drive", 0.75f },
+            { "dtone", 9000 }, { "chorus", 0.0f }, { "dlytime", 2 }, { "dlyfb", 0.25f }, { "dlymix", 0.15f } } },
+        { gabber, "MINOR HOOVER STAB",
+          { { "level", -2.0f }, { "mode", 0 }, { "shape", 0.5f }, { "pw", 0.3f }, { "pwm", 0.5f }, { "unison", 3 }, { "detune", 0.35f },
+            { "sub", 0.2f }, { "chord", 5 }, { "cutoff", 3200 }, { "reso", 0.2f }, { "envamt", 0.45f }, { "mdecay", 150 },
+            { "msustain", 0.0f }, { "decay", 260 }, { "sustain", 0.0f }, { "release", 100 }, { "dtype", 1 }, { "drive", 0.8f },
+            { "dtone", 8500 }, { "chorus", 0.4f }, { "revsize", 0.5f }, { "revmix", 0.2f } } },
+        { tekno, "BP24 ACID",
+          { { "level", -1.7f }, { "mode", 2 }, { "glide", 55 }, { "shape", 0.0f }, { "unison", 1 }, { "sub", 0.15f }, { "ftype", 5 },
+            { "cutoff", 900 }, { "reso", 0.55f }, { "envamt", 0.6f }, { "mdecay", 200 }, { "msustain", 0.0f }, { "keytrack", 0.5f },
+            { "fdrive", 0.6f }, { "velcut", 0.6f }, { "dtype", 0 }, { "drive", 0.45f }, { "chorus", 0.0f },
+            { "dlytime", 1 }, { "dlyfb", 0.45f }, { "dlymix", 0.25f } } },
+        { tekno, "KEY WOBBLE",
+          { { "level", -5.8f }, { "mode", 1 }, { "glide", 20 }, { "shape", 0.0f }, { "unison", 3 }, { "detune", 0.3f }, { "sub", 0.3f },
+            { "osc2lvl", 0.6f }, { "osc2wave", 3 }, { "osc2oct", -1 }, { "lfowave", 1 }, { "lfohz", 6.0f }, { "lfotrig", 1 },
+            { "lfocut", 0.55f }, { "cutoff", 700 }, { "reso", 0.45f }, { "envamt", 0.1f }, { "fdrive", 0.3f }, { "dtype", 2 },
+            { "drive", 0.35f }, { "chorus", 0.1f }, { "dlytime", 0 }, { "dlyfb", 0.3f }, { "dlymix", 0.15f } } },
+        { tekno, "DUB SIREN",
+          { { "level", -5.8f }, { "mode", 1 }, { "shape", 0.5f }, { "unison", 2 }, { "detune", 0.2f }, { "osc2lvl", 0.5f }, { "osc2wave", 3 },
+            { "osc2oct", 1 }, { "lfowave", 1 }, { "lfohz", 0.4f }, { "lfotrig", 1 }, { "lfopitch", 12 }, { "cutoff", 6000 },
+            { "release", 600 }, { "dtype", 0 }, { "drive", 0.3f }, { "chorus", 0.4f },
+            { "dlytime", 3 }, { "dlyfb", 0.65f }, { "dlymix", 0.45f }, { "revsize", 0.85f }, { "revmix", 0.4f } } },
     };
     return presets;
 }

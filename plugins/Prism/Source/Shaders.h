@@ -61,6 +61,7 @@ uniform vec2 uC0, uC1, uC2, uC3; // coins à l'écran (haut gauche, haut droite,
 uniform float uMapActive;        // coin sélectionné (0..3)
 // Réaction par bandes (BANDS) et transition de drop
 uniform float uBandFx, uLow, uMidE, uHighE, uDropFx, uSafe;
+uniform float uClean; // 1 = image nette (LASERS) : pas de lignes d'écran
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -105,7 +106,7 @@ void main()
         col = max (hueRotate (col, 1.2 * uBandFx * uMidE), 0.0);
     col += col * uFlash * 0.6 + vec3 (uFlash * 0.06);
     // Aigus : étincelles fines (jamais un flash de tout l'écran)
-    if (uBandFx * uHighE > 0.02)
+    if (uBandFx * uHighE * (1.0 - uClean) > 0.02)
     {
         vec2 cell = floor (uv * uRes / 3.0);
         float h = fract (sin (dot (cell + floor (uTime * 24.0), vec2 (91.7, 37.3))) * 43758.5453);
@@ -116,12 +117,13 @@ void main()
     {
         vec2 q0 = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
         float radius = (1.0 - uDropFx) * 1.3;
-        float ring = exp (-pow ((length (q0) - radius) * 18.0, 2.0)) * uDropFx;
+        float ringD = (length (q0) - radius) * 18.0; // pas de pow() : base négative = indéfini en GLSL
+        float ring = exp (-ringD * ringD) * uDropFx;
         col += ring * (uSafe > 0.5 ? 0.35 : 0.8) * vec3 (1.0);
     }
     vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
     col *= smoothstep (1.25, 0.35, length (q));
-    col *= 0.94 + 0.06 * sin (uv.y * uRes.y * 1.5708);
+    col *= 0.94 + 0.06 * (1.0 - uClean) * sin (uv.y * uRes.y * 1.5708);
     float grain = fract (sin (dot (uv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
     col += (grain - 0.5) * 0.025;
     col = col / (1.0 + 0.35 * max (col - 1.0, 0.0)); // adoucit les blancs saturés
@@ -347,15 +349,28 @@ void main()
 }
 )";
 
-// --- LASERS : faisceaux volumétriques dans la fumée, balayages calés sur le tempo -------------
+// --- LASERS : un vrai show laser de club vu depuis la piste ------------------------------------
+// Ce qui fait « vrai » : des faisceaux très fins (1 à 2 pixels) qu'on ne voit que grâce à la fumée
+// (le hazer), donc irréguliers sur leur longueur ; une ou deux couleurs pures à la fois ; des
+// mouvements lents et calés sur les mesures ; le cœur du faisceau qui sature vers le blanc.
+// Figures (uPattern) : 0 éventail, 1 quatre têtes en vague, 2 croisement depuis les coins,
+// 3 nappe (« liquid sky » : un plafond de lumière qui ondule), 4 tunnel (cône vers le public).
 inline const char* lasersFragment = R"(
 varying vec2 vUv;
 uniform vec2 uRes;
-uniform float uTime, uBeat, uMove, uFlash, uGain, uMode, uCount, uSweep;
+uniform float uTime, uBeat, uMove, uFlash, uGain;
 uniform float uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
+uniform float uPattern; // figure en cours (0..4)
+uniform float uEnv;     // extinction entre deux figures (0..1)
+uniform float uCalm;    // 1 = pas de kick (break) : figures plus lentes et plus douces
+uniform float uDrop;    // 1 au drop, retombe en une mesure
+uniform float uPhrase;  // position dans la phrase de 16 temps (0..16)
+uniform float uAlt;     // 1 = la deuxième couleur de la palette mène
 
-float hash (float n) { return fract (sin (n) * 43758.5453); }
+const float TAU = 6.2831853;
+float px;
+
 float hash2 (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
 float noise (vec2 p)
 {
@@ -366,75 +381,163 @@ float noise (vec2 p)
 float fbm (vec2 p)
 {
     float v = 0.0, a = 0.5;
-    for (int i = 0; i < 5; i++) { v += a * noise (p); p = p * 2.03 + vec2 (1.7, 9.2); a *= 0.5; }
+    for (int i = 0; i < 4; i++) { v += a * noise (p); p = p * 2.07 + vec2 (1.7, 9.2); a *= 0.5; }
     return v;
 }
 
-// Balayage aller-retour adouci : une période = 'beats' temps
-float sweep (float beats, float offset) { return sin ((uBeat / beats + offset) * 6.2831853); }
+// Densité de la fumée : nuages qui roulent lentement, plus denses vers le sol
+float haze (vec2 p)
+{
+    vec2 q = p * vec2 (1.1, 1.8) + vec2 (uTime * 0.035, -uTime * 0.07);
+    vec2 warp = vec2 (fbm (q * 0.5 + uTime * 0.03), fbm (q * 0.5 - uTime * 0.025 + 4.0));
+    float h = fbm (q + 1.6 * warp);
+    // fines volutes étirées à l'horizontale, par-dessus les gros nuages
+    float wisp = fbm (vec2 (p.x * 2.2 - uTime * 0.05, p.y * 7.0 + uTime * 0.04) + 2.0 * warp);
+    h = smoothstep (0.22, 0.78, 0.75 * h + 0.25 * wisp);
+    return h * h * (0.65 + 0.5 * smoothstep (0.8, -1.0, p.y));
+}
+
+// Balancier adouci : une période = 'beats' temps
+float swing (float beats, float offset) { return sin ((uBeat / beats + offset) * TAU); }
+
+// Un faisceau : x = cœur net, y = lumière diffusée par la fumée autour, z = point de sortie
+vec3 beam (vec2 p, vec2 o, float ang)
+{
+    vec2 dir = vec2 (sin (ang), cos (ang));
+    vec2 rel = p - o;
+    float along = dot (rel, dir);
+    float src = exp (-length (rel) / (3.0 * px));
+    if (along <= 0.0)
+        return vec3 (0.0, 0.0, src);
+    float perp = abs (rel.x * dir.y - rel.y * dir.x);
+    float w = px * (0.75 + 1.1 * along);                // le faisceau s'ouvre un peu en approchant
+    float core = exp (-perp * perp / (w * w)) * (0.75 / (0.75 + 1.1 * along));
+    float scat = exp (-perp / (0.010 + 0.035 * along)) / (1.0 + 1.5 * along);
+    return vec3 (core, scat, src);
+}
 
 void main()
 {
     float aspect = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0) * 2.0;
+    px = 2.0 / uRes.y;
+    float hz = haze (p);
+    float energy = 1.0 - uCalm;
+    // Poursuite : en 2e moitié de phrase, quand ça joue, un faisceau sur deux, qui alterne à chaque temps
+    float chaseOn = energy * step (8.0, uPhrase) * (1.0 - uDrop);
+    float beatParity = mod (floor (uPhrase), 2.0);
 
-    // Fumée : bruit fractal qui monte et dérive, plus dense en bas (comme une machine à fumée au sol)
-    vec2 sp = p * 1.3 + vec2 (uTime * 0.04, -uTime * 0.11);
-    float smoke = fbm (sp + 0.6 * vec2 (fbm (sp * 0.7 + uTime * 0.05), fbm (sp * 0.7 - uTime * 0.04)));
-    float density = (0.25 + 1.1 * smoke * smoke) * (0.75 + 0.6 * smoothstep (0.6, -1.0, p.y));
+    vec3 acc = vec3 (0.0);
+    float sheet = 0.0; // lumière en nappe (figures 3 et 4)
 
-    vec3 col = vec3 (0.0);
-    float n = floor (uCount);
-    float punch = 1.0 + 0.6 * uMove;
-    for (int i = 0; i < 16; i++)
+    if (uPattern < 0.5)          // ÉVENTAIL depuis la régie : s'ouvre / se ferme sur 4 mesures, penche sur 2
     {
-        float fi = float (i);
-        if (fi >= n) break;
-        float t = n > 1.0 ? fi / (n - 1.0) : 0.5;
-        vec2 origin;
-        float angle;
-        if (uMode < 0.5)          // éventail depuis le bas, qui balaie sur une mesure
+        vec2 o = vec2 (0.0, -0.18);
+        float spread = mix (0.9, 2.5, 0.5 + 0.5 * swing (16.0, 0.75)) + 0.9 * uDrop;
+        float centre = 0.38 * swing (8.0, 0.0) * (1.0 - 0.6 * uCalm);
+        for (int i = 0; i < 9; i++)
         {
-            origin = vec2 (0.0, -1.08);
-            angle = (t - 0.5) * (1.4 + 0.8 * (0.5 + 0.5 * sweep (8.0, 0.0))) + 0.45 * sweep (4.0, 0.0);
+            float fi = float (i);
+            float on = 1.0 - 0.8 * chaseOn * abs (mod (fi, 2.0) - beatParity);
+            acc += beam (p, o, centre + (fi / 8.0 - 0.5) * spread) * on;
         }
-        else if (uMode < 1.5)     // deux projecteurs dans les coins bas, faisceaux qui se croisent sur 2 temps
-        {
-            float side = mod (fi, 2.0) < 0.5 ? -1.0 : 1.0;
-            origin = vec2 (side * aspect * 0.97, -1.08);
-            angle = -side * (0.35 + t * 0.7 + 0.32 * sweep (2.0, side * 0.25));
-        }
-        else if (uMode < 2.5)     // étoile depuis le centre : un demi-tour toutes les 2 mesures
-        {
-            origin = vec2 (0.0, 0.05);
-            angle = t * 6.2831853 + uBeat * 3.14159265 / 8.0;
-        }
-        else                      // nappe : faisceaux serrés depuis la gauche, qui montent et descendent sur une mesure
-        {
-            origin = vec2 (-aspect * 1.02, -0.2 + 0.55 * sweep (4.0, 0.0));
-            angle = 1.5708 + (t - 0.5) * 0.35 + 0.18 * sweep (2.0, 0.25);
-        }
-        angle += 0.03 * sin (uSweep + fi);                    // petite vie en plus avec les graves
-        vec2 dir = vec2 (sin (angle), cos (angle));
-        vec2 rel = p - origin;
-        float along = dot (rel, dir);
-        float dist = abs (rel.x * dir.y - rel.y * dir.x);
-        float front = step (0.0, along);
-        float fall = exp (-along * 0.22);
-        float w = (0.0045 + 0.003 * uHigh) * punch;
-        float core = exp (-dist * dist / (w * w));
-        float halo = exp (-dist / (0.035 + 0.02 * uBass));    // le faisceau éclaire la fumée autour de lui
-        float glow = exp (-dist / 0.18) * 0.12;
-        vec3 c = mod (fi, 2.0) < 0.5 ? uCol1 : uCol2;
-        float flicker = 0.85 + 0.15 * step (0.3, hash (fi + floor (uTime * 20.0)));
-        vec3 beamCol = c * (core * 1.5 + (halo * 0.8 + glow) * density) + uCol3 * core * (0.35 + 0.8 * uFlash);
-        col += beamCol * front * fall * flicker;
-        // Point d'émission : petit soleil à la sortie du projecteur
-        col += mix (c, uCol3, 0.6) * exp (-length (rel) * 18.0) * 0.6 * punch;
     }
-    // Ambiance : la fumée garde une lueur colorée même entre les faisceaux, plus forte sur le sub
-    col += mix (uCol1, uCol2, smoke) * density * 0.07 * (0.5 + uSub + 0.5 * uMove);
-    col *= 0.85 + 0.35 * uBass;
+    else if (uPattern < 1.5)     // QUATRE TÊTES sur le pont, faisceaux serrés qui ondulent en vague
+    {
+        float span = min (aspect, 1.9) * 0.78;
+        for (int h = 0; h < 4; h++)
+        {
+            float fh = float (h);
+            vec2 o = vec2 ((fh / 3.0 - 0.5) * 2.0 * span, -0.3);
+            float mirror = fh < 1.5 ? -1.0 : 1.0;
+            // 1re moitié : vague qui traverse les têtes ; 2e moitié : en miroir (les faisceaux se croisent)
+            float wave = mix (swing (4.0, -fh * 0.12), mirror * swing (4.0, 0.0), step (8.0, uPhrase));
+            float a0 = 0.62 * wave * (1.0 - 0.5 * uCalm);
+            float on = 1.0 - 0.8 * chaseOn * abs (mod (fh, 2.0) - beatParity);
+            for (int k = 0; k < 3; k++)
+                acc += beam (p, o, a0 + (float (k) - 1.0) * (0.12 + 0.1 * uDrop)) * on;
+        }
+    }
+    else if (uPattern < 2.5)     // CROISEMENT depuis les deux coins bas, en ciseaux sur 2 mesures
+    {
+        for (int s = 0; s < 2; s++)
+        {
+            float side = s == 0 ? -1.0 : 1.0;
+            vec2 o = vec2 (side * aspect * 0.96, -1.02);
+            float sc = 0.22 * swing (8.0, side * 0.25);
+            for (int k = 0; k < 5; k++)
+            {
+                float fk = float (k);
+                float on = 1.0 - 0.8 * chaseOn * abs (mod (fk, 2.0) - beatParity);
+                acc += beam (p, o, -side * (0.18 + 0.16 * fk + sc)) * on;
+            }
+        }
+    }
+    else if (uPattern < 3.5)     // NAPPE : plafond de lumière au-dessus du public, qui ondule lentement
+    {
+        vec2 o = vec2 (0.0, -0.12 + 0.12 * swing (16.0, 0.0));
+        float tilt = 0.10 * swing (8.0, 0.25);
+        vec2 rel = p - o;
+        vec2 nrm = vec2 (-sin (tilt), cos (tilt));
+        // ondulation : plus marquée loin du bord (perspective), lente
+        float s = dot (rel, nrm);
+        float ripple = 0.06 * s * sin (rel.x * 2.6 - uBeat * TAU / 8.0) + 0.025 * s * sin (rel.x * 5.3 + uBeat * TAU / 16.0);
+        s += ripple;
+        float above = smoothstep (-px, px, s);
+        // la nappe est faite d'un faisceau qui balaie très vite : de fines stries qui partent de la source
+        float ang = atan (rel.x, rel.y);
+        float striae = 0.88 + 0.12 * sin (ang * 70.0 + 3.0 * noise (vec2 (ang * 6.0, uTime * 0.2)));
+        sheet += above * exp (-s * 1.7) * 0.55 * striae;
+        // le bord, vu par la tranche : une ligne très nette
+        acc.x += exp (-s * s / (px * px * 2.2)) * 1.4;
+        acc.y += exp (-abs (s) / 0.03) * 0.5;
+        acc.z += exp (-length (rel) / (3.0 * px));
+    }
+    else                         // TUNNEL : cône de lumière tourné vers le public, qui tourne lentement
+    {
+        vec2 o = vec2 (0.0, 0.06);
+        vec2 rel = p - o;
+        float r = length (rel);
+        float ang = atan (rel.x, rel.y);
+        // paroi du cône : lumière continue, striée par la fumée dans le sens des rayons
+        float rot = ang + uBeat * TAU / 64.0;
+        // bruit lu sur le cercle (cos, sin) : pas de couture, et il « coule » vers nous avec r
+        float streak = fbm (vec2 (cos (rot), sin (rot)) * 2.6 + vec2 (0.0, r * 0.9 - uTime * 0.22));
+        streak = 0.35 + 0.9 * streak * streak;
+        // le cône respire : son ouverture suit un balancier de 4 mesures
+        float open = 0.55 + 0.35 * (0.5 + 0.5 * swing (16.0, 0.0)) + 0.4 * uDrop;
+        float wall = exp (-abs (r - open) / (0.05 + 0.25 * r)) * smoothstep (0.02, 0.3, r);
+        sheet += wall * streak * 0.9;
+        // bord net du cône (là où il traverse la nappe de fumée la plus dense)
+        float edge = (r - open) / (px * (1.2 + 1.5 * open)); // pas de pow() : base négative = indéfini en GLSL
+        acc.x += exp (-edge * edge) * 0.6 * smoothstep (0.3, 1.1, streak);
+        acc.z += exp (-r / (3.0 * px));
+        // à chaque mesure, un anneau plus fin traverse le cône vers nous
+        float ph = fract (uBeat / 4.0);
+        float ringR = 0.05 + 2.2 * ph * ph;
+        sheet += exp (-abs (r - ringR) / (0.01 + 0.04 * ringR)) * 0.5 * (1.0 - ph) * streak;
+    }
+
+    // Couleur : une couleur pure de la palette (normalisée), la deuxième pour les accents
+    vec3 c1 = uAlt > 0.5 ? uCol2 : uCol1;
+    vec3 c2 = uAlt > 0.5 ? uCol1 : uCol2;
+    vec3 L = c1 / max (max (c1.r, c1.g), max (c1.b, 0.05));
+    vec3 L2 = c2 / max (max (c2.r, c2.g), max (c2.b, 0.05));
+    L = mix (L, L2, 0.5 * uDrop);
+
+    float pump = (0.85 + 0.25 * uMove + 0.5 * uDrop) * uEnv;
+    // On ne voit le faisceau que là où il y a de la fumée
+    float vis = 0.18 + 2.2 * hz;
+    float I = (acc.x * 2.4 * vis + acc.y * 0.4 * vis + sheet * vis * 0.6) * pump;
+    vec3 col = L * I;
+    // Cœur saturé : vire au blanc quand il est très intense (comme sur une photo)
+    col += vec3 (0.55) * max (acc.x * pump - 0.55, 0.0);
+    // Sortie des projecteurs : point blanc très net + petite lueur colorée
+    col += (vec3 (0.9) + 0.6 * L) * acc.z * 1.2 * uEnv;
+    // Fumée éclairée par l'ensemble du show : très discrète, plus forte au kick et sur le sub
+    col += L * hz * 0.06 * (0.4 + 0.6 * uSub + 0.8 * uFlash) * uEnv;
+    // Courbe douce : les intensités fortes saturent sans « brûler » en aplats
+    col = 1.0 - exp (-col * 1.25);
     gl_FragColor = vec4 (col * uGain, 1.0);
 }
 )";
@@ -503,6 +606,7 @@ uniform sampler2D uImgB;
 uniform vec2 uRes;
 uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
 uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
+uniform float uTint, uStrobe; // TINT : couleurs de la palette ; négatif du drop (clips)
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -566,7 +670,7 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
     }
     else if (fx < 3.5)     // GLITCH : tranches, blocs, RVB séparés
     {
-        float g = 0.15 + 0.85 * uMove + 0.3 * uHigh;
+        float g = 0.15 + 0.85 * uMove + 0.3 * uHigh + 0.45 * uBass; // plus fort sur les basses
         float row = floor (vUv.y * 28.0);
         float h = hash (vec2 (row, uSeed));
         p.x += (h - 0.5) * g * step (0.6, h) * 0.3;
@@ -649,6 +753,11 @@ void main()
     vec3 col = a;
     if (uMix < 0.999)
         col = mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    // TINT : la lumière de l'image (ou du clip) repeinte avec la palette, comme les lumières DMX
+    if (uTint > 0.001)
+        col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.25, uTint);
+    // Drop (clips) : négatif
+    col = mix (col, vec3 (1.0) - clamp (col, 0.0, 1.0), uStrobe);
     gl_FragColor = vec4 (col * uGain * 1.15, 1.0);
 }
 )";
@@ -757,24 +866,53 @@ varying vec2 vUv;
 uniform sampler2D uImg;
 uniform vec2 uRes;
 uniform float uAsp, uSize, uOpacity, uMove, uFlash, uTint;
-uniform vec3 uCol3;
+uniform float uMode;    // 0 BOX : dans un carré ; 1 SCREEN : plein écran, ajouté ; 2 MASK : plein écran, la scène à travers les clairs
+uniform float uPalTint; // TINT : couleurs de la palette
+uniform vec3 uCol1, uCol2, uCol3;
+
+vec3 pal (float t)
+{
+    t = clamp (t, 0.0, 1.0);
+    return t < 0.5 ? mix (uCol1 * 0.15, uCol1, t * 2.0) : mix (uCol1, mix (uCol2, uCol3, t * 2.0 - 1.0), t * 2.0 - 1.0);
+}
+
 void main()
 {
     float screenAsp = uRes.x / uRes.y;
     vec2 p = (vUv - 0.5) * vec2 (screenAsp, 1.0);
     p /= 1.0 + 0.07 * uMove;
-    // L'image tient dans un carré de côté uSize (en hauteur d'écran)
-    float h = uAsp >= 1.0 ? uSize / uAsp : uSize;
-    vec2 uv = vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5);
-    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    vec2 uv;
+    if (uMode < 0.5)
+    {
+        // L'image tient dans un carré de côté uSize (en hauteur d'écran)
+        float h = uAsp >= 1.0 ? uSize / uAsp : uSize;
+        uv = vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) discard;
+    }
+    else
+    {
+        // Plein écran, bords coupés (COVER)
+        float h = max (1.0, screenAsp / uAsp);
+        uv = clamp (vec2 (p.x / (h * uAsp) + 0.5, p.y / h + 0.5), 0.0, 1.0);
+    }
     float split = 0.004 * uMove;
     vec4 c = texture2D (uImg, uv);
     float r = texture2D (uImg, uv + vec2 (split, 0.0)).r;
     float b = texture2D (uImg, uv - vec2 (split, 0.0)).b;
     vec3 rgb = vec3 (r, c.g, b);
     rgb = mix (rgb, uCol3 * c.a, uTint);           // le logo (blanc) prend la couleur de la palette
+    float lum = dot (rgb, vec3 (0.299, 0.587, 0.114));
+    if (uPalTint > 0.001)
+        rgb = mix (rgb, pal (lum) * 1.2 * c.a, uPalTint);
     rgb *= 1.0 + 0.4 * uFlash;
-    gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié
+    if (uMode > 1.5)
+    {
+        // MASK : multiplie la scène (1 = visible, 0 = noir) ; OPACITY règle la force du masque
+        float m = smoothstep (0.03, 0.5, lum) * (1.0 + 0.4 * uFlash);
+        gl_FragColor = vec4 (mix (vec3 (1.0), vec3 (min (m, 1.0)), uOpacity), 1.0);
+    }
+    else
+        gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié (SCREEN : ajouté sans dépasser le blanc)
 }
 )";
 } // namespace prism::shaders

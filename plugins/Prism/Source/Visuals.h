@@ -9,6 +9,7 @@
 
 #include <array>
 #include <complex>
+#include <limits>
 #include <vector>
 
 namespace prism
@@ -223,7 +224,11 @@ private:
     void drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common);
 
     // LASERS
-    float laserSweep = 0.0f, laserCount = 8.0f;
+    // figure en cours, extinction entre deux figures, break (pas de kick), couleur qui mène
+    int laserPattern = 0, laserDropsSeen = 0, laserStep = 0;
+    long long laserPhrase = -1;
+    float laserCalm = 0.0f, laserAlt = 0.0f;
+    void updateLasers (double now);
 
     // RETRO : champ d'étoiles + polyèdre en fil de fer qui rebondit sur les bords de l'écran
     void buildRetro (float dt, float aspect, float speed, const Palette& pal);
@@ -260,8 +265,28 @@ private:
         std::unique_ptr<juce::OpenGLTexture> texture;
         float aspect = 1.0f;
         int lastUsedFrame = 0;
+        // Clip vidéo : tête de lecture (secondes), image envoyée à la carte graphique
+        double pos = 0.0;
+        int frame = 0, advancedFrame = -1, seenCut = 0, seenRestart = 0;
     };
+    /** Texture de l'image ; pour un clip, avance sa lecture (une fois par image rendue) et envoie l'image du moment. */
     GpuImage* textureFor (const std::shared_ptr<const PrismImage>& img);
+    // CLIPS : vitesse (TEMPO suit l'énergie : pompe au kick, ralenti au break, accélère à la montée),
+    // coupes au rythme (saut dans le clip), relance et négatif stroboscopique au drop
+    void updateClips (double now, float dt);
+    float clipRate = 1.0f, clipRise = 0.0f, clipStrobe = 0.0f;
+    double clipStep = 0.0, dropBeat = -1.0e9;
+    int clipCuts = 0, clipRestarts = 0;
+    long long lastCutBlock = std::numeric_limits<long long>::min();
+    // CAMERA : la dernière image de la caméra en direct, à la place des images du dossier.
+    // Avec CUT, l'image est figée et ne se rafraîchit qu'à chaque coupe (effet stop-motion au rythme).
+    void updateCamera();
+    GpuImage cameraImage;
+    int cameraSerialSeen = -1, cameraCutSeen = -1;
+    bool cameraOn = false;
+    /** Source affichée : la caméra si elle est allumée, sinon l'image n du dossier. */
+    GpuImage* sourceFor (int index);
+    bool isClip (int index) const noexcept { return index >= 0 && index < (int) glImages.size() && glImages[(size_t) index]->clip != nullptr; }
     void updateImageChoice (double now);
     std::map<juce::String, GpuImage> gpuImages;
     std::vector<std::shared_ptr<const PrismImage>> glImages;
@@ -279,6 +304,12 @@ private:
 
 public:
     std::atomic<int> shownImage { -1 }; // image affichée (vignette surlignée dans l'interface)
+    // CLIPS (tests) : image du clip affichée, vitesse de lecture, sauts, négatif du drop
+    std::atomic<int> clipFrameShown { -1 }, clipCutsShown { 0 };
+    std::atomic<float> clipRateShown { 1.0f }, clipStrobeShown { 0.0f };
+    std::atomic<double> clipDecodeMs { 0.0 }; // temps du dernier décodage d'image de clip
+    std::atomic<int> cameraFramesShown { 0 };    // images de la caméra envoyées à la carte graphique (tests)
+    std::atomic<bool> cameraShown { false };
     float mosaicTilesNow() const noexcept { return mosaicTilesShown.load(); } // MOSAIC : vignettes par côté (tests)
 
 private:

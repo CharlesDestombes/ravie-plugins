@@ -1,11 +1,18 @@
 #include "PluginProcessor.h"
+#include <ravie/KeyLink.h>
+
+#include <algorithm>
 #include "PluginEditor.h"
 
 #include <ravie/ui/EditorShell.h>
 
 namespace
 {
-const juce::StringArray chordChoices { "OFF", "MINOR", "MAJOR", "MIN7", "MAJ7", "SUS4", "POWER", "OCTAVES", "MIN9" };
+// Les 9 premiers ne bougent pas (index enregistré dans les projets). LEARNED = accord joué au clavier (LEARN),
+// IN KEY = accord de la gamme construit sur la note jouée (tonalité de STAB ou KEY LINK).
+const juce::StringArray chordChoices { "OFF", "MINOR", "MAJOR", "MIN7", "MAJ7", "SUS4", "POWER", "OCTAVES", "MIN9", "LEARNED", "IN KEY", "IN KEY 7TH" };
+constexpr int chordLearned = 9, chordInKey = 10, chordInKey7 = 11;
+const juce::StringArray keyChoices { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const std::vector<std::vector<int>> chordIntervals {
     { 0 }, { 0, 3, 7 }, { 0, 4, 7 }, { 0, 3, 7, 10 }, { 0, 4, 7, 11 }, { 0, 5, 7 }, { 0, 7, 12 }, { -12, 0, 12 }, { 0, 3, 7, 10, 14 },
 };
@@ -61,6 +68,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout StabAudioProcessor::createPa
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "vintage", 1 }, "Vintage", vintageChoices, 0));
     floatParam ("vel", "Velocity", { 0.0f, 1.0f }, 0.6f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; });
+    // Tonalité des accords IN KEY (ou celle d'Anthem avec KEY LINK)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "skey", 1 }, "Chord Key", keyChoices, 9));
+    StringArray scales;
+    for (int i = 0; i < ravie::keylink::numScales; ++i)
+        scales.add (ravie::keylink::scaleName (i));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sscale", 1 }, "Chord Scale", scales, 0));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "slink", 1 }, "Key Link", false));
     return layout;
 }
 
@@ -83,6 +97,11 @@ const std::vector<ravie::ui::FactoryPreset>& StabAudioProcessor::factoryPresets(
         { "8-BIT GABBER STAB", { { "source", 1 }, { "chord", 7 }, { "vintage", 4 }, { "decay", 200 }, { "sustain", 0 } } },
         { "TRANCE PLUCK", { { "source", 3 }, { "chord", 1 }, { "cutoff", 900 }, { "reso", 0.4f }, { "fenv", 0.6f }, { "fdecay", 160 }, { "decay", 250 },
                             { "sustain", 0 }, { "spread", 0.9f } } },
+        // Accords dans la tonalité : chaque touche blanche ou noire donne l'accord de la gamme (A mineur par défaut, ou KEY LINK)
+        { "IN KEY RAVE STABS", { { "source", 1 }, { "chord", 10 }, { "vintage", 2 }, { "decay", 300 }, { "sustain", 0 }, { "spread", 0.6f } } },
+        { "IN KEY 7TH ORGAN", { { "source", 0 }, { "chord", 11 }, { "vintage", 1 }, { "decay", 450 }, { "sustain", 0 }, { "spread", 0.5f } } },
+        { "IN KEY DUB CHORDS", { { "source", 5 }, { "chord", 10 }, { "cutoff", 1600 }, { "reso", 0.45f }, { "fenv", 0.4f }, { "fdecay", 140 },
+                                 { "decay", 280 }, { "sustain", 0 } } },
     };
     return presets;
 }
@@ -172,12 +191,15 @@ double StabAudioProcessor::voiceSemitones (const stab::Voice& v) const
 void StabAudioProcessor::noteOn (int key, float velocity, const stab::SamplePtr& sample)
 {
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    const auto& intervals = chordIntervals[(size_t) juce::jlimit (0, (int) chordIntervals.size() - 1, (int) get ("chord"))];
+    const int chord = learning.load() ? 0 : juce::jlimit (0, chordChoices.size() - 1, (int) get ("chord"));
+    const auto intervals = chordFor (chord, key);
     const float spread = get ("spread");
     const float velSens = get ("vel");
     const float vel = (1.0f - velSens) + velSens * velocity;
     const float chordGain = 1.0f / std::sqrt ((float) intervals.size());
     const int n = (int) intervals.size();
+    if (n == 0)
+        return;
     lastNote.store (key);
 
     for (int i = 0; i < n; ++i)
@@ -208,8 +230,77 @@ void StabAudioProcessor::noteOff (int key)
             v.release();
 }
 
+StabAudioProcessor::ChordNotes StabAudioProcessor::chordFor (int chord, int key) const
+{
+    ChordNotes out;
+    if (chord < chordLearned)
+    {
+        for (int x : chordIntervals[(size_t) juce::jlimit (0, (int) chordIntervals.size() - 1, chord)])
+            out.push_back (x);
+        return out;
+    }
+    if (chord == chordLearned)
+    {
+        const auto packed = learned.load();
+        const int count = (int) (packed & 0xffu);
+        for (int i = 0; i < count && i < maxLearnNotes; ++i)
+            out.push_back ((int) ((packed >> (8 * (i + 1))) & 0xffu));
+        if (out.empty())
+            out.push_back (0);
+        return out;
+    }
+    // IN KEY : la note jouée est ramenée dans la gamme, puis on empile une tierce sur deux de la gamme
+    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    ravie::keylink::Key k;
+    k.valid = true;
+    k.root = (int) get ("skey");
+    k.scale = juce::jlimit (0, ravie::keylink::numScales - 1, (int) get ("sscale"));
+    if (get ("slink") > 0.5f)
+        if (const auto linked = ravie::keylink::current(); linked.valid)
+            k = linked;
+    const int mask = ravie::keylink::scaleMasks[(size_t) k.scale];
+    auto inScale = [&] (int note) { return ((mask >> (((note - k.root) % 12 + 12) % 12)) & 1) != 0; };
+    const int root = ravie::keylink::snapToScale (key, k);
+    out.push_back (root - key);
+    const int wanted = chord == chordInKey7 ? 4 : 3;
+    int note = root, steps = 0;
+    while ((int) out.size() < wanted && note < root + 24)
+    {
+        ++note;
+        if (inScale (note) && (++steps % 2) == 0) // une note de la gamme sur deux : tierce, quinte, septième
+            out.push_back (note - key);
+    }
+    return out;
+}
+
 void StabAudioProcessor::handleMidi (const juce::MidiMessage& m, const stab::SamplePtr& sample)
 {
+    // LEARN : on retient les notes jouées ensemble ; quand toutes sont relâchées, l'accord est rangé dans LEARNED
+    if (learning.load() && m.isNoteOn())
+    {
+        if (learnCount < maxLearnNotes)
+            learnNotes[(size_t) learnCount++] = m.getNoteNumber();
+        ++learnHeld;
+    }
+    else if (learning.load() && m.isNoteOff() && learnHeld > 0 && --learnHeld == 0 && learnCount > 0)
+    {
+        std::sort (learnNotes.begin(), learnNotes.begin() + learnCount);
+        uint64_t packed = 0;
+        int count = 0;
+        for (int i = 0; i < learnCount; ++i)
+        {
+            const int interval = learnNotes[(size_t) i] - learnNotes[0];
+            if (interval > 60 || (i > 0 && learnNotes[(size_t) i] == learnNotes[(size_t) i - 1]))
+                continue;
+            packed |= (uint64_t) interval << (8 * (count + 1));
+            ++count;
+        }
+        learned.store (packed | (uint64_t) count);
+        learnCount = 0;
+        learning.store (false);
+        learnDone.store (true);
+    }
+
     if (m.isNoteOn())
         noteOn (m.getNoteNumber(), m.getFloatVelocity(), sample);
     else if (m.isNoteOff())
@@ -235,6 +326,11 @@ void StabAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const juce::SpinLock::ScopedTryLockType sl (userLock);
         if (sl.isLocked())
             audioUser = userSample;
+    }
+    if (learnRequest.exchange (false))
+    {
+        learnCount = learnHeld = 0;
+        learning.store (true);
     }
     const int source = (int) apvts.getRawParameterValue ("source")->load();
     const auto sample = source == stab::user ? audioUser : builtIns[(size_t) juce::jlimit (0, stab::user - 1, source)];
@@ -353,6 +449,18 @@ void StabAudioProcessor::clearUser()
     userVersion.fetch_add (1);
 }
 
+juce::String StabAudioProcessor::learnedText() const
+{
+    const auto packed = learned.load();
+    const int count = (int) (packed & 0xffu);
+    if (count == 0)
+        return "AUCUN";
+    juce::String t;
+    for (int i = 0; i < count && i < maxLearnNotes; ++i)
+        t << (i > 0 ? " " : "") << (int) ((packed >> (8 * (i + 1))) & 0xffu);
+    return t;
+}
+
 juce::String StabAudioProcessor::getUserName() const
 {
     const juce::SpinLock::ScopedLockType sl (userLock);
@@ -363,6 +471,7 @@ void StabAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
     state.setProperty ("preset", presetIndex.load(), nullptr);
+    state.setProperty ("learned", juce::String::toHexString ((juce::int64) learned.load()), nullptr);
     {
         // Ton sample voyage avec la session et les presets .ravie
         const juce::SpinLock::ScopedLockType sl (userLock);
@@ -380,6 +489,9 @@ void StabAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
         return;
     auto state = juce::ValueTree::fromXml (*xml);
     presetIndex.store ((int) state.getProperty ("preset", -1));
+    if (state.hasProperty ("learned"))
+        learned.store ((uint64_t) state.getProperty ("learned").toString().getHexValue64());
+    state.removeProperty ("learned", nullptr);
     const auto b64 = state.getProperty ("userData").toString();
     juce::MemoryBlock mb;
     if (b64.isNotEmpty() && mb.fromBase64Encoding (b64))

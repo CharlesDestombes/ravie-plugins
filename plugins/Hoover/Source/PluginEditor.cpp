@@ -136,6 +136,21 @@ HooverAudioProcessorEditor::HooverAudioProcessorEditor (HooverAudioProcessor& p)
     trillChoice.attach (*this, s, "trill", "TRILL");
     attachAll (moreKnobs, { { "lfo2hz", "RATE" }, { "lfo2amt", "AMOUNT" }, { "lfofm", "LFO>FM" }, { "pwenv", "ENV>WIDTH" }, { "trillst", "INTERVAL" } });
     linkToggle.attach (*this, s, "link", "KEY LINK");
+    osc2WaveChoice.attach (*this, s, "osc2wave", "WAVE");
+    chordChoice.attach (*this, s, "chord", "CHORD");
+    lfoTrigChoice.attach (*this, s, "lfotrig", "LFO TRIG");
+    delayTimeChoice.attach (*this, s, "dlytime", "DELAY");
+    attachAll (osc2Knobs, { { "osc2lvl", "LEVEL" }, { "osc2oct", "OCTAVE" }, { "osc2semi", "SEMI" }, { "osc2fine", "FINE" } });
+    attachAll (extraKnobs, { { "penv", "ENV>PITCH" }, { "fdrive", "FLT DRIVE" }, { "velcut", "VEL>CUT" } });
+    attachAll (fxKnobs, { { "dlyfb", "FEEDBACK" }, { "dlymix", "DLY MIX" }, { "revsize", "SIZE" }, { "revmix", "REV MIX" } });
+    osc2Knobs[0].slider.setTooltip ("Niveau de la 2e couche d'oscillateurs (OFF = son d'origine). Une octave dessous = le gros hoover");
+    osc2WaveChoice.box.setTooltip ("Forme de l'OSC 2 : SAW, HOOVER, PULSE (suit WIDTH) ou SQUARE");
+    chordChoice.box.setTooltip ("Une touche joue un accord : octave, quinte, mineur, majeur... (marche aussi en MONO / LEGATO, avec glide)");
+    lfoTrigChoice.box.setTooltip ("KEY : le LFO repart du debut a chaque nouvelle note (LFO en FREE seulement)");
+    extraKnobs[0].slider.setTooltip ("L'enveloppe de modulation tire la hauteur : + monte, - plonge (whoop, zap)");
+    extraKnobs[1].slider.setTooltip ("Sature le son avant le filtre : la resonance crie plus, le bas grossit");
+    extraKnobs[2].slider.setTooltip ("Velocite vers le filtre : jouer doucement assombrit, fort = la coupure reglee");
+    delayTimeChoice.box.setTooltip ("Delay ping-pong cale sur le tempo (1/8D = le pointe classique)");
     lfo2DestChoice.box.setTooltip ("Ce que module le LFO 2 : hauteur, filtre, largeur d'impulsion, sync ou FM");
     wheelChoice.box.setTooltip ("Ce que fait la molette de modulation : vibrato, ouverture du filtre, sync ou FM");
     pressChoice.box.setTooltip ("Ce que fait l'aftertouch (pression sur les touches, Push) : vibrato, filtre, sync ou FM");
@@ -208,7 +223,7 @@ HooverAudioProcessorEditor::HooverAudioProcessorEditor (HooverAudioProcessor& p)
 
     refreshPresetBox();
     startTimerHz (10);
-    setSize (1560, 806);
+    setSize (1560, 948);
 }
 
 HooverAudioProcessorEditor::~HooverAudioProcessorEditor()
@@ -237,6 +252,11 @@ void HooverAudioProcessorEditor::timerCallback()
     lfoKnobs[0].setActive ((int) processor.apvts.getRawParameterValue ("lforate")->load() == 0);
     moreKnobs[0].setActive ((int) processor.apvts.getRawParameterValue ("lfo2rate")->load() == 0);
     moreKnobs[4].setActive ((int) processor.apvts.getRawParameterValue ("trill")->load() > 0);
+    const bool osc2On = processor.apvts.getRawParameterValue ("osc2lvl")->load() > 0.005f;
+    for (int i = 1; i < 4; ++i)
+        osc2Knobs[(size_t) i].setActive (osc2On);
+    fxKnobs[0].setActive (processor.apvts.getRawParameterValue ("dlymix")->load() > 0.005f);
+    fxKnobs[2].setActive (processor.apvts.getRawParameterValue ("revmix")->load() > 0.005f);
     oscKnobs[1].setActive (processor.apvts.getRawParameterValue ("shape")->load() > 0.02f);
     oscKnobs[2].setActive (processor.apvts.getRawParameterValue ("shape")->load() > 0.02f);
     driveKnobs[1].setActive (processor.apvts.getRawParameterValue ("drive")->load() > 0.005f);
@@ -261,6 +281,9 @@ void HooverAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, lfo2Panel.toFloat(), "LFO 2");
     drawPanel (g, matrixPanel.toFloat(), "MOD+");
     drawPanel (g, perfPanel.toFloat(), "PERFORM");
+    drawPanel (g, osc2Panel.toFloat(), "OSC 2");
+    drawPanel (g, extraPanel.toFloat(), "CHORD / MOD");
+    drawPanel (g, fxPanel.toFloat(), "DELAY / REVERB");
 
     // Aide sous les dés
     auto hint = soundPanel.reduced (22, 10).removeFromBottom (18);
@@ -401,5 +424,34 @@ void HooverAudioProcessorEditor::resized()
         moreKnobs[4].setBounds (r.removeFromLeft (kw));
         r.removeFromLeft (16);
         linkToggle.button.setBounds (r.removeFromLeft (130).withSizeKeepingCentre (130, 28));
+    }
+    area.removeFromTop (10);
+
+    // --- OSC 2, accords et modulations en plus, effets ------------------------------
+    auto rowE = area.removeFromTop (rowH);
+    osc2Panel = rowE.removeFromLeft (44 + 120 + 4 * kw);
+    {
+        auto r = panelInner (osc2Panel);
+        osc2WaveChoice.setBounds (r.removeFromLeft (120).reduced (4, 0).withTrimmedTop (20));
+        layoutKnobs (r, osc2Knobs, kw);
+    }
+    rowE.removeFromLeft (10);
+    extraPanel = rowE.removeFromLeft (44 + 2 * 130 + 3 * kw);
+    {
+        auto r = panelInner (extraPanel);
+        for (auto* c : { &chordChoice, &lfoTrigChoice })
+            c->setBounds (r.removeFromLeft (130).reduced (4, 0).withTrimmedTop (20));
+        layoutKnobs (r, extraKnobs, kw);
+    }
+    rowE.removeFromLeft (10);
+    fxPanel = rowE;
+    {
+        auto r = panelInner (fxPanel);
+        delayTimeChoice.setBounds (r.removeFromLeft (120).reduced (4, 0).withTrimmedTop (20));
+        fxKnobs[0].setBounds (r.removeFromLeft (kw));
+        fxKnobs[1].setBounds (r.removeFromLeft (kw));
+        r.removeFromLeft (24);
+        fxKnobs[2].setBounds (r.removeFromLeft (kw));
+        fxKnobs[3].setBounds (r.removeFromLeft (kw));
     }
 }

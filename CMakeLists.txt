@@ -35,6 +35,8 @@ add_subdirectory(plugins/Grind)
 add_subdirectory(plugins/Stab)
 add_subdirectory(plugins/Orbit)
 add_subdirectory(plugins/Surge)
+add_subdirectory(plugins/Pump)
+add_subdirectory(plugins/SurgeFx)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)
@@ -53,6 +55,7 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-stab)
     add_subdirectory(tools/render-orbit)
     add_subdirectory(tools/render-surge)
+    add_subdirectory(tools/render-pump)
 
     # Tous les outils d'un coup (utilisé par la CI de non-régression audio) :
     # cmake --build build --target ravie_tools
@@ -60,5 +63,5 @@ if(RAVIE_BUILD_TOOLS)
     add_dependencies(ravie_tools
         Acid303Render AcidFilterRender RiftRender HammerRender ShredRender StrobeRender
         AnthemRender VerdictRender HooverRender EuclideRender PrismRender
-        GrindRender StabRender OrbitRender SurgeRender)
+        GrindRender StabRender OrbitRender SurgeRender PumpRender)
 endif()

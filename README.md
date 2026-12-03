@@ -11,15 +11,17 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Hammer** | HAMMER - Kick Crafter | Instrument | Générateur de kick gabber / hardcore : pitch, queue, click, distorsions, couche d'attaque importée, rumble, dé par style, export WAV |
 | **Shred** | SHRED - Vocal Chopper | Effet | Découpe d'acapella selon les transitoires + rafales (chop / roll / tape stop) calées sur le tempo, jouable au clavier MIDI |
 | **Strobe** | STROBE - Trance Gate | Effet | Trance gate 32 pas (niveaux, ratchets, probabilités, swing, ping-pong, gate au-dessus d'une fréquence) + pump dessiné ou en sidechain |
-| **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré |
-| **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 5 distorsions, chorus, 22 sons d'usine par style + dés |
+| **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré (trance gate, delay, reverb, 8 réglages d'usine) |
+| **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, OSC 2 en couche, accords sur une touche, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 6 filtres, 5 distorsions, chorus, delay et reverb, 30 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette ; ou le flux en direct d'une webcam / carte d'acquisition), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
 | **Orbit** | ORBIT - Delay + Reverb | Effet | Délai calé (ping-pong, transposition en spirale, wow) + réverbe FDN (shimmer, freeze), phaser calé sur les mesures, ducking : l'espace des breaks trance |
 | **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère ou dessiné sur une grille de 16 pas, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
+| **Pump** | PUMP - Sidechain Compressor | Effet | Compresseur sidechain complet : entrée sidechain (kick d'une autre piste) ou la piste elle-même, filtre de détection + écoute, lookahead, ducking dessiné rejoué au tempo / à chaque note MIDI / à chaque kick, 3 bandes (creuser seulement le grave), mix parallèle, réduction de gain affichée en direct, 12 réglages d'usine |
+| **Surge FX** | SURGE FX - Build-up | Effet | Le build-up appliqué à ta piste : passe-haut qui monte, réverbe qui noie, hachage qui accélère et blanc avant le drop, calé sur les phrases comme Surge |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -53,6 +55,8 @@ comment en tirer le meilleur.
 - [Stab](#stab--stabs-et-voix-rave-années-90)
 - [Orbit](#orbit--délai-et-réverbe-psychédéliques)
 - [Surge](#surge--riser-calé-sur-le-tempo)
+- [Pump](#pump--compresseur-sidechain)
+- [Surge FX](#surge-fx--build-up-sur-ta-piste)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -67,6 +71,13 @@ mémorisés à rappeler d'un clic ou d'une automation), fais une **prise** en li
 1080p, 4K, vertical 9:16 pour Reels / TikTok ou carré, à 30 ou 60 images par seconde, son
 compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vidéo).
 
+### Nouveau : Pump, le compresseur sidechain
+
+- **[Pump](#pump--compresseur-sidechain)** : le kick d'une autre piste creuse la basse et les
+  nappes (vrai sidechain), ou une courbe de ducking dessinée rejouée au tempo, à chaque note
+  MIDI ou à chaque kick. Seuil, ratio, knee, attaque, relâchement, lookahead, filtre de
+  détection, 3 bandes pour ne creuser que le grave, mix parallèle.
+
 ### Quatre nouveaux plugins
 
 - **[Grind](#grind--distorsion-hardcore-multibande)** : distorsion hardcore en 3 bandes, pour
@@ -77,6 +88,44 @@ compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vid�
   et freeze, phaser et ducking pour les breaks trance.
 - **[Surge](#surge--riser-calé-sur-le-tempo)** : la montée avant le drop, toute seule à la fin
   de chaque phrase, avec l'impact pile sur le premier temps.
+
+### Deuxième vague d'améliorations (12 plugins)
+
+- **Acid303** : 10 réglages d'usine (son + ligne acid) dans le bandeau ; 4 couleurs de
+  saturation (**SOFT, OVERDRIVE, FUZZ, TUBE**) ; **SWEEP** : le cutoff monte et descend tout
+  seul sur 1 à 16 mesures (UP, DOWN, UP-DOWN), calé sur Ableton.
+- **AcidFilter** et **Shred** : réglages d'usine (10 pour AcidFilter, 9 pour Shred).
+- **Shred** : **GESTE** façon Stutter Edit : maintiens F (montée) ou F# (descente), ou le
+  bouton à l'écran, et la syllabe se répète de plus en plus vite en montant (ou ralentit en
+  descendant) pendant 1/2 à 4 mesures, avec un filtre qui suit.
+- **Surge** : **WHICH DROPS** choisit les phrases qui montent (sauter l'intro, une phrase sur 2
+  ou sur 4, ou couper l'automatique) ; **FALL** : une descente (souffle qui se ferme et sub qui
+  plonge) juste après l'impact.
+- **Surge FX** (nouveau plugin, effet) : la même montée calée sur les phrases, mais appliquée à
+  ta piste : passe-haut qui grimpe, réverbe qui noie, hachage qui accélère, blanc avant le drop.
+- **Euclide** : groupes de coupure **CHOKE A / B / C** (une piste coupe les autres du même
+  groupe ; le charley fermé coupait déjà l'ouvert) ; clic droit sur un pas : **vélocité**
+  (douce / moyenne / forte) et **chance** (75, 50, 25 %).
+- **Orbit** : **LOW CUT** sur la réverbe, ducking par l'entrée **SIDECHAIN** (le kick), délai
+  libre en millisecondes (**MS**), décalage gauche / droite (**L/R OFFSET**), **WIDTH**.
+- **Grind** : **DRIVE MOD** : le drive suit l'enveloppe du son ou un LFO calé (1/16 à 4
+  mesures), sur toutes les bandes ou une seule ; correction : **LISTEN** n'est plus pollué par
+  le son sec quand MIX est sous 100 %.
+- **Stab** : **LEARN** : joue un accord au clavier, Stab le retient (accord LEARNED) ; accords
+  **IN KEY** et **IN KEY 7TH** construits dans la tonalité choisie ou celle de KEY LINK.
+- **Strobe** : le gate peut aussi piloter le **PAN** (le son saute d'un côté à l'autre) ou le
+  **CRUSH** (bitcrush quand le gate est fermé).
+- **Verdict** : page **KICK / BASS** : mets Verdict sur la basse, envoie le kick dans son
+  entrée sidechain, et il montre où les deux se marchent dessus entre 30 et 320 Hz, avec la
+  correction à faire.
+- **Rift** : **MORPH AUTO** fait glisser A vers B (ou A et retour) sur 4, 8 ou 16 mesures.
+- **Hoover** : **OSC 2** en couche, accords sur une touche (**CHORD**), filtres **NOTCH** et
+  **BP24**, saturation du filtre, vélocité vers le filtre, enveloppe vers la hauteur, LFO relancé
+  à chaque note, **delay** et **reverb**, 8 nouveaux sons d'usine.
+- **Anthem** : **TRANCE GATE** (9 motifs), **delay** et **reverb**, nombre de scies, résonance,
+  sous-oscillateur, largeur, accords **9TH / 6TH**, 5 nouvelles grilles, 8 réglages d'usine.
+- **Prism** : tes **clips vidéo** (MP4, MOV) dans le dossier d'images, la **caméra en direct**
+  (webcam, carte d'acquisition), et une scène **LASERS** refaite façon vrai show de club.
 
 ### KEY LINK : une tonalité pour tous les plugins
 
@@ -558,7 +607,7 @@ KEY + SCALE + PROGRESSION ──► accords (TYPE, OCTAVE, VOICE LEAD, OPEN, BAS
               │                OCTAVES, GATE)           │
               └─────── SWING, STRUM, HUMAN ─────────────┘
                                    │
-                      sortie MIDI ──┴──► supersaw intégré (24 voix × 7 scies)
+                      sortie MIDI ──┴──► supersaw intégré (24 voix × 3 à 9 scies) ──► GATE ──► DELAY / REVERB
 ```
 
 ### Ce qui se passe
@@ -577,17 +626,36 @@ KEY + SCALE + PROGRESSION ──► accords (TYPE, OCTAVE, VOICE LEAD, OPEN, BAS
 - **LIFT** monte toutes les notes de 1 à 4 demi-tons : le changement de tonalité du dernier
   refrain. Automatise-le au bon endroit.
 - **L'arpège** parcourt les notes de l'accord courant (UP, DOWN, UP/DOWN, RANDOM, ordre de
-  l'accord) sur OCTAVES octaves.
+  l'accord, PEDAL, OUT-IN) sur OCTAVES octaves.
 - **Le supersaw** : 7 dents de scie désaccordées par voix (DETUNE règle l'écart), un filtre
   (TONE) et une enveloppe de PLUCK à PAD. Mets SYNTH à OFF pour n'utiliser que le MIDI.
 - **DRAG MIDI** ne « devine » pas le clip : il fait jouer une copie d'Anthem hors temps réel
   et enregistre ce qu'elle produit. Le clip contient donc exactement ce que tu entends,
   swing, strum et humanisation compris.
 
+### Ajouts (décembre 2026)
+
+Tous neutres par défaut : un projet existant sonne exactement pareil.
+
+- **Réglages d'usine** (menu en haut à droite) : 8 styles complets (EURODANCE PLUCK,
+  TRANCE GATE PAD, HANDS UP LEAD, EPIC SUPERSAW, RAVE STABS, GALLOP POWER, PEDAL ARP,
+  AMBIENT DROP). Ils gardent ta tonalité, LIFT, KEY LINK, CAPTURE et le volume SYNTH.
+- **Accords** : types 9TH et 6TH ; 5 grilles de plus (rangées après CUSTOM pour que les
+  anciens projets gardent la leur) ; rythmes GALLOP, SYNCOPE, HALF.
+- **Arpège** : modes PEDAL (la note grave revient entre chaque note) et OUT-IN (grave,
+  aigu, puis vers le milieu) ; vitesses 1/4 et 1/8T (pas de swing en triolets).
+- **Supersaw** : SAWS (3, 5, 7 ou 9 scies, volume compensé), RESO (filtre résonant),
+  SUB (sinus une octave sous la note), WIDTH (largeur stéréo).
+- **TRANCE GATE** : le son est haché en doubles-croches selon un motif (16THS, 8THS,
+  OFFBEAT, TRANCE A, 3-3-2, GALLOP, STUTTER, BUILD), DEPTH règle la profondeur.
+- **DELAY** ping-pong calé sur le tempo (1/8D par défaut) et **REVERB**, en envoi.
+  Le MIDI de sortie ne change pas : ces effets ne concernent que le supersaw intégré.
+
 ### Astuces
 
 - Eurodance express : i–VI–III–VII, RHYTHM OFFBEAT, ARP 1/16 UP sur 2 octaves, OUTPUT
   CHORDS + ARP, DETUNE haut, LIFT +1 sur le dernier refrain.
+- Pad trance : réglage TRANCE GATE PAD, ou SHAPE à PAD + TRANCE GATE 3-3-2 + REVERB.
 
 ---
 
@@ -639,6 +707,16 @@ d'autres systèmes. Il ne modifie jamais le son exporté.
   Ableton. Joue la track une fois en entier : tu vois les drops, les breaks, et l'écart
   entre le passage le plus fort et le plus calme.
 
+### Kick contre basse (page KICK / BASS)
+
+Mets Verdict sur la piste de la basse et, dans la section *Sidechain* du plugin, choisis la
+piste du kick. Le grave (30 à 320 Hz) est coupé en 12 bandes ; dans chacune, Verdict suit les
+deux sons et mesure la part du temps où ils remplissent la bande **ensemble et au même
+niveau** (moyenne sur environ 3 s). Les barres rouges montrent ces conflits : sous 35 %,
+chacun a sa place ; au-dessus de 60 %, le kick perd son impact. Le texte nomme la bande la
+plus encombrée, dit qui domine et propose la correction (sidechain avec PUMP, creux d'EQ,
+basse à l'octave).
+
 ### Écouter ailleurs, sans risque
 
 - **SYSTEMS** : téléphone, laptop, écouteurs, voiture, bluetooth, sono de club, cube, faible
@@ -661,15 +739,16 @@ d'une sync, d'une FM, d'un filtre, d'une saturation et d'un chorus.
 ```
 note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement) + LFO + bend
                  │
-   UNISON (1 à 7 oscillateurs désaccordés, étalés en stéréo)
+   CHORD (1 à 4 notes par touche) × UNISON (1 à 7 oscillateurs désaccordés, étalés en stéréo)
      forme SHAPE : SAW ── HOOVER ── PULSE   (+ PWM, SYNC x1..x8, FM x0.5..x7)
+   + OSC 2 (couche SAW / HOOVER / PULSE / SQUARE, OCTAVE, SEMI, FINE)
    + SUB (carré -1 / -2 oct) + NOISE
                  │
-   FILTRE (LP24 ladder, LP12, BP, HP) ◄── MOD ENV, KEY, LFO
+   FLT DRIVE ──► FILTRE (LP24 ladder, LP12, BP, HP, NOTCH, BP24) ◄── MOD ENV, KEY, LFO, VEL>CUT
                  │
    AMP (ADSR, vélocité)
                  │  ┌──────────── suréchantillonnage ×2 ────────────┐
-   somme des voix ──► DRIVE (SOFT, HARD, FOLD, RECT, CRUSH) ──► TONE ──► CHORUS ──► LEVEL + OUTPUT
+   somme des voix ──► DRIVE (SOFT, HARD, FOLD, RECT, CRUSH) ──► TONE ──► CHORUS ──► DELAY ──► REVERB ──► LEVEL + OUTPUT
 ```
 
 ### Ce qui se passe
@@ -685,6 +764,21 @@ note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement
   beaucoup plus haut (le zap), puis la ramène à sa hauteur. **FALL** la fait plonger pendant
   le relâchement. En **LEGATO**, une note liée ne relance pas les enveloppes : la mélodie coule
   et GLIDE glisse entre les notes.
+- **OSC 2** ajoute une 2e couche d'oscillateurs (jusqu'à 3, désaccordés comme l'unison et
+  placés à l'opposé dans le champ stéréo) décalée de -2 à +2 octaves, ±12 demi-tons et ±50
+  centièmes. Une octave dessous en HOOVER, c'est le hoover « gros ». Sans sync ni FM : la
+  couche reste propre sous un OSC 1 qui crie. LEVEL à OFF = le son d'origine.
+- **CHORD** fait jouer un accord à chaque touche (OCT, -OCT, 5TH, 5TH+OCT, MIN, MAJ, MIN7,
+  SUS4, MIN+OCT). L'accord vit dans une seule voix : il marche en MONO et en LEGATO, et glisse
+  en entier avec GLIDE. Avec un accord, l'unison est réduit pour rester à 14 oscillateurs
+  par voix (7 pour 2 notes, 4 pour 3 notes, 3 pour 4 notes).
+- **CHORD / MOD** : ENV>PITCH fait tirer la hauteur par MOD ENV (+ monte, − plonge),
+  FLT DRIVE sature avant le filtre (la résonance crie plus), VEL>CUT assombrit les notes
+  jouées doucement, LFO TRIG KEY relance le LFO à chaque nouvelle note (LFO en FREE).
+  Filtres en plus : NOTCH (un trou à la coupure, qui bouge avec l'enveloppe) et BP24 (deux
+  passe-bandes en série, plus étroit et nasal).
+- **DELAY / REVERB** : delay ping-pong calé sur le tempo (1/16 à 1/2, dont 1/8D) et
+  réverbération, tous deux en envoi (le son sec reste entier). MIX à OFF = rien n'est calculé.
 - **SYNC** relance l'oscillateur à chaque cycle d'un oscillateur maître invisible : le timbre
   « crie ». Modulée par MOD ENV ou par le LFO, elle donne les screech et les alarmes.
   **FM** module la phase par un sinus (rapport FM RATIO) : grain métallique.
@@ -704,6 +798,8 @@ note MIDI ──► hauteur : GLIDE + START/TIME (whoop) + FALL (au relâchement
   automatise le pitch bend vers le bas en fin de phrase.
 - Screech gabber : SCREECH, monte FM et descends CUTOFF en BP pour le rendre plus nasal.
 - Alarme : ALARM, LFO SQUARE en 1/8 avec > PITCH à 5 demi-tons (la quarte qui alterne).
+- Stab rave en accord : RAVE CHORD STAB ou MINOR HOOVER STAB, une seule touche par accord.
+- Gros hoover : OCTAVE HOOVER, ou n'importe quel hoover avec OSC 2 en HOOVER à -1 octave.
 
 ---
 
@@ -854,7 +950,8 @@ fermeture du projet).
 ### Les LOOKS
 
 Un look mémorise toute une mise en scène : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
-IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité), TEXT OVER et TEXT LINE.
+IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité, son mélange), TEXT OVER, TEXT LINE,
+BANDS, MOSAIC, CLIPS (SPEED, CUT), TINT et CAMERA.
 
 - **Clic** sur un emplacement vide : il mémorise ce qu'on voit et devient actif. Clic sur un
   look : il s'active (re-clic : OFF).
@@ -866,6 +963,37 @@ IMAGE FX, CHANGE, FIT, IMAGE, OVERLAY (et sa taille, son opacité), TEXT OVER et
   par-dessus n'importe quel look.
 - Le paramètre **LOOK** (OFF, LOOK 1 à 8) s'automatise ; cliquer sur un look pendant
   l'enregistrement d'automation d'Ableton l'enregistre aussi.
+
+### Les clips vidéo
+
+Le dossier d'images accepte aussi des **clips MP4, MOV, M4V, WMV, AVI** (lus par Media Foundation
+sous Windows, AVFoundation sur Mac, sans rien installer ; les vidéos de téléphone filmées en hauteur
+sont redressées). Chaque clip est lu en tâche de fond, réduit à 854 px, 30 images/s et 30 s au plus,
+et gardé en JPEG en mémoire (environ 1 Mo par seconde, 1,2 Go au plus pour tout le dossier) ; une
+image n'est décodée qu'au moment de l'afficher (2 à 3 ms). Un clip se comporte comme une image :
+mêmes IMAGE FX, CHANGE, SHOW, calque. Ligne **CLIPS** :
+
+- **SPEED** : TEMPO (vitesse normale qui pompe sur chaque kick, ralenti à 0,3x quand le kick
+  s'arrête, puis accélère avec les aigus de la montée), 1X, 1/2X, 2X, BOUNCE (une mesure en avant,
+  une en arrière).
+- **CUT** : saut à l'un des 8 repères du clip sur chaque KICK, chaque temps, chaque mesure ou
+  toutes les 4 mesures (tirage identique à chaque export).
+- **Au drop** : le clip repart du début, en négatif pendant un temps (double croches sans
+  FLASH SAFE, un seul coup adouci avec).
+- **TINT** (images et clips) : la lumière de l'image repeinte avec la palette.
+- Le menu du calque : **BOX** (cadre), **SCREEN** (plein écran, ajouté à la scène), **MASK** (la scène
+  n'apparaît qu'à travers les clairs de l'image). TRAILS donne des traînées tournantes sur les clips,
+  GLITCH réagit plus fort aux basses.
+
+### La caméra en direct
+
+Le bouton **CAMERA** (panneau IMAGES / CLIPS) remplace les images du dossier par le flux d'une
+webcam ou d'une carte d'acquisition HDMI / USB (vue comme une webcam), dans la scène IMAGE et le
+calque, avec tous les effets. Windows : CameraDevice de JUCE (DirectShow, `JUCE_USE_CAMERA`) ;
+Mac : AVFoundation (`CameraMac.mm`, autorisation caméra demandée au premier lancement). Dans le
+VST3 sur Mac, la caméra est coupée (Ableton n'a pas l'autorisation caméra). Avec **CUT**, l'image
+est figée entre deux coupes (stop-motion au rythme). CAMERA fait partie des looks ; l'export MP4
+montre les images du dossier à la place.
 
 Autres nouveaux réglages : **HUE** fait tourner toutes les couleurs de la palette, **FADE**
 fond toute l'image au noir, **IMAGE** (AUTO ou 1 à 64) impose une image du dossier, et le
@@ -884,6 +1012,7 @@ son ─────────────────────────�
                                    │  (atomiques, lus à chaque image)
                                    ▼
   dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
+  clips vidéo ──► décodés (Media Foundation / AVFoundation), 854 px, JPEG en mémoire ──┤
                                                                    ▼
   carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT / FRACTAL)
       + calque (image ou logo) + texte libre par-dessus
@@ -1219,6 +1348,85 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 
 ---
 
+## Pump — compresseur sidechain
+
+**En une phrase :** Pump baisse le son d'une piste quand le kick frappe (ou quand une courbe
+dessinée le dit), pour que basse et nappes laissent la place au kick et « pompent » au tempo.
+C'est aussi un compresseur complet pour une piste ou un bus.
+
+```
+ piste ──────────────────► retard (LOOKAHEAD) ─► [ 3 bandes : LOW / MID / HIGH ] ─► MAKEUP ─► MIX ─► OUTPUT
+                                                       ▲ réduction de gain (dB)
+ sidechain (kick) ─┐                                   │   × part de chaque bande
+  ou la piste    ──┴► HPF / LPF ─► PEAK / RMS ─► seuil / ratio / knee ─► attaque / relâchement ─┐
+                       (LISTEN)                                                                ├─► somme
+ tempo / note MIDI / kick détecté ─► courbe dessinée (RATE, DEPTH) ────────────────────────────┘
+```
+
+### Ce qui se passe
+
+- **SOURCE** : ce qui fait réagir le compresseur. **AUTO** (défaut) prend l'entrée sidechain
+  dès qu'un son y arrive, sinon la piste elle-même ; **INPUT** et **SIDECHAIN** forcent l'un
+  ou l'autre. L'en-tête de l'affichage dit ce qui est utilisé (« SIDECHAIN (AUCUN SIGNAL) » si
+  le sidechain est choisi mais muet). Brancher le kick : déplie le plugin dans Ableton
+  (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick.
+- **Compresseur** : au-dessus de **THRESHOLD**, chaque dB en trop n'en donne plus que
+  1/**RATIO** (à fond : LIMIT). **KNEE** arrondit le passage autour du seuil. **ATTACK** et
+  **RELEASE** règlent la vitesse de la compression : attaque courte + relâchement de 100 à
+  250 ms = le pompage classique. **PEAK** réagit à chaque crête (kick), **RMS** au volume moyen
+  (bus). **MAKEUP** rend le volume perdu.
+- **LOOKAHEAD** (0 à 10 ms) retarde le son pour que la compression soit déjà là quand
+  l'attaque arrive. Ableton compense ce retard tout seul.
+- **DETECTOR** : **HPF** et **LPF** filtrent seulement le signal qui déclenche (pas le son).
+  LPF vers 150 Hz = ne réagir qu'au kick d'une boucle de batterie. **LISTEN** fait entendre ce
+  signal filtré pour le régler.
+- **DUCK** : une courbe de volume dessinée (glisser les points, clic = ajouter, double-clic =
+  supprimer, ou une forme du menu **SHAPE** : CLASSIC, HARD, SMOOTH, LATE, BOUNCE, SAW, GATE),
+  qui dure **RATE** (1/16 à 1 mesure) et creuse jusqu'à **DEPTH**. **TRIGGER** dit quand elle
+  repart : **TEMPO** (en boucle, calée sur Ableton, sans rien brancher), **MIDI** (à chaque
+  note reçue : envoie un clip MIDI de kicks), **KICK** (à chaque coup qui dépasse **KICK THR**
+  sur le signal de détection). Le ducking s'ajoute au compresseur ; mets RATIO à 1 pour
+  n'avoir que la courbe.
+- **MULTIBAND** coupe le son en 3 bandes (filtres Linkwitz-Riley : sans réduction, le son
+  ressort à l'identique). **LOW / MID / HIGH** disent quelle part de la réduction chaque bande
+  prend : 100 % / 25 % / 0 % = la basse se creuse sous le kick, les aigus restent fixes.
+- **MIX** mélange son d'origine et son compressé (compression parallèle).
+- **L'affichage** fait défiler l'entrée (gris), la sortie (violet) et la réduction de gain
+  (ligne violette qui descend du haut) sur ~4 s, avec le seuil en pointillé. À droite : la
+  courbe de transfert (le point blanc = le niveau détecté en ce moment) et les mètres IN /
+  GR / OUT.
+
+### Astuces
+
+- Le sidechain classique : **KICK SIDECHAIN** sur la basse, le kick en sidechain.
+- Pas envie de brancher quoi que ce soit : **PUMP 1/4** (courbe calée sur le tempo).
+- Garder les aigus de la nappe : **BASS ONLY** (seul le grave se creuse).
+- Kick dans une boucle de batterie : **KICK TRIGGER**, LPF bas, ajuste KICK THR.
+- Psytrance : **PSY ROLL** (creux à la double-croche, sur le grave seulement).
+- Bus de batterie : **BUS GLUE** ; compression parallèle « New York » : **NY PARALLEL**.
+
+---
+
+## Surge FX — build-up sur ta piste
+
+**En une phrase :** Surge FX fait monter la tension sur la piste où il est inséré (ton lead,
+tes accords, le bus entier) pendant les dernières mesures de chaque phrase, puis rend le son
+intact pile sur le drop.
+
+- **Quand** : mêmes règles que Surge. En AUTO, la montée remplit les RISE LENGTH dernières
+  mesures de chaque phrase ; **SKIP**, **EVERY** et **ARMED** choisissent les phrases
+  concernées. En MIDI NOTE, une note tenue lance la montée.
+- **HP TO** : un passe-haut monte de 20 Hz jusqu'à cette fréquence (**RESO** le fait siffler).
+- **WASH** : de plus en plus de réverbe (**SIZE** règle la salle) ; sa queue continue de
+  sonner après le drop.
+- **CHOP** : un hachage en volume qui accélère vers la fin.
+- **GAP** : un blanc juste avant le drop (1/2 temps à 1 mesure), le classique « silence puis
+  boum ».
+- **CURVE** règle la forme de la montée (lente au début ou régulière). Hors montée, le son passe
+  tel quel.
+
+---
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -1227,7 +1435,10 @@ MIDI : note ─► LENGTH mesures à partir de la note ────────�
 | Anthem → un autre synthé | Le MIDI produit par Anthem | Sur la piste du synthé : *MIDI From* = la piste d'Anthem, puis « RAVIE Anthem ». |
 | Euclide → un Drum Rack | Le MIDI produit par Euclide | Sur la piste du Drum Rack : *MIDI From* = la piste d'Euclide, puis « RAVIE Euclide ». |
 | AcidFilter, Shred, Rift | Notes MIDI (déclenchement, effets au clavier, KEYS) | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
-| Strobe, AcidFilter | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Pump | Notes MIDI (TRIGGER MIDI : chaque note relance la courbe) | Sur une piste MIDI : *MIDI To* = la piste de Pump, puis « RAVIE Pump ». |
+| Strobe, AcidFilter, Orbit, Pump | Sidechain (le kick) | Déplie le plugin (triangle à gauche du titre), section *Sidechain*, choisis la piste du kick. |
+| Verdict (page KICK / BASS) | Sidechain (la piste à comparer) | Verdict sur la basse, *Sidechain* = la piste du kick. |
+| Surge FX, Shred (geste F / F#) | Notes MIDI | Sur une piste MIDI : *MIDI To* = la piste de l'effet, puis le nom du plugin. |
 | Rift | Pédale de sustain (CC64) | Sur la piste MIDI branchée vers Rift : la pédale fait FREEZE. |
 
 Ableton n'accepte pas les « effets MIDI » au format VST3 : c'est pour ça qu'Anthem et Euclide
@@ -1271,7 +1482,8 @@ ravie-plugins/
 │   ├── Grind/
 │   ├── Stab/
 │   ├── Orbit/
-│   └── Surge/
+│   ├── Surge/
+│   └── Pump/
 ├── installer/            script Inno Setup de l'installeur Windows
 ├── tools/                outils de dev : rendu WAV hors-ligne + capture de l'UI
 └── .github/workflows/    compilation automatique Windows / Mac
@@ -1334,7 +1546,7 @@ AcidFilterRender --tests        # modes LP / HP / BP, LFO, spread, sidechain
 RiftRender --tests              # KEYS, gamme, freeze calé, duck, pad X/Y
 ```
 
-Les outils de Shred, Strobe, Anthem, Verdict, Hoover, Euclide, Grind, Stab, Orbit et Surge
+Les outils de Shred, Strobe, Anthem, Verdict, Hoover, Euclide, Grind, Stab, Orbit, Surge et Pump
 lancent leurs tests à chaque rendu :
 
 ```bash
@@ -1344,6 +1556,7 @@ GrindRender grind.wav --ui capture.png      # silence, son sec recalé, réponse
 StabRender stab.wav --ui capture.png        # hauteur REPITCH / STRETCH, durée, accords, reverse, one shot, 8 bits, WAV importé, vol de voix
 OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60, freeze, ducking, shift, queue qui s'éteint, stabilité
 SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, grille GRID (pas 16 seul = 8 coups dans le dernier temps, BUILD, PITCH), hauteur, relâchement, saut de boucle
+PumpRender pump.wav --ui capture.png --demo demo.wav  # courbe statique, knee, sidechain, AUTO, filtre de détection, lookahead, release, ducking TEMPO / MIDI / KICK, multibande, LISTEN, MIX, état, mono, stabilité
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```
 

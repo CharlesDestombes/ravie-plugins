@@ -68,6 +68,7 @@ public:
     /** Mémorise les réglages actuels dans le snapshot 0 (A) ou 1 (B). */
     void storeSnapshot (int slot);
     bool hasSnapshot (int slot) const noexcept { return snapValid[(size_t) slot].load(); }
+    std::atomic<float> morphShown { -1.0f }; // position du MORPH en cours (-1 = inactif), pour l'affichage
 
 private:
     void updatePeaks (float l, float r) noexcept;
@@ -79,6 +80,7 @@ private:
     std::array<std::atomic<float>*, numMorphParams> morphPtrs {};
     std::atomic<float>* pMorph = nullptr;
     std::atomic<float>* pMorphOn = nullptr;
+    std::atomic<float>* pMorphAuto = nullptr;
     bool morphing = false;
     float morphPos = 0.0f;
 

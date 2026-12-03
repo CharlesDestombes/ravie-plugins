@@ -60,6 +60,7 @@ class LoudnessPage;
 class StereoPage;
 class SystemsPage;
 class ReportPage;
+class MaskingPage;
 } // namespace verdict::ui
 
 class VerdictAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer

@@ -84,6 +84,12 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     for (juce::Component* c : { (juce::Component*) &snapAButton, (juce::Component*) &snapBButton, (juce::Component*) &morphButton })
         addAndMakeVisible (c);
     morphAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (processor.apvts, "morphon", morphButton);
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("mauto")))
+        morphAutoBox.addItemList (c->choices, 1);
+    morphAutoBox.setTooltip ("MORPH tout seul pendant la lecture, cale sur les mesures : A>B monte de A a B sur 4, 8 ou 16 mesures "
+                             "(une montee de break), A<>B fait l'aller-retour. OFF = le potard MORPH.");
+    addAndMakeVisible (morphAutoBox);
+    morphAutoAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "mauto", morphAutoBox);
 
     for (auto* b : { &syncButton, &freezeButton })
     {
@@ -116,6 +122,12 @@ void RiftAudioProcessorEditor::timerCallback()
     // Un snapshot mémorisé s'allume
     snapAButton.setToggleState (processor.hasSnapshot (0), juce::dontSendNotification);
     snapBButton.setToggleState (processor.hasSnapshot (1), juce::dontSendNotification);
+    // MORPH AUTO : le libellé du potard montre où en est le glissement
+    const float shown = processor.morphShown.load();
+    const bool autoOn = processor.apvts.getRawParameterValue ("mauto")->load() > 0.5f;
+    const juce::String label = autoOn && shown >= 0.0f ? "AUTO " + juce::String (juce::roundToInt (shown * 100.0f)) + "%" : juce::String ("MORPH");
+    if (morphKnob.label.getText() != label)
+        morphKnob.label.setText (label, juce::dontSendNotification);
 }
 
 void RiftAudioProcessorEditor::setupKnob (Knob& k, const juce::String& paramId, const juce::String& name)
@@ -285,7 +297,9 @@ void RiftAudioProcessorEditor::resized()
         snapAButton.setBounds (top.removeFromLeft (98));
         snapBButton.setBounds (top.removeFromRight (98));
         col.removeFromTop (8);
-        morphButton.setBounds (col.removeFromTop (28));
+        auto bottom = col.removeFromTop (28);
+        morphButton.setBounds (bottom.removeFromLeft (98));
+        morphAutoBox.setBounds (bottom.removeFromRight (98));
     }
     area.removeFromTop (10);
 

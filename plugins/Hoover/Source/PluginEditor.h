@@ -48,6 +48,12 @@ private:
     std::array<ravie::ui::Knob, 5> moreKnobs; // lfo2hz lfo2amt lfofm pwenv trillst
     ravie::ui::Toggle linkToggle;
     juce::Rectangle<int> lfo2Panel, matrixPanel, perfPanel;
+    // Rangée du bas : OSC 2, accords / modulations en plus, effets
+    ravie::ui::Choice osc2WaveChoice, chordChoice, lfoTrigChoice, delayTimeChoice;
+    std::array<ravie::ui::Knob, 4> osc2Knobs;  // osc2lvl osc2oct osc2semi osc2fine
+    std::array<ravie::ui::Knob, 3> extraKnobs; // penv fdrive velcut
+    std::array<ravie::ui::Knob, 4> fxKnobs;    // dlyfb dlymix revsize revmix
+    juce::Rectangle<int> osc2Panel, extraPanel, fxPanel;
 
     juce::ComboBox presetBox;
     juce::Label presetLabel, diceLabel;

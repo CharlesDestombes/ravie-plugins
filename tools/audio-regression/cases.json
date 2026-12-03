@@ -28,6 +28,7 @@
     { "name": "stab",              "tool": "StabRender",       "args": ["stab.wav"], "wavs": ["stab.wav"] },
     { "name": "orbit",             "tool": "OrbitRender",      "args": ["orbit.wav"], "wavs": ["orbit.wav"] },
     { "name": "surge",             "tool": "SurgeRender",      "args": ["surge.wav"], "wavs": ["surge.wav"] },
+    { "name": "pump",              "tool": "PumpRender",       "args": ["pump.wav"], "wavs": ["pump.wav"] },
 
     { "name": "verdict-tests",     "tool": "VerdictRender",    "args": ["."] },
     { "name": "prism-tests",       "tool": "PrismRender",      "args": ["."] }

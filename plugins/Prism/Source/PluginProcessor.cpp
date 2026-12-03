@@ -5,6 +5,8 @@
 #include <ravie/ui/EditorShell.h>
 #include <ravie/ui/FactoryPresets.h>
 
+#include "VideoDecoder.h"
+
 #include <cstring>
 
 juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createParameterLayout()
@@ -61,13 +63,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mosmove", 1 }, "Mosaic Move",
                                                         StringArray { "STILL", "SCROLL", "SPIN", "WAVE" }, 1));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "mosmirror", 1 }, "Mosaic Mirror", false));
+    // v8 : clips vidéo du dossier (vitesse, coupes au rythme), teinte de la palette, mélange du calque
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "clipspeed", 1 }, "Clip Speed",
+                                                        StringArray { "TEMPO", "1X", "1/2X", "2X", "BOUNCE" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "clipcut", 1 }, "Clip Cut",
+                                                        StringArray { "OFF", "KICK", "BEAT", "BAR", "4 BARS" }, 0));
+    number ("tint", "Palette Tint", 0.0f);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "camera", 1 }, "Live Camera", false));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ovblend", 1 }, "Overlay Blend",
+                                                        StringArray { "BOX", "SCREEN", "MASK" }, 0));
     return layout;
 }
 
 // Réglages qu'un look mémorise (INTENSITY, FADE, SENS, FLASH SAFE restent toujours manuels)
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
-    "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror"
+    "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
+    "clipspeed", "clipcut", "tint", "ovblend", "camera"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -80,11 +92,18 @@ PrismAudioProcessor::PrismAudioProcessor()
     for (size_t i = 0; i < lookParamIds.size(); ++i)
         lookRaw[i] = apvts.getRawParameterValue (lookParamIds[i]);
     lookParam = apvts.getRawParameterValue ("look");
+    if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
+    {
+        cameraTimer = std::make_unique<CameraTimer> (*this);
+        cameraTimer->startTimer (250);
+    }
 }
 
 PrismAudioProcessor::~PrismAudioProcessor()
 {
     exportWindow.reset();
+    cameraTimer.reset();
+    camera.reset(); // plus d'image de la caméra après ce point
     stopThread (4000);
 }
 
@@ -648,9 +667,223 @@ void PrismAudioProcessor::copyLooksFrom (const PrismAudioProcessor& other)
 }
 
 //==============================================================================
+bool PrismAudioProcessor::cameraAllowed() const noexcept
+{
+    if (fixedClock || ! prism::camerasSupported())
+        return false;
+   #if JUCE_MAC
+    return isLive() || prism::cameraOpenOverride() != nullptr;
+   #else
+    return true;
+   #endif
+}
+
+juce::StringArray PrismAudioProcessor::getCameraNames (bool refresh)
+{
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    // Relire la liste prend du temps (DirectShow sous Windows) : à la demande, ou toutes les 3 s seulement
+    // quand on cherche une caméra à ouvrir (CAMERA allumé, aucune caméra ouverte)
+    const bool searching = camera == nullptr && value ("camera") > 0.5f;
+    if (cameraAllowed() && (refresh || (searching && now - cameraListMs > 3000.0) || cameraListMs < 0.0))
+    {
+        cameraNames = prism::listCameras();
+        cameraListMs = now;
+    }
+    return cameraNames;
+}
+
+void PrismAudioProcessor::pushCameraFrame (const juce::Image& image)
+{
+    if (! image.isValid())
+        return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    {
+        const juce::ScopedLock sl (cameraLock);
+        cameraImage = image;
+        if (now - fpsWindowStart > 1000.0)
+        {
+            cameraFps.store (fpsWindowStart > 0.0 ? (float) (fpsWindowFrames * 1000.0 / (now - fpsWindowStart)) : 0.0f);
+            fpsWindowStart = now;
+            fpsWindowFrames = 0;
+        }
+        ++fpsWindowFrames;
+    }
+    lastCameraFrameMs.store (now);
+    cameraSerial.fetch_add (1);
+}
+
+juce::Image PrismAudioProcessor::getCameraFrame (int& serial) const
+{
+    const juce::ScopedLock sl (cameraLock);
+    serial = cameraSerial.load();
+    return cameraImage;
+}
+
+void PrismAudioProcessor::updateCamera()
+{
+    auto setMessage = [this] (const juce::String& m) { const juce::ScopedLock sl (cameraLock); cameraMessage = m; };
+    const bool want = value ("camera") > 0.5f;
+    if (! want || ! cameraAllowed())
+    {
+        if (camera != nullptr)
+        {
+            camera.reset(); // la caméra s'éteint (voyant éteint)
+            cameraIndex = -1;
+            const juce::ScopedLock sl (cameraLock);
+            cameraImage = {};
+            cameraSerial.store (0);
+        }
+        cameraStatus.store (want ? cameraUnavailable : cameraOff);
+        setMessage (want ? "CAMERA : DANS PRISM LIVE SEULEMENT" : "");
+        return;
+    }
+    const auto names = getCameraNames();
+    int index = names.indexOf (getCameraName());
+    if (index < 0)
+        index = names.isEmpty() ? -1 : 0;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (camera != nullptr && index == cameraIndex)
+    {
+        const bool live = now - lastCameraFrameMs.load() < 2000.0 && cameraSerial.load() > 0;
+        cameraStatus.store (live ? cameraReceiving : cameraWaiting);
+        if (! live)
+            cameraFps.store (0.0f);
+        setMessage (names[index]);
+        return;
+    }
+    camera.reset();
+    cameraIndex = -1;
+    if (index < 0)
+    {
+        cameraStatus.store (cameraError);
+        setMessage ("AUCUNE CAMERA BRANCHEE");
+        return;
+    }
+    if (now < cameraRetryMs)
+        return;
+    juce::String error;
+    camera = prism::openCamera (index, *this, error);
+    if (camera == nullptr)
+    {
+        cameraStatus.store (cameraError);
+        setMessage (error.isNotEmpty() ? error.toUpperCase() : juce::String ("CAMERA INACCESSIBLE"));
+        cameraRetryMs = now + 3000.0; // on réessaie dans 3 s (caméra prise par une autre appli...)
+        return;
+    }
+    cameraIndex = index;
+    lastCameraFrameMs.store (now);
+    cameraStatus.store (cameraWaiting);
+    setMessage (names[index]);
+}
+
 bool PrismAudioProcessor::isImageFile (const juce::File& f)
 {
-    return f.hasFileExtension ("png;jpg;jpeg;gif;bmp");
+    return f.hasFileExtension ("png;jpg;jpeg;gif;bmp") || isVideoFile (f);
+}
+
+bool PrismAudioProcessor::isVideoFile (const juce::File& f)
+{
+    // Ce que Windows (Media Foundation) et macOS (AVFoundation) savent lire sans rien installer
+    return f.hasFileExtension ("mp4;m4v;mov;wmv;avi");
+}
+
+size_t PrismClip::bytes() const noexcept
+{
+    size_t total = 0;
+    const juce::MemoryBlock* last = nullptr;
+    for (const auto& f : frames)
+        if (f.get() != last) // une image répétée (cadence irrégulière) n'est gardée qu'une fois
+        {
+            total += f->getSize();
+            last = f.get();
+        }
+    return total;
+}
+
+juce::Image PrismClip::decode (int index) const
+{
+    if (frames.empty())
+        return {};
+    const auto& f = frames[(size_t) juce::jlimit (0, (int) frames.size() - 1, index)];
+    juce::MemoryInputStream in (f->getData(), f->getSize(), false);
+    return juce::JPEGImageFormat().decodeImage (in);
+}
+
+std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File& f, size_t& budget)
+{
+    auto clip = std::make_shared<PrismClip>();
+    juce::Image first;
+    juce::JPEGImageFormat jpeg;
+    jpeg.setQuality (0.82f);
+    double keepEvery = 1.0 / maxClipFps;
+    int next = 0; // prochaine image gardée (instant next / fps)
+    size_t used = 0;
+
+    prism::video::DecodeSettings settings;
+    settings.path = f.getFullPathName().toStdString();
+    settings.maxSide = maxClipSide;
+    settings.maxSeconds = maxClipSeconds + 0.5;
+    std::string error;
+    const bool ok = prism::video::decodeVideo (settings,
+        [&] (double sourceFps)
+        {
+            // On garde la cadence du clip (25, 30...), 30 images/s au plus
+            clip->fps = sourceFps >= 5.0 ? juce::jmin (maxClipFps, sourceFps) : maxClipFps;
+            keepEvery = 1.0 / clip->fps;
+        },
+        [&] (prism::video::DecodedFrame& frame)
+        {
+            if (threadShouldExit())
+                return false;
+            // Images à garder : toutes celles dont l'instant est atteint (une image de 60 i/s sur deux,
+            // une image répétée si le clip en saute une)
+            if ((double) next * keepEvery > frame.seconds + 0.5 * keepEvery)
+                return true;
+            juce::Image img (juce::Image::ARGB, frame.width, frame.height, false);
+            {
+                juce::Image::BitmapData bd (img, juce::Image::BitmapData::writeOnly);
+                for (int y = 0; y < frame.height; ++y)
+                    std::memcpy (bd.getLinePointer (y), frame.bgra.data() + (size_t) y * (size_t) frame.width * 4, (size_t) frame.width * 4);
+            }
+            auto block = std::make_shared<juce::MemoryBlock>();
+            {
+                juce::MemoryOutputStream out (*block, false);
+                if (! jpeg.writeImageToStream (img, out))
+                    return true;
+            }
+            if (first.isNull())
+                first = img;
+            used += block->getSize();
+            std::shared_ptr<const juce::MemoryBlock> shared = std::move (block);
+            while ((double) next * keepEvery <= frame.seconds + 0.5 * keepEvery)
+            {
+                clip->frames.push_back (shared);
+                ++next;
+            }
+            loadingPercent.store (juce::jlimit (0, 100, juce::roundToInt (100.0 * frame.seconds / maxClipSeconds)));
+            if ((double) next * keepEvery >= maxClipSeconds || used >= budget)
+            {
+                clip->truncated = true;
+                return false;
+            }
+            return true;
+        },
+        error);
+    if (! ok || clip->frames.empty() || first.isNull())
+    {
+        DBG ("Prism : clip illisible " << f.getFullPathName() << " : " << error);
+        return nullptr;
+    }
+    budget -= juce::jmin (budget, used);
+    auto entry = std::make_shared<PrismImage>();
+    entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+    entry->name = f.getFileNameWithoutExtension();
+    entry->image = first;
+    const double tk = 160.0 / juce::jmax (first.getWidth(), first.getHeight());
+    entry->thumbnail = first.rescaled (juce::jmax (1, juce::roundToInt (first.getWidth() * tk)), juce::jmax (1, juce::roundToInt (first.getHeight() * tk)),
+                                       juce::Graphics::mediumResamplingQuality);
+    entry->clip = std::move (clip);
+    return entry;
 }
 
 std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f)
@@ -733,19 +966,36 @@ void PrismAudioProcessor::run()
         const juce::ScopedLock sl (imageLock);
         cache = imageCache;
     }
+    size_t clipBudget = maxClipMemory;
+    loadingCount.store (juce::jmin (maxImages, files.size()));
     for (const auto& f : files)
     {
         if (threadShouldExit())
             return;
         if ((int) loaded.size() >= maxImages)
             break;
+        loadingIndex.store ((int) loaded.size());
+        loadingPercent.store (0);
         const auto id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
         if (auto it = cache.find (id); it != cache.end())
         {
+            if (it->second->clip != nullptr)
+                clipBudget -= juce::jmin (clipBudget, it->second->clip->bytes());
             loaded.push_back (it->second);
             continue;
         }
-        if (auto entry = loadImageFile (f))
+        if (isVideoFile (f))
+        {
+            if (auto entry = loadClipFile (f, clipBudget))
+            {
+                loaded.push_back (entry);
+                // Un clip est long à lire : on montre déjà ce qui est prêt
+                const juce::ScopedLock sl (imageLock);
+                images = loaded;
+                imageVersion.fetch_add (1);
+            }
+        }
+        else if (auto entry = loadImageFile (f))
             loaded.push_back (entry);
     }
     const juce::ScopedLock sl (imageLock);

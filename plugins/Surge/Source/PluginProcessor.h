@@ -66,6 +66,7 @@ public:
     // --- Affichage ---
     std::atomic<float> progress { -1.0f }, phrasePosition { -1.0f }; // -1 = pas de montée / transport arrêté
     std::atomic<int> impacts { 0 }, baseNote { 57 }, rollStep { -1 };
+    std::atomic<bool> phraseArmed { true }; // mode AUTO : la phrase en cours a-t-elle sa montée
 
 private:
     void handleMidi (const juce::MidiMessage& m);

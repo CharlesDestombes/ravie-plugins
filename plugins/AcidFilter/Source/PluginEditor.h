@@ -46,6 +46,7 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> sourceAttachment, rateAttachment;
 
     juce::TextButton randomButton { "RANDOM" }, defaultButton { "RESET" }, clearButton { "CLEAR" };
+    std::unique_ptr<ravie::ui::FactoryPresetPicker> presetPicker;
 
     ResponseDisplay display;
     TriggerRow triggerRow;

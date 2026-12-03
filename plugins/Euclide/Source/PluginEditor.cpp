@@ -112,7 +112,7 @@ void RingView::timerCallback()
 RingView::RingView (EuclideAudioProcessor& p) : processor (p)
 {
     setTooltip ("Clic sur un pas : ajoute ou retire un coup (glisse pour en peindre plusieurs). "
-                "Centre : PLAY / PAUSE (sans lancer Ableton). Clic droit au centre : retour au debut.");
+                "Centre : PLAY / PAUSE (sans lancer Ableton). Clic droit au centre : retour au debut. Clic droit sur un pas : sa velocite et sa chance.");
     startTimerHz (30);
 }
 
@@ -162,6 +162,45 @@ RingView::StepRef RingView::stepAt (juce::Point<float> p, int onlyTrack) const n
     return best;
 }
 
+namespace
+{
+/** Menu d'un pas (clic droit) : vélocité, chance, groupe de coupure de la piste. Ids 100+ / 200+ / 300+. */
+void addStepItems (juce::PopupMenu& m, EuclideAudioProcessor& p, int track, int pos)
+{
+    juce::PopupMenu vel, chance, choke;
+    static const char* velNames[] = { "Auto (motif et accents)", "Douce", "Moyenne", "Forte" };
+    static const char* chanceNames[] = { "100 % (celle de la piste)", "75 %", "50 %", "25 %" };
+    static const char* chokeNames[] = { "Aucun", "A", "B", "C" };
+    for (int i = 0; i < 4; ++i)
+    {
+        vel.addItem (100 + i, velNames[i], true, p.getStepVelocity (track, pos) == i);
+        chance.addItem (200 + i, chanceNames[i], true, p.getStepChance (track, pos) == i);
+        choke.addItem (300 + i, chokeNames[i], true, (int) p.apvts.getRawParameterValue (trackParam (track, "choke"))->load() == i);
+    }
+    m.addSectionHeader ("Pas " + juce::String (pos + 1));
+    m.addSubMenu ("Velocite du pas", vel);
+    m.addSubMenu ("Chance du pas", chance);
+    m.addSeparator();
+    m.addSubMenu ("Groupe de coupure de la piste", choke);
+}
+
+bool handleStepItem (int id, EuclideAudioProcessor& p, int track, int pos)
+{
+    if (id >= 100 && id < 104)
+        p.setStepVelocity (track, pos, id - 100);
+    else if (id >= 200 && id < 204)
+        p.setStepChance (track, pos, id - 200);
+    else if (id >= 300 && id < 304)
+    {
+        if (auto* param = p.apvts.getParameter (trackParam (track, "choke")))
+            param->setValueNotifyingHost (param->convertTo0to1 ((float) (id - 300)));
+    }
+    else
+        return false;
+    return true;
+}
+} // namespace
+
 void RingView::mouseDown (const juce::MouseEvent& e)
 {
     lastPainted = {};
@@ -174,11 +213,21 @@ void RingView::mouseDown (const juce::MouseEvent& e)
             processor.togglePlay();
         return;
     }
-    if (e.mods.isPopupMenu())
-        return;
     const auto ref = stepAt (e.position);
     if (ref.track < 0)
         return;
+    if (e.mods.isPopupMenu())
+    {
+        juce::PopupMenu m;
+        addStepItems (m, processor, ref.track, ref.pos);
+        m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this),
+                         [safe = juce::Component::SafePointer<RingView> (this), ref] (int id)
+                         {
+                             if (safe != nullptr && handleStepItem (id, safe->processor, ref.track, ref.pos))
+                                 safe->repaint();
+                         });
+        return;
+    }
     paintTrack = ref.track;
     paintValue = ! processor.stepHit (ref.track, processor.readTrack (ref.track), ref.pos);
     processor.setStep (ref.track, ref.pos, paintValue);
@@ -352,19 +401,19 @@ void RingView::paint (juce::Graphics& g)
 //==============================================================================
 StripView::StripView (EuclideAudioProcessor& p, int t) : processor (p), track (t)
 {
-    setTooltip ("Clic : ajoute ou retire un coup a la main (par-dessus le motif euclidien). Clic droit : sample, effacer les retouches. "
+    setTooltip ("Clic : ajoute ou retire un coup a la main (par-dessus le motif euclidien). Clic droit : velocite et chance du pas, groupe de coupure, sample, effacer les retouches. "
                 "Glisse un fichier audio ici pour remplacer le son par ton sample.");
 }
 
 void StripView::mouseDown (const juce::MouseEvent& e)
 {
-    if (e.mods.isPopupMenu())
-    {
-        showMenu();
-        return;
-    }
     const auto ts = processor.readTrack (track);
     const int pos = (int) (e.position.x / ((float) getWidth() / (float) maxSteps));
+    if (e.mods.isPopupMenu())
+    {
+        showMenu (pos >= 0 && pos < ts.steps ? pos : -1);
+        return;
+    }
     if (pos >= 0 && pos < ts.steps)
     {
         processor.toggleStep (track, pos);
@@ -372,17 +421,27 @@ void StripView::mouseDown (const juce::MouseEvent& e)
     }
 }
 
-void StripView::showMenu()
+void StripView::showMenu (int pos)
 {
     juce::PopupMenu m;
+    if (pos >= 0)
+    {
+        addStepItems (m, processor, track, pos);
+        m.addSeparator();
+    }
     m.addItem (1, "Charger un sample...");
     m.addItem (2, "Retirer le sample (" + (processor.hasSample (track) ? processor.getSampleName (track) : juce::String ("aucun")) + ")",
                processor.hasSample (track));
-    m.addItem (3, "Effacer les pas modifies a la main", processor.flips[(size_t) track].load() != 0);
-    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<StripView> (this)] (int id)
+    m.addItem (3, "Effacer les pas modifies a la main", processor.hasStepEdits (track));
+    m.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this), [safe = juce::Component::SafePointer<StripView> (this), pos] (int id)
     {
         if (safe == nullptr)
             return;
+        if (pos >= 0 && handleStepItem (id, safe->processor, safe->track, pos))
+        {
+            safe->repaint();
+            return;
+        }
         if (id == 1)
         {
             safe->chooser = std::make_unique<juce::FileChooser> ("Sample de la piste " + juce::String (safe->track + 1),
@@ -435,8 +494,18 @@ void StripView::paint (juce::Graphics& g)
         const float alpha = ts.on ? 1.0f : 0.3f;
         if (hit)
         {
-            g.setColour ((acc ? accentBright : accent).withMultipliedAlpha (alpha));
-            g.fillRect (acc ? cell : cell.withTrimmedTop (cell.getHeight() * 0.3f));
+            const int sv = processor.getStepVelocity (track, i);
+            const bool loud = sv == 3 || (sv == 0 && acc);
+            const float trim = sv == 1 ? 0.6f : (loud ? 0.0f : 0.3f);
+            const float chanceAlpha = 1.0f - 0.2f * (float) processor.getStepChance (track, i);
+            g.setColour ((loud ? accentBright : accent).withMultipliedAlpha (alpha * chanceAlpha));
+            g.fillRect (cell.withTrimmedTop (cell.getHeight() * trim));
+        }
+        if (processor.getStepChance (track, i) > 0) // pas au hasard : petit « ? »
+        {
+            g.setColour (text.withMultipliedAlpha (alpha));
+            g.setFont (monoFont (8.0f, true));
+            g.drawText ("?", cell.withHeight (10.0f), juce::Justification::centred);
         }
         else
         {

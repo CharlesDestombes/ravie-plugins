@@ -5,6 +5,8 @@
 #include "PluginEditor.h"
 #include "PluginProcessor.h"
 #include "VideoExport.h"
+#include "VideoDecoder.h"
+#include "LiveInput.h"
 #include "DmxOutput.h"
 #include "LiveStage.h"
 #include "RemoteControl.h"
@@ -121,8 +123,47 @@ std::pair<uint32_t, uint32_t> analyse (PrismAudioProcessor& proc, FakePlayHead& 
 
 void pump (double ms) { juce::MessageManager::getInstance()->runDispatchLoopUntil ((int) ms); }
 
+/** Fausse caméra : 30 images/s de 640 x 360 (bandes de couleur qui défilent, un disque qui danse). */
+struct FakeCamera : prism::CameraSource, juce::Thread
+{
+    static inline std::atomic<int> alive { 0 }, lastIndex { -1 };
+    FakeCamera (int i, PrismAudioProcessor& pr) : juce::Thread ("fausse camera"), proc (pr), index (i)
+    {
+        alive.fetch_add (1);
+        lastIndex.store (i);
+        startThread();
+    }
+    ~FakeCamera() override
+    {
+        stopThread (2000);
+        alive.fetch_sub (1);
+    }
+    void run() override
+    {
+        for (int n = 0; ! threadShouldExit(); ++n)
+        {
+            juce::Image img (juce::Image::RGB, 640, 360, true);
+            {
+                juce::Graphics g (img);
+                for (int b = 0; b < 8; ++b)
+                {
+                    g.setColour (juce::Colour::fromHSV (std::fmod (b / 8.0f + index * 0.5f, 1.0f), 0.8f, 0.9f, 1.0f));
+                    g.fillRect ((float) ((b * 80 + n * 4) % 720) - 80.0f, 0.0f, 80.0f, 360.0f);
+                }
+                g.setColour (juce::Colours::white);
+                const float x = 320.0f + 200.0f * std::sin ((float) n * 0.08f);
+                g.fillEllipse (x - 60.0f, 120.0f, 120.0f, 120.0f);
+            }
+            proc.pushCameraFrame (img);
+            wait (33);
+        }
+    }
+    PrismAudioProcessor& proc;
+    int index;
+};
+
 /**
-    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal]
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers]
     Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
     4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
 */
@@ -204,6 +245,92 @@ int runDemo (const juce::File& wavFile, const juce::File& output, double bpm, in
     tp.exportWindow.reset();
     return ok ? 0 : 2;
 }
+/**
+    Démo des clips : PrismRender --clipdemo <son.wav> <dossier de clips> <sortie.mp4> [bpm] [largeur hauteur img/s]
+    6 parties de 4 mesures : clip 2 (PULSE, TEMPO), clip 1 (KALEIDO, coupes au temps), clip 1 au break
+    (LIQUID, teinte), drop (GLITCH, coupes au kick), calque SCREEN sur LASERS, calque MASK sur FRACTAL.
+*/
+int runClipDemo (const juce::File& wavFile, const juce::File& folder, const juce::File& output, double bpm, int w, int h, int fps)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (wavFile), true));
+    if (reader == nullptr)
+    {
+        std::cout << "WAV illisible\n";
+        return 1;
+    }
+    const double rate = reader->sampleRate;
+    const auto total = reader->lengthInSamples;
+    PrismAudioProcessor tp;
+    FakePlayHead th;
+    th.bpm.store (bpm);
+    tp.setPlayHead (&th);
+    tp.setPlayConfigDetails (2, 2, rate, block);
+    tp.prepareToPlay (rate, block);
+    tp.setNonRealtime (true);
+    tp.setImageFolder (folder.getFullPathName());
+    for (int k = 0; k < 3000 && tp.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+        pump (20);
+    std::cout << tp.getImages().size() << " fichiers dans le dossier\n";
+    setP (tp, "imgchange", 3.0f);
+    setP (tp, "trails", 0.6f);
+    struct Part { int scene, image, fx, palette, speed, cut, overlay, blend; float tint, opacity; };
+    const Part parts[] = {
+        { prism::image, 2, 0, 0, 0, 0, 0, 0, 0.0f, 0.85f },  // lumières, PULSE, TEMPO
+        { prism::image, 1, 2, 6, 0, 2, 0, 0, 0.6f, 0.85f },  // fumée, KALEIDO, coupe à chaque temps, teinte MULTI
+        { prism::image, 1, 1, 2, 0, 0, 0, 0, 0.9f, 0.85f },  // break : fumée, LIQUID, teinte ICE (ralenti puis montée)
+        { prism::image, 2, 3, 3, 0, 1, 0, 0, 0.3f, 0.85f },  // drop : lumières, GLITCH, coupe à chaque kick
+        { prism::lasers, 1, 0, 1, 0, 0, 1, 1, 0.0f, 0.9f },  // calque SCREEN (fumée) sur LASERS
+        { prism::fractal, 1, 0, 6, 0, 0, 1, 2, 0.0f, 1.0f }, // calque MASK (fumée) sur FRACTAL
+    };
+    tp.recorder.arm (tp.getParameterIds());
+    th.playing = true;
+    const double bar = 4.0 * 60.0 / bpm;
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    int lastPart = -1;
+    for (juce::int64 pos = 0; pos < total; pos += block)
+    {
+        const double t = (double) pos / rate, end = (double) total / rate;
+        const int part = juce::jlimit (0, 5, (int) (t / (4.0 * bar)));
+        if (part != lastPart)
+        {
+            const auto& p = parts[part];
+            setP (tp, "scene", (float) p.scene);
+            setP (tp, "image", (float) p.image);
+            setP (tp, "imgfx", (float) p.fx);
+            setP (tp, "palette", (float) p.palette);
+            setP (tp, "clipspeed", (float) p.speed);
+            setP (tp, "clipcut", (float) p.cut);
+            setP (tp, "overlay", (float) p.overlay);
+            setP (tp, "ovblend", (float) p.blend);
+            setP (tp, "tint", p.tint);
+            setP (tp, "ovopacity", p.opacity);
+            lastPart = part;
+        }
+        setP (tp, "fade", (float) juce::jlimit (0.0, 1.0, juce::jmin (t / (0.5 * bar), (end - t) / bar)));
+        reader->read (&buf, 0, block, pos, true, true);
+        th.ppq.store (t * bpm / 60.0);
+        tp.processBlock (buf, midi);
+    }
+    th.playing = false;
+    tp.processBlock (buf, midi);
+    for (int k = 0; k < 500 && ! tp.recorder.hasTake(); ++k)
+        pump (10);
+    prism::video::openExportWindow (tp, { w, h, fps, output });
+    auto* panel = prism::video::findExportPanel (tp);
+    while (panel != nullptr && panel->getJob() != nullptr)
+    {
+        const auto st = panel->getJob()->getStatus();
+        if (st != prism::video::ExportJob::Status::running && st != prism::video::ExportJob::Status::waiting)
+            break;
+        pump (200);
+        std::cout << "\r" << panel->getJob()->framesEncoded.load() << " / " << panel->getJob()->getTotalFrames() << std::flush;
+    }
+    const bool ok = panel != nullptr && panel->getJob()->getStatus() == prism::video::ExportJob::Status::done;
+    std::cout << (ok ? "\nvideo OK : " + output.getFullPathName() : "\nECHEC : " + panel->getJob()->getError()) << "\n";
+    tp.exportWindow.reset();
+    return ok ? 0 : 2;
+}
 } // namespace
 
 int main (int argc, char* argv[])
@@ -215,7 +342,16 @@ int main (int argc, char* argv[])
         return runDemo (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 150.0,
                         argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
                         argc > 7 ? juce::String (argv[7]).getIntValue() : 30,
-                        argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal : -1);
+                        argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
+                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers : -1);
+    }
+    if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
+    {
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        return runClipDemo (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), cwd.getChildFile (argv[4]),
+                            argc > 5 ? juce::String (argv[5]).getDoubleValue() : 160.0,
+                            argc > 8 ? juce::String (argv[6]).getIntValue() : 1280, argc > 8 ? juce::String (argv[7]).getIntValue() : 720,
+                            argc > 8 ? juce::String (argv[8]).getIntValue() : 30);
     }
     auto outDir = argc > 1 ? juce::File::getCurrentWorkingDirectory().getChildFile (argv[1]) : juce::File::getCurrentWorkingDirectory();
     outDir.createDirectory();
@@ -1320,6 +1456,106 @@ int main (int argc, char* argv[])
                "dossier introuvable -> signale, pas de plantage");
     }
 
+    // Clips vidéo : un clip de test 1280 x 720 à 60 i/s (ffmpeg), lu, réduit à 854 px et 30 i/s, gardé en JPEG
+    const auto clipDir = outDir.getChildFile ("clip-folder");
+    bool haveClip = false;
+    {
+        clipDir.deleteRecursively();
+        clipDir.createDirectory();
+        imageDir.getChildFile ("01-photo.jpg").copyFileTo (clipDir.getChildFile ("02-photo.jpg"));
+        const auto clipFile = clipDir.getChildFile ("01-clip.mp4");
+        juce::ChildProcess ff;
+        if (ff.start (juce::StringArray { "ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=size=1280x720:rate=60:duration=4",
+                                          "-pix_fmt", "yuv420p", "-c:v", "libx264", clipFile.getFullPathName() }))
+            ff.waitForProcessToFinish (60000);
+        haveClip = clipFile.existsAsFile();
+        if (! haveClip)
+            std::cout << "ffmpeg absent : tests des clips video sautes\n";
+    }
+    // Rotation des vidéos de téléphone (filmées en hauteur) : 90 degrés dans le sens horaire
+    {
+        // Image 3 x 2 : pixel (x, y) = valeur 10 * y + x (dans le canal bleu)
+        uint8_t src[2 * 3 * 4] = {};
+        for (int y = 0; y < 2; ++y)
+            for (int x = 0; x < 3; ++x)
+                src[(y * 3 + x) * 4] = (uint8_t) (10 * y + x);
+        prism::video::DecodedFrame r90, r270, small;
+        prism::video::shrinkAndRotate (src, 3, 2, 12, 90, 1000, r90);
+        prism::video::shrinkAndRotate (src, 3, 2, 12, 270, 1000, r270);
+        // Rangée de bas en haut (pas négatif)
+        prism::video::shrinkAndRotate (src + 12, 3, 2, -12, 0, 1000, small);
+        check (r90.width == 2 && r90.height == 3 && r90.bgra[0] == 10 && r90.bgra[4] == 0 && r90.bgra[(2 * 2 + 1) * 4] == 2
+                   && r270.bgra[0] == 2 && r270.bgra[4] == 12 && small.bgra[0] == 10 && small.bgra[3] == 255,
+               "clips : redressement des videos filmees en hauteur (90 / 270 degres), lignes de bas en haut");
+    }
+    if (haveClip)
+    {
+        PrismAudioProcessor clipProc;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        clipProc.setImageFolder (clipDir.getFullPathName());
+        for (int k = 0; k < 1500 && clipProc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+            juce::Thread::sleep (20);
+        const double loadSeconds = (juce::Time::getMillisecondCounterHiRes() - t0) / 1000.0;
+        const auto items = clipProc.getImages();
+        const auto* clip = items.size() == 2 ? items[0]->clip.get() : nullptr;
+        const auto frame = clip != nullptr ? clip->decode (60) : juce::Image();
+        const double mb = clip != nullptr ? (double) clip->bytes() / (1024.0 * 1024.0) : 0.0;
+        // Décodage d'une image à l'affichage : rapide (il se fait pendant le rendu)
+        double decodeMs = 0.0;
+        if (clip != nullptr)
+        {
+            const double d0 = juce::Time::getMillisecondCounterHiRes();
+            for (int i = 0; i < 20; ++i)
+                juce::ignoreUnused (clip->decode (i * 5));
+            decodeMs = (juce::Time::getMillisecondCounterHiRes() - d0) / 20.0;
+        }
+        check (clip != nullptr && items[1]->clip == nullptr && std::abs (clip->fps - 30.0) < 0.01 && std::abs (clip->numFrames() - 120) <= 1
+                   && frame.getWidth() == PrismAudioProcessor::maxClipSide && frame.getHeight() == 480 && items[0]->thumbnail.getWidth() == 160
+                   && PrismAudioProcessor::isImageFile (clipDir.getChildFile ("x.MOV")) && decodeMs < 15.0,
+               "clips : MP4 60 i/s lu en " + juce::String (loadSeconds, 1) + " s, " + juce::String (clip != nullptr ? clip->numFrames() : 0)
+                   + " images a 30 i/s, " + juce::String (frame.getWidth()) + " x " + juce::String (frame.getHeight()) + ", "
+                   + juce::String (mb, 1) + " Mo, decodage " + juce::String (decodeMs, 1) + " ms par image");
+        // Fichier abîmé : ignoré, pas de plantage
+        clipDir.getChildFile ("03-casse.mp4").replaceWithText ("pas une video");
+        clipProc.reloadImages();
+        for (int k = 0; k < 1500 && clipProc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+            juce::Thread::sleep (20);
+        check (clipProc.getImages().size() == 2 && clipProc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready,
+               "clips : fichier video abime ignore, clip deja lu repris sans le relire");
+        clipDir.getChildFile ("03-casse.mp4").deleteFile();
+    }
+
+    // Caméra en direct : sans caméra possible (Linux), signalé ; avec une fausse caméra, ouverte, choisie, fermée
+    {
+        PrismAudioProcessor camProc;
+        setP (camProc, "camera", 1.0f);
+        camProc.updateCamera();
+        const bool unavailable = camProc.cameraStatus.load() == PrismAudioProcessor::cameraUnavailable;
+        prism::cameraListOverride() = [] { return juce::StringArray { "FAUSSE CAM A", "FAUSSE CAM B" }; };
+        prism::cameraOpenOverride() = [] (int i, PrismAudioProcessor& pr) -> std::unique_ptr<prism::CameraSource>
+        { return std::make_unique<FakeCamera> (i, pr); };
+        pump (1500);
+        const int st = camProc.cameraStatus.load();
+        const float fps = camProc.cameraFps.load();
+        const int first = FakeCamera::lastIndex.load();
+        camProc.setCameraName ("FAUSSE CAM B");
+        pump (600);
+        const int second = FakeCamera::lastIndex.load();
+        const int aliveOn = FakeCamera::alive.load();
+        juce::MemoryBlock mb;
+        camProc.getStateInformation (mb);
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        pump (600);
+        const bool restored = copy.getCameraName() == "FAUSSE CAM B" && copy.cameraStatus.load() == PrismAudioProcessor::cameraReceiving;
+        setP (copy, "camera", 0.0f);
+        setP (camProc, "camera", 0.0f);
+        pump (600);
+        check (unavailable && st == PrismAudioProcessor::cameraReceiving && fps > 20.0f && first == 0 && second == 1 && aliveOn == 1 && restored
+                   && FakeCamera::alive.load() == 0 && camProc.cameraFrameSerial() == 0,
+               "camera : indisponible sans camera, fausse camera " + juce::String (juce::roundToInt (fps)) + " img/s, choix de la 2e, session, eteinte");
+    }
+
     // 4. Visuels OpenGL dans une vraie fenêtre
     std::unique_ptr<juce::AudioProcessorEditor> ed (proc.createEditor());
     auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (ed.get());
@@ -1502,6 +1738,239 @@ int main (int argc, char* argv[])
         setP (proc, "overlay", 0.0f);
         setP (proc, "imgchange", 1.0f);
     }
+
+    // CLIPS : lecture, vitesses, coupes au rythme, drop, teinte et mélange avec les scènes
+    if (haveClip)
+    {
+        auto capture = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            return file.existsAsFile();
+        };
+        proc.setImageFolder (clipDir.getFullPathName());
+        for (int k = 0; k < 1500 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+            pump (20);
+        setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+        setP (proc, "imgchange", 3.0f);
+        setP (proc, "image", 1.0f); // le clip
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "clipcut", 0.0f);
+        setP (proc, "clipspeed", 1.0f); // 1X
+        pump (600);
+        // Vitesse : la position avance au rythme du clip (1X), deux fois moins vite en 1/2X
+        auto advance = [&] (double ms)
+        {
+            int last = view.clipFrameShown.load(), total = 0;
+            const double end = juce::Time::getMillisecondCounterHiRes() + ms;
+            while (juce::Time::getMillisecondCounterHiRes() < end)
+            {
+                pump (20);
+                const int f = view.clipFrameShown.load();
+                int d = f - last;
+                if (d < -60) d += 120; // le clip boucle
+                if (d > 60) d -= 120;
+                total += d;
+                last = f;
+            }
+            return total;
+        };
+        const int normal = advance (1000);
+        setP (proc, "clipspeed", 2.0f); // 1/2X
+        pump (200);
+        const int half = advance (1000);
+        setP (proc, "clipspeed", 4.0f); // BOUNCE : une mesure dans chaque sens
+        float minRate = 1.0f;
+        for (int k = 0; k < 120; ++k)
+        {
+            pump (25);
+            minRate = juce::jmin (minRate, view.clipRateShown.load());
+        }
+        check (view.shownImage.load() == 0 && normal > 22 && normal < 40 && half > 9 && half < 21 && minRate < -0.5f
+                   && view.clipDecodeMs.load() < 15.0,
+               "clips : lecture 1X " + juce::String (normal) + " images/s (30), 1/2X " + juce::String (half) + ", BOUNCE en arriere, decodage "
+                   + juce::String (view.clipDecodeMs.load(), 1) + " ms");
+        // TEMPO : pompe sur les kicks, ralenti au break (plus de kick)
+        setP (proc, "clipspeed", 0.0f);
+        float maxRate = 0.0f;
+        for (int k = 0; k < 60; ++k)
+        {
+            pump (25);
+            maxRate = juce::jmax (maxRate, view.clipRateShown.load());
+        }
+        music.gain = 0.0f;
+        pump (2500);
+        const float breakRate = view.clipRateShown.load();
+        music.gain = 1.0f;
+        pump (1500);
+        check (maxRate > 1.6f && breakRate < 0.6f, "clips TEMPO : " + juce::String (maxRate, 2) + "x sur le kick, " + juce::String (breakRate, 2)
+                                                        + "x au break");
+        // Coupes : un saut à chaque kick, puis à chaque mesure
+        setP (proc, "clipcut", 1.0f);
+        pump (200);
+        const int c0 = view.clipCutsShown.load();
+        const auto k0 = proc.features.kickCount.load();
+        pump (2000);
+        const int kickCuts = view.clipCutsShown.load() - c0;
+        const int kicks = (int) (proc.features.kickCount.load() - k0);
+        setP (proc, "clipcut", 3.0f); // BAR
+        pump (200);
+        const int c1 = view.clipCutsShown.load();
+        pump (2900); // ~2 mesures à 170 BPM
+        const int barCuts = view.clipCutsShown.load() - c1;
+        check (kicks > 3 && std::abs (kickCuts - kicks) <= 1 && barCuts >= 1 && barCuts <= 3,
+               "clips CUT : " + juce::String (kickCuts) + " sauts pour " + juce::String (kicks) + " kicks, " + juce::String (barCuts) + " en 2 mesures (BAR)");
+        setP (proc, "clipcut", 0.0f);
+        // Drop : le clip repart du début, en négatif pendant un temps
+        {
+            setP (proc, "safe", 0.0f);
+            music.gain = 0.0f;
+            pump (2000);
+            music.gain = 1.0f;
+            float strobe = 0.0f;
+            int frameAtDrop = 1000;
+            for (int k = 0; k < 60; ++k)
+            {
+                pump (10);
+                if (view.clipStrobeShown.load() > 0.5f)
+                {
+                    strobe = 1.0f;
+                    frameAtDrop = juce::jmin (frameAtDrop, view.clipFrameShown.load());
+                }
+            }
+            pump (1000);
+            setP (proc, "safe", 1.0f);
+            check (strobe > 0.5f && frameAtDrop < 10 && view.clipStrobeShown.load() < 0.5f,
+                   "clips DROP : relance au debut (image " + juce::String (frameAtDrop) + "), negatif puis retour a la normale");
+        }
+        // Captures : effets, teinte, calque SCREEN et MASK sur les scènes
+        setP (proc, "clipspeed", 1.0f);
+        setP (proc, "imgfx", 2.0f); // KALEIDO
+        pump (900);
+        bool shots = capture ("prism-clip-kaleido.png");
+        setP (proc, "imgfx", 3.0f); // GLITCH
+        setP (proc, "tint", 0.8f);
+        pump (900);
+        shots = capture ("prism-clip-glitch-tint.png") && shots;
+        setP (proc, "tint", 0.0f);
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "overlay", 1.0f);
+        setP (proc, "ovopacity", 0.8f);
+        setP (proc, "scene", 5.0f); // LASERS
+        setP (proc, "ovblend", 1.0f);
+        pump (1200);
+        shots = capture ("prism-clip-screen-lasers.png") && shots;
+        setP (proc, "scene", (float) PrismAudioProcessor::fractalScene);
+        setP (proc, "ovblend", 2.0f);
+        setP (proc, "ovopacity", 1.0f);
+        pump (1200);
+        shots = capture ("prism-clip-mask-fractal.png") && shots;
+        check (shots, "captures des clips (KALEIDO, GLITCH + TINT, calque SCREEN sur LASERS, MASK sur FRACTAL)");
+        setP (proc, "overlay", 0.0f);
+        // Interface avec des clips (PRISM_DEMO_CLIPS : un autre dossier de clips pour la capture)
+        {
+            const auto demoClips = juce::SystemStats::getEnvironmentVariable ("PRISM_DEMO_CLIPS", {});
+            if (demoClips.isNotEmpty())
+            {
+                proc.setImageFolder (demoClips);
+                for (int k = 0; k < 3000 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                    pump (20);
+            }
+            setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+            setP (proc, "imgfx", 2.0f);
+            setP (proc, "palette", 6.0f);
+            setP (proc, "tint", 0.6f);
+            setP (proc, "clipcut", 2.0f);
+            setP (proc, "clipspeed", 0.0f);
+            pump (2500);
+            auto glFile = outDir.getChildFile ("prism-view-clips.png");
+            view.requestCapture (glFile);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            auto ui = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            if (auto glImg = juce::ImageFileFormat::loadFrom (glFile); glImg.isValid())
+            {
+                juce::Graphics g (ui);
+                g.drawImage (glImg, ed->getLocalArea (&view, view.getLocalBounds()).toFloat());
+            }
+            const auto uiFile = outDir.getChildFile ("prism-ui-clips.png");
+            uiFile.deleteFile();
+            juce::FileOutputStream os (uiFile);
+            juce::PNGImageFormat().writeImageToStream (ui, os);
+            setP (proc, "palette", 0.0f);
+            setP (proc, "tint", 0.0f);
+            setP (proc, "clipcut", 0.0f);
+            setP (proc, "imgfx", 0.0f);
+        }
+        setP (proc, "ovblend", 0.0f);
+        setP (proc, "ovopacity", 0.85f);
+        setP (proc, "image", 0.0f);
+        setP (proc, "imgchange", 1.0f);
+        setP (proc, "clipspeed", 0.0f);
+        proc.setImageFolder (imageDir.getFullPathName());
+        for (int k = 0; k < 200 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+            pump (20);
+    }
+
+    // Caméra en direct dans les visuels : scène IMAGE, gel au rythme (CUT), calque SCREEN
+    {
+        auto capture = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            return file.existsAsFile();
+        };
+        setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "clipcut", 0.0f);
+        setP (proc, "camera", 1.0f);
+        pump (1200);
+        const int f0 = view.cameraFramesShown.load();
+        pump (1000);
+        const int live = view.cameraFramesShown.load() - f0;
+        setP (proc, "clipcut", 3.0f); // BAR : l'image ne change qu'à chaque mesure
+        pump (300);
+        const int f1 = view.cameraFramesShown.load();
+        pump (2900); // ~2 mesures à 170 BPM
+        const int frozen = view.cameraFramesShown.load() - f1;
+        setP (proc, "clipcut", 0.0f);
+        setP (proc, "imgfx", 2.0f);
+        pump (800);
+        bool shots = capture ("prism-camera-kaleido.png");
+        {
+            // Interface avec la caméra allumée
+            auto ui = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+            if (auto glImg = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-camera-kaleido.png")); glImg.isValid())
+            {
+                juce::Graphics g (ui);
+                g.drawImage (glImg, ed->getLocalArea (&view, view.getLocalBounds()).toFloat());
+            }
+            const auto uiFile = outDir.getChildFile ("prism-ui-camera.png");
+            uiFile.deleteFile();
+            juce::FileOutputStream os (uiFile);
+            juce::PNGImageFormat().writeImageToStream (ui, os);
+        }
+        setP (proc, "imgfx", 0.0f);
+        setP (proc, "scene", 5.0f);
+        setP (proc, "overlay", 1.0f);
+        setP (proc, "ovblend", 1.0f);
+        pump (1000);
+        shots = capture ("prism-camera-screen-lasers.png") && shots;
+        const bool shown = view.cameraShown.load();
+        setP (proc, "overlay", 0.0f);
+        setP (proc, "ovblend", 0.0f);
+        setP (proc, "camera", 0.0f);
+        pump (800);
+        check (shown && live >= 15 && frozen >= 1 && frozen <= 3 && shots && ! view.cameraShown.load() && FakeCamera::alive.load() == 0,
+               "camera dans les visuels : " + juce::String (live) + " images/s, " + juce::String (frozen)
+                   + " images en 2 mesures avec CUT BAR, KALEIDO, calque SCREEN sur LASERS, eteinte");
+    }
+    prism::cameraListOverride() = nullptr;
+    prism::cameraOpenOverride() = nullptr;
 
     // Texte par-dessus le tunnel
     setP (proc, "scene", 0.0f);

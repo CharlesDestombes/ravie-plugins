@@ -41,18 +41,24 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
 -------------------------------------------
 - Instruments (ACID303, HAMMER, ANTHEM, HOOVER, EUCLIDE, STAB, SURGE) : mets-les sur une piste MIDI,
   comme un synthé.
-- Envoyer des notes MIDI à un EFFET (ACIDFILTER, SHRED, RIFT) : sur une piste MIDI vide,
+- Envoyer des notes MIDI à un EFFET (ACIDFILTER, SHRED, RIFT, PUMP) : sur une piste MIDI vide,
   choisis "MIDI To" = la piste de l'effet, puis, dans le menu juste en dessous, le plugin.
 - Récupérer les notes d'ANTHEM pour un autre synthé : sur la piste du synthé,
   "MIDI From" = la piste d'ANTHEM, puis "RAVIE Anthem" juste en dessous.
   Pareil pour piloter un Drum Rack avec EUCLIDE : "MIDI From" = la piste d'EUCLIDE.
-- Sidechain (STROBE, ACIDFILTER) : déplie le plugin avec le petit triangle à gauche de son
+- Envoyer des notes à SURGE FX (mode MIDI NOTE) ou au GESTE de SHRED (F / F#) : comme
+  ci-dessus, "MIDI To" = la piste de l'effet.
+- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
   titre, section "Sidechain", et choisis la piste du kick.
 
 
 =========================================================================================
 NOUVEAUTES DE CETTE VERSION
 =========================================================================================
+NOUVEAU : PUMP, compresseur sidechain (mode d'emploi à la fin de ce fichier). Le kick
+d'une autre piste creuse la basse et les nappes, ou une courbe dessinée rejouée au tempo,
+à chaque note MIDI ou à chaque kick ; compresseur complet, 3 bandes, mix parallèle.
+
 QUATRE NOUVEAUX PLUGINS (mode d'emploi à la fin de ce fichier)
 
 - GRIND : distorsion hardcore en 3 bandes, pour salir kicks et leads sans détruire le grave.
@@ -62,6 +68,34 @@ QUATRE NOUVEAUX PLUGINS (mode d'emploi à la fin de ce fichier)
           les breaks trance.
 - SURGE : la montée avant le drop, toute seule à la fin de chaque phrase, avec l'impact pile
           sur le premier temps.
+
+DEUXIEME VAGUE D'AMELIORATIONS
+
+- ACID303 : 10 réglages d'usine (son + ligne acid) dans le bandeau. COLOR : SOFT, OVERDRIVE,
+  FUZZ, TUBE (défaut SOFT = le son d'avant). SWEEP (défaut 0) : le cutoff monte et descend
+  tout seul ; RATE 1 à 16 mesures (défaut 4), SHAPE UP / DOWN / UP-DOWN.
+- ACIDFILTER : 10 réglages d'usine dans le bandeau.
+- SHRED : 9 réglages d'usine. GESTE : maintiens UP (ou la note F) / DOWN (ou F#) : la syllabe
+  se répète de plus en plus vite en montant (ou ralentit en descendant). LENGTH 1/2 à 4
+  mesures (défaut 1), PITCH 0 à 24 demi-tons (défaut 12).
+- SURGE : WHICH DROPS : SKIP saute les N premières phrases (défaut 0), EVERY = chaque phrase,
+  une sur 2 ou une sur 4, ARMED éteint = plus de montée automatique. FALL (défaut 0) : une
+  descente juste après l'impact, sur FALL LENGTH (défaut 1 mesure).
+- SURGE FX (nouveau, effet) : la montée appliquée à ta piste. HP TO (défaut 900 Hz) +
+  RESO, WASH (réverbe) + SIZE, CHOP (hachage qui accélère), GAP (blanc avant le drop,
+  défaut 1 temps), MIX, OUTPUT. Mêmes réglages de phrase que SURGE.
+- EUCLIDE : CHOKE A / B / C par piste (défaut OFF) : une piste coupe les autres du même groupe.
+  Clic droit sur un pas : vélocité (douce / moyenne / forte) et chance (75 / 50 / 25 %).
+- ORBIT : MODE SYNC / MS (délai libre, TIME MS défaut 375 ms), L/R OFFSET (défaut 0),
+  LOW CUT de la réverbe (défaut OFF), WIDTH (défaut 100 %), DUCK SOURCE INPUT / SIDECHAIN.
+- GRIND : DRIVE MOD : SOURCE OFF / ENV / LFO (défaut OFF), RATE 1/16 à 4 mesures, DEPTH
+  -24 à +24 dB, BAND ALL / LOW / MID / HIGH. Correction : LISTEN n'entend plus le son sec.
+- STAB : LEARN puis joue un accord au clavier = accord LEARNED. Accords IN KEY et IN KEY 7TH
+  dans KEY / SCALE, ou dans la tonalité de KEY LINK si LINK est allumé.
+- STROBE : MODE PAN (le son saute de gauche à droite) et CRUSH (bitcrush quand le gate ferme).
+- VERDICT : page KICK / BASS : Verdict sur la basse, le kick en sidechain : il montre où les
+  deux se marchent dessus entre 30 et 320 Hz et propose la correction.
+- RIFT : MORPH AUTO (défaut OFF) : A vers B, ou aller-retour, sur 4, 8 ou 16 mesures.
 
 KEY LINK : une tonalité pour tous les plugins
 
@@ -1153,3 +1187,55 @@ MOTION
 
 OUT
   OUTPUT          Volume de sortie. Un limiteur empêche la sortie de dépasser 0 dBFS.
+
+
+=========================================================================================
+PUMP - compresseur sidechain
+=========================================================================================
+Effet : mets-le sur la basse, la nappe ou un bus. Pour le sidechain : déplie le plugin
+(triangle à gauche du titre), section "Sidechain", choisis la piste du kick.
+
+EN-TETE
+  < USINE... >    INIT (compresseur sur la piste), KICK SIDECHAIN, PUMP 1/4, HARD CUT, BASS
+                  ONLY, KICK TRIGGER, MIDI DUCK, PSY ROLL, BUS GLUE, NY PARALLEL, SLOW
+                  BREATH, PEAK CATCH.
+
+PRESSURE (l'affichage)
+  Défile sur ~4 s : entrée (gris), sortie (violet), réduction de gain (ligne qui descend
+  du haut), seuil en pointillé. En haut : ce qui déclenche (SIDECHAIN ou PISTE) et la
+  réduction en cours. A droite : courbe de transfert et mètres IN / GR / OUT.
+
+COMPRESSOR
+  SOURCE          AUTO (défaut) : le sidechain dès qu'un son y arrive, sinon la piste.
+                  INPUT : toujours la piste. SIDECHAIN : toujours le sidechain.
+  DETECTION       PEAK (défaut) : réagit aux crêtes (kick). RMS : au volume moyen (bus).
+  THRESHOLD       Seuil (défaut -20 dB).
+  RATIO           Force de la compression, 1:1 (rien) à LIMIT (défaut 4:1).
+  ATTACK          Vitesse de la compression (défaut 5 ms).
+  RELEASE         Temps pour que le son remonte (défaut 150 ms) : c'est le "pompage".
+  KNEE            Arrondi autour du seuil (défaut 6 dB).
+  LOOKAHEAD       Anticipe les attaques, 0 à 10 ms (défaut OFF). Ableton compense le retard.
+  MAKEUP          Gain après compression.
+
+DETECTOR (filtre seulement le signal qui déclenche, pas le son)
+  LISTEN          Fait entendre ce signal filtré, pour régler les filtres.
+  HPF / LPF       Coupe-bas / coupe-haut (défaut OFF). LPF 150 Hz = ne réagir qu'au kick.
+
+OUT
+  MIX             Son d'origine / son compressé (défaut 100 %). Compression parallèle.
+  OUTPUT          Volume de sortie.
+
+DUCK (courbe de volume dessinée, s'ajoute au compresseur ; RATIO 1 = la courbe seule)
+  TRIGGER         OFF (défaut). TEMPO : en boucle, calée sur Ableton. MIDI : repart à chaque
+                  note reçue. KICK : repart à chaque coup qui dépasse KICK THR.
+  RATE            Durée de la courbe, 1/16 à 1 mesure (défaut 1/4 = un temps).
+  SHAPE           Formes toutes prêtes : CLASSIC, HARD, SMOOTH, LATE, BOUNCE, SAW, GATE.
+  La courbe       Glisser les points, clic dans le vide = ajouter, double-clic = supprimer.
+  DEPTH           Profondeur (défaut 100 % = le son tombe à zéro au creux).
+  KICK THR        (KICK) Niveau à dépasser pour relancer la courbe (défaut -24 dB).
+
+MULTIBAND
+  MULTIBAND       Coupe le son en 3 bandes (éteint par défaut).
+  LOW/MID, MID/HIGH  Fréquences de coupure (défaut 120 Hz et 2,5 kHz).
+  LOW / MID / HIGH   Part de la réduction prise par chaque bande (défaut 100 %).
+                  Ex. 100 / 25 / 0 : la basse se creuse sous le kick, les aigus restent.

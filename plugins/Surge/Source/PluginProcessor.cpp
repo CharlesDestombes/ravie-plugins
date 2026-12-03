@@ -13,6 +13,10 @@ const juce::StringArray phraseChoices { "8 BARS", "16 BARS", "32 BARS" };
 const int phraseValues[] = { 8, 16, 32 };
 const juce::StringArray keyChoices { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
 const juce::StringArray stepChoices { "OFF", "x1", "x2", "x4", "x8", "x16" };
+const juce::StringArray everyChoices { "EVERY", "EVERY 2ND", "EVERY 4TH" };
+const int everyValues[] = { 1, 2, 4 };
+const juce::StringArray fallChoices { "1/2 BAR", "1 BAR", "2 BARS", "4 BARS" };
+const double fallBeats[] = { 2.0, 4.0, 8.0, 16.0 };
 
 /** Valeurs d'une grille de roulement pour un réglage d'usine (mode GRID inclus). */
 std::vector<std::pair<const char*, float>> withGrid (std::vector<std::pair<const char*, float>> values, const std::array<int, 16>& grid)
@@ -129,6 +133,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout SurgeAudioProcessor::createP
     floatParam ("rdecay", "Roll Decay", skewed (0.01f, 0.4f, 0.08f), 0.05f, [] (float v) { return String (roundToInt (v * 1000.0f)) + " ms"; });
     floatParam ("rbuild", "Roll Build", { 0.0f, 1.0f }, 1.0f, percent);
     floatParam ("output", "Output", { -24.0f, 12.0f }, 0.0f, [] (float v) { return (v > 0 ? "+" : "") + String (v, 1) + " dB"; });
+
+    // Mode AUTO : quelles phrases ont leur montée (pas dans l'intro, une phrase sur deux...)
+    layout.add (std::make_unique<AudioParameterInt> (ParameterID { "skip", 1 }, "Skip Phrases", 0, 16, 0,
+        AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) { return v == 0 ? String ("NONE") : String (v); })));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "everyn", 1 }, "Rise Every", everyChoices, 0));
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "armed", 1 }, "Auto Armed", true));
+    // Descente après l'impact
+    floatParam ("flevel", "Fall Level", { 0.0f, 1.0f }, 0.0f, percent);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "flength", 1 }, "Fall Length", fallChoices, 1));
     return layout;
 }
 
@@ -160,6 +173,12 @@ const std::vector<ravie::ui::FactoryPreset>& SurgeAudioProcessor::factoryPresets
                                              { 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 3, 4, 5, 5 }) },
         { "GRID - OFFBEAT STUTTER - 2 BARS", withGrid ({ { "length", 1 }, { "rlevel", 0.7f }, { "rbuild", 0.6f }, { "rpitch", 4.0f }, { "rdecay", 0.03f } },
                                                        { 0, 2, 0, 2, 0, 2, 0, 2, 0, 3, 0, 3, 0, 4, 0, 4 }) },
+        // Choix des phrases et descente (everyn : 0 chaque, 1 une sur 2, 2 une sur 4    flength : 0 1/2, 1 1, 2 2, 3 4 mesures)
+        { "TECHNO - SKIP INTRO, FALL - 8 BARS", { { "length", 3 }, { "phrase", 2 }, { "skip", 1 }, { "flevel", 0.6f }, { "flength", 2 },
+                                                   { "tlevel", 0.2f }, { "nreso", 0.55f }, { "rlevel", 0.25f } } },
+        { "TRANCE - EVERY 2ND, BIG FALL - 8 BARS", { { "length", 3 }, { "everyn", 1 }, { "trange", 24 }, { "tdetune", 0.7f }, { "flevel", 0.8f },
+                                                      { "flength", 3 }, { "ilevel", 0.8f }, { "idecay", 2.5f } } },
+        { "DOWNLIFTER ONLY", { { "nlevel", 0.0f }, { "tlevel", 0.0f }, { "rlevel", 0.0f }, { "ilevel", 0.0f }, { "flevel", 1.0f }, { "flength", 2 } } },
     };
     return presets;
 }
@@ -266,6 +285,7 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     s.rollPitch = get ("rpitch");
     s.rollDecay = get ("rdecay");
     s.rollBuild = get ("rbuild");
+    s.fallLevel = get ("flevel");
 
     const auto host = ravie::ui::HostPosition::read (getPlayHead());
     const bool autoMode = get ("trigger") > 0.5f;
@@ -274,6 +294,10 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const double beatsPerSample = host.bpm / 60.0 / sampleRate;
     const double riseStart = (double) (phrase - length);
     s.riseBeats = length * 4.0;
+    s.fallSeconds = (float) (fallBeats[juce::jlimit (0, 3, (int) get ("flength"))] * 60.0 / host.bpm);
+    const int skip = (int) get ("skip");
+    const int everyN = everyValues[juce::jlimit (0, 2, (int) get ("everyn"))];
+    const bool armed = get ("armed") > 0.5f;
     engine.setSettings (s);
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (get ("output")));
 
@@ -291,6 +315,7 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     float* right = buffer.getWritePointer (numCh > 1 ? 1 : 0);
     auto midiIt = midi.cbegin();
     float shownProgress = -1.0f, shownPhrase = -1.0f;
+    bool shownArmed = true;
     for (int i = 0; i < n; ++i)
     {
         for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
@@ -322,7 +347,11 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             if (inPhrase < 0.0)
                 inPhrase += phrase;
             shownPhrase = (float) inPhrase;
-            if (inPhrase >= riseStart)
+            // Cette phrase a-t-elle sa montée ? (SKIP : les premières phrases sans montée ; EVERY : une sur N)
+            const int phraseIndex = (int) std::floor (bars / (double) phrase + 1.0e-9);
+            const bool thisPhrase = armed && phraseIndex >= skip && (phraseIndex - skip) % everyN == 0;
+            shownArmed = thisPhrase;
+            if (inPhrase >= riseStart && (autoRising || thisPhrase))
             {
                 if (! autoRising)
                 {
@@ -370,6 +399,7 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     rollStep.store (shownProgress >= 0.0f ? juce::jlimit (0, surge::numRollSteps - 1, (int) (shownProgress * surge::numRollSteps)) : -1,
                     std::memory_order_relaxed);
     phrasePosition.store (shownPhrase, std::memory_order_relaxed);
+    phraseArmed.store (shownArmed, std::memory_order_relaxed);
 }
 
 void SurgeAudioProcessor::getStateInformation (juce::MemoryBlock& destData)

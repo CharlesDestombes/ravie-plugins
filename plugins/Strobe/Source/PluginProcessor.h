@@ -79,6 +79,7 @@ private:
         }
     };
     std::array<Svf, 2> svf;
+    float panPos = 0.0f, crushPhase = 0.0f, crushHeldL = 0.0f, crushHeldR = 0.0f; // modes PAN et CRUSH
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (StrobeAudioProcessor)
 };

@@ -58,6 +58,7 @@ public:
         bool on;
         int sound, steps, hits, rot, acc, rate, note;
         float chance, tune, decay, drive, levelDb, pan;
+        int choke = 0;
     };
     TrackState readTrack (int t) const noexcept;
 
@@ -69,7 +70,30 @@ public:
     }
     bool isFlipped (int t, int pos) const noexcept { return ((flips[(size_t) t].load() >> pos) & 1u) != 0; }
     void toggleStep (int t, int pos) noexcept { flips[(size_t) t].fetch_xor (1u << (uint32_t) pos); }
-    void clearSteps (int t) noexcept { flips[(size_t) t].store (0); }
+    void clearSteps (int t) noexcept
+    {
+        flips[(size_t) t].store (0);
+        stepVel[(size_t) t].store (0);
+        stepChance[(size_t) t].store (0);
+    }
+
+    // Vélocité et chance pas par pas (2 bits par pas). Vélocité : 0 auto (motif / accents), 1 douce, 2 moyenne, 3 forte.
+    // Chance : 0 = celle de la piste, 1 = 75 %, 2 = 50 %, 3 = 25 % (multipliée par la chance de la piste).
+    std::array<std::atomic<uint64_t>, euclide::numTracks> stepVel {}, stepChance {};
+    static int get2Bits (const std::atomic<uint64_t>& a, int pos) noexcept { return (int) ((a.load (std::memory_order_relaxed) >> (2 * pos)) & 3u); }
+    static void set2Bits (std::atomic<uint64_t>& a, int pos, int v) noexcept
+    {
+        auto cur = a.load();
+        uint64_t next;
+        do
+            next = (cur & ~(uint64_t (3) << (2 * pos))) | (uint64_t (v & 3) << (2 * pos));
+        while (! a.compare_exchange_weak (cur, next));
+    }
+    int getStepVelocity (int t, int pos) const noexcept { return get2Bits (stepVel[(size_t) t], pos); }
+    int getStepChance (int t, int pos) const noexcept { return get2Bits (stepChance[(size_t) t], pos); }
+    void setStepVelocity (int t, int pos, int v) noexcept { set2Bits (stepVel[(size_t) t], pos, v); }
+    void setStepChance (int t, int pos, int v) noexcept { set2Bits (stepChance[(size_t) t], pos, v); }
+    bool hasStepEdits (int t) const noexcept { return flips[(size_t) t].load() != 0 || stepVel[(size_t) t].load() != 0 || stepChance[(size_t) t].load() != 0; }
 
     // Samples importés par piste (WAV / AIFF / FLAC, 4 s max), enregistrés dans la session
     bool loadSampleFile (int track, const juce::File&);

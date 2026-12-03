@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/ui/Controls.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include "PluginProcessor.h"
 
@@ -53,10 +54,16 @@ private:
     int shownBank = -1;
     ravie::ui::Toggle lockToggle;
     juce::TextButton randomButton { "RANDOM" }, resetButton { "RESET" }, clearButton { "CLEAR" };
+    // GESTE : maintenir le bouton = le geste joue, relâcher = il s'arrête
+    juce::TextButton gestureUpButton { "GESTURE UP" }, gestureDownButton { "GESTURE DOWN" };
+    bool gestureUpDown = false, gestureDownDown = false;
+    ravie::ui::Choice gestureLenChoice;
+    ravie::ui::Knob gesturePitchKnob;
+    ravie::ui::FactoryPresetPicker presetPicker;
 
     SliceDisplay display;
     ravie::ui::StepStateRow stepRow;
-    juce::Rectangle<int> displayPanel, slicePanel, rollPanel, outPanel, seqPanel;
+    juce::Rectangle<int> displayPanel, slicePanel, rollPanel, outPanel, seqPanel, gesturePanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ShredAudioProcessorEditor)
 };

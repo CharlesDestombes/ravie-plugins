@@ -16,6 +16,9 @@ constexpr int maxOnsets = 64;
 constexpr int numBanks = 4; // patterns A..D
 enum StepMode : int { stepOff = 0, stepChop = 1, stepRoll = 2, stepStop = 3 };
 constexpr int numStepModes = 4;
+/** GESTE (clavier / bouton, pas dans les patterns) : roulement qui accélère + hauteur qui monte + passe-haut qui
+    s'ouvre (UP), ou l'inverse qui ralentit en se refermant (DOWN), façon Stutter Edit. */
+constexpr int gestureUp = 4, gestureDown = 5;
 
 /** Pattern de 16 pas (OFF / CHOP / ROLL), lisible sans verrou côté audio. */
 class Pattern
@@ -141,6 +144,12 @@ public:
         }
         eventLen = (int64_t) s.stepSamples;
         spacing = s.mode == stepRoll ? std::max<int64_t> (64, (int64_t) s.burstSamples) : eventLen;
+        if (s.mode == gestureUp || s.mode == gestureDown)
+        {
+            gStart = 0;
+            gSpacing = std::max<int64_t> (64, (int64_t) s.burstSamples);
+            gFilter = { 0.0f, 0.0f };
+        }
         numRepeats = (int) std::max<int64_t> (1, (eventLen + spacing - 1) / spacing);
         t = 0;
         eventActive = true;
@@ -171,6 +180,12 @@ public:
             stopPos += rate;
             if (++t >= eventLen)
                 eventActive = false;
+            return;
+        }
+
+        if (settings.mode == gestureUp || settings.mode == gestureDown)
+        {
+            renderGesture (l, r);
             return;
         }
 
@@ -213,6 +228,40 @@ public:
 
 private:
     float coef (double seconds) const { return (float) (1.0 - std::exp (-1.0 / (seconds * fs))); }
+
+    void renderGesture (float& l, float& r) noexcept
+    {
+        const bool up = settings.mode == gestureUp;
+        const double u = (double) t / (double) std::max<int64_t> (1, eventLen);
+        // Nouvelle répétition : l'espacement se resserre (UP, de 1/8 à 1/64) ou s'élargit (DOWN)
+        if (t >= gStart + gSpacing)
+        {
+            gStart = t;
+            gSpacing = std::max<int64_t> (48, (int64_t) (settings.burstSamples * (up ? std::exp2 (-3.0 * u) : std::exp2 (2.0 * u))));
+        }
+        const int64_t local = t - gStart;
+        const double rate = std::exp2 ((settings.pitchSt + (up ? 1.0 : -1.0) * settings.rampSt * u) / 12.0);
+        const int64_t playLen = std::min<int64_t> ((int64_t) ((double) gSpacing * settings.gate), (int64_t) ((double) sliceLen / rate));
+        float sl = 0.0f, sr = 0.0f;
+        if (local < playLen)
+        {
+            const double offset = (double) local * rate;
+            const double pos = (double) sliceStart + offset;
+            const float fade = (float) std::min ({ 1.0, (double) local / (0.0015 * fs), (double) (playLen - local) / (0.002 * fs),
+                                                   (double) (eventLen - t) / (0.004 * fs) });
+            sl = read (0, pos) * fade;
+            sr = read (1, pos) * fade;
+        }
+        // UP : passe-haut de 20 Hz à 2 kHz. DOWN : passe-bas de 18 kHz à 300 Hz.
+        const float hz = up ? (float) (20.0 * std::pow (100.0, u)) : (float) (18000.0 * std::pow (300.0 / 18000.0, u));
+        const float a = 1.0f - (float) std::exp (-6.283185307 * std::min<double> (hz, 0.45 * fs) / fs);
+        gFilter[0] += a * (sl - gFilter[0]);
+        gFilter[1] += a * (sr - gFilter[1]);
+        l = up ? sl - gFilter[0] : gFilter[0];
+        r = up ? sr - gFilter[1] : gFilter[1];
+        if (++t >= eventLen)
+            eventActive = false;
+    }
 
     void addOnset (int64_t pos) noexcept
     {
@@ -281,5 +330,7 @@ private:
     int64_t sliceStart = 0, sliceLen = 0, eventLen = 0, spacing = 1, t = 0;
     int64_t lockedStart = 0, lockedLen = 0;
     int numRepeats = 1;
+    int64_t gStart = 0, gSpacing = 1;
+    std::array<float, 2> gFilter {};
 };
 } // namespace shred

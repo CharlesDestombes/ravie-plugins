@@ -1,9 +1,11 @@
 // PrismVideoCheck <sortie.mp4> (Windows) : vérifie l'encodeur vidéo de PRISM avec le vrai Media Foundation.
 // 1. Encode 2 s en 1920x1080 à 60 img/s (haut de l'image blanc, bas noir, comme une lecture OpenGL) + son.
 // 2. Relit le fichier avec Media Foundation : nombre d'images, piste son, image à l'endroit, niveaux 16-235.
+// 3. Le relit comme un clip du dossier d'images (VideoDecoder) : images, taille réduite, à l'endroit.
 // Code de sortie : 0 = OK, 77 = Media Foundation absent (test sauté), autre = échec.
 
 #include "VideoEncoder.h"
+#include "ClipCheck.h"
 
 #ifndef NOMINMAX
     #define NOMINMAX
@@ -139,5 +141,6 @@ int main (int argc, char* argv[])
     const bool ok = width == (UINT32) W && height == (UINT32) H && std::abs (frames - FPS * SECONDS) <= 1 && hasAudio
                     && std::abs (topLuma - 235) <= 8 && std::abs (bottomLuma - 16) <= 8;
     std::printf (ok ? "VIDEO OK\n" : "VIDEO ECHEC\n");
-    return ok ? 0 : 1;
+    const bool clipOk = checkClipDecoder (path, FPS * SECONDS);
+    return ok && clipOk ? 0 : 1;
 }

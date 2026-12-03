@@ -98,6 +98,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createPa
     floatParam ("haze", "Haze", { 0.0f, 1.0f }, 0.0f, [offOr] (float v) { return offOr (v, String (roundToInt (v * 100.0f)) + " %"); });
     floatParam ("drift", "Drift", { 0.0f, 1.0f }, 0.0f, [offOr] (float v) { return offOr (v, String (roundToInt (v * 100.0f)) + " %"); });
 
+    // MORPH automatique, calé sur les mesures d'Ableton (OFF = le potard MORPH, comme avant)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mauto", 1 }, "Morph Auto",
+                                                        StringArray { "OFF", "A>B 4 BARS", "A>B 8 BARS", "A>B 16 BARS", "A<>B 4 BARS", "A<>B 8 BARS", "A<>B 16 BARS" }, 0));
+
     return layout;
 }
 
@@ -122,7 +126,7 @@ RiftAudioProcessor::RiftAudioProcessor()
     pMacroY = get ("macroy");     pDuck = get ("duck");
     pBloom = get ("bloom");       pHaze = get ("haze");         pDrift = get ("drift");
 
-    pMorph = get ("morph");       pMorphOn = get ("morphon");
+    pMorph = get ("morph");       pMorphOn = get ("morphon");   pMorphAuto = get ("mauto");
     for (int i = 0; i < numMorphParams; ++i)
         morphPtrs[(size_t) i] = get (morphIds[i]);
 
@@ -312,6 +316,19 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     // MORPH : les réglages de son glissent du snapshot A au snapshot B (les deux doivent être mémorisés)
     morphing = pMorphOn->load() > 0.5f && snapValid[0].load() && snapValid[1].load();
     morphPos = juce::jlimit (0.0f, 1.0f, pMorph->load());
+    // MORPH AUTO : A > B sur 4, 8 ou 16 mesures (puis retour à A), ou aller-retour A <> B, calé sur les mesures
+    if (const int mauto = (int) pMorphAuto->load(); mauto > 0 && morphing)
+        if (auto* ph = getPlayHead())
+            if (auto pos = ph->getPosition(); pos.hasValue() && pos->getIsPlaying())
+                if (auto ppq = pos->getPpqPosition())
+                {
+                    static constexpr double barsFor[] = { 0.0, 4.0, 8.0, 16.0, 4.0, 8.0, 16.0 };
+                    const double cycle = barsFor[juce::jlimit (0, 6, mauto)] * 4.0;
+                    double phase = *ppq / cycle;
+                    phase -= std::floor (phase);
+                    morphPos = mauto <= 3 ? (float) phase : (float) (phase < 0.5 ? 2.0 * phase : 2.0 - 2.0 * phase);
+                }
+    morphShown.store (morphing ? morphPos : -1.0f, std::memory_order_relaxed);
 
     // --- Paramètres du bloc ---
     rift::GrainSettings base;

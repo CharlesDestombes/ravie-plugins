@@ -25,7 +25,9 @@ void GrindDisplay::paint (juce::Graphics& g)
         const bool on = s.getRawParameterValue (GrindAudioProcessor::bandParam (b, "on"))->load() > 0.5f;
         const bool muted = listen != 0 && listen != b + 1;
         const int type = (int) s.getRawParameterValue (GrindAudioProcessor::bandParam (b, "type"))->load();
-        const float driveDb = s.getRawParameterValue (GrindAudioProcessor::bandParam (b, "drive"))->load();
+        const int modBand = (int) s.getRawParameterValue ("modband")->load();
+        const float modDb = (modBand == 0 || modBand == b + 1) ? processor.modShown.load() : 0.0f;
+        const float driveDb = juce::jlimit (0.0f, 48.0f, s.getRawParameterValue (GrindAudioProcessor::bandParam (b, "drive"))->load() + modDb);
 
         g.setColour (background);
         g.fillRect (box);
@@ -116,9 +118,18 @@ GrindAudioProcessorEditor::GrindAudioProcessorEditor (GrindAudioProcessor& p)
     monoBassToggle.attach (*this, s, "monobass", "MONO BASS");
     monoBassToggle.button.setTooltip ("La bande LOW est passee en mono : kick et sub restent centres et solides en club");
 
+    modSrcChoice.attach (*this, s, "modsrc", "MOD");
+    modSrcChoice.box.setTooltip ("Le drive bouge tout seul. ENV : suit le volume d'entree (DEPTH negatif = le kick reste propre, la queue "
+                                 "grogne). LFO : monte et descend en rythme, cale sur le tempo");
+    modRateChoice.attach (*this, s, "modrate", "RATE");
+    modRateChoice.box.setTooltip ("Vitesse du LFO (un aller-retour), calee sur le tempo d'Ableton");
+    modDepthKnob.attach (*this, s, "moddepth", "DEPTH");
+    modBandChoice.attach (*this, s, "modband", "BAND");
+    modBandChoice.box.setTooltip ("Quelle bande la modulation fait bouger");
+
     addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
-    setSize (1100, 600);
+    setSize (1300, 600);
 }
 
 GrindAudioProcessorEditor::~GrindAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -131,6 +142,7 @@ void GrindAudioProcessorEditor::paint (juce::Graphics& g)
     for (int b = 0; b < GrindAudioProcessor::numBands; ++b)
         drawPanel (g, bandPanels[(size_t) b].toFloat(), bandTitles[b]);
     drawPanel (g, globalPanel.toFloat(), "SPLIT / OUT");
+    drawPanel (g, modPanel.toFloat(), "DRIVE MOD");
     drawSerialPlate (g, getLocalBounds(), "RVE-GR01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -163,6 +175,18 @@ void GrindAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
+    modPanel = area.removeFromRight (370);
+    area.removeFromRight (10);
+    {
+        auto m = panelInner (modPanel);
+        modSrcChoice.setBounds (m.removeFromLeft (84).withTrimmedTop (10).withHeight (44));
+        m.removeFromLeft (8);
+        modRateChoice.setBounds (m.removeFromLeft (84).withTrimmedTop (10).withHeight (44));
+        m.removeFromLeft (8);
+        modBandChoice.setBounds (m.removeFromLeft (84).withTrimmedTop (10).withHeight (44));
+        m.removeFromLeft (8);
+        modDepthKnob.setBounds (m.removeFromLeft (kw));
+    }
     globalPanel = area;
     auto r = panelInner (globalPanel);
     layoutKnobs (r.removeFromLeft (5 * kw), globalKnobs, kw);

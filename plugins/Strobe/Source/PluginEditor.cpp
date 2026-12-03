@@ -315,7 +315,8 @@ StrobeAudioProcessorEditor::StrobeAudioProcessorEditor (StrobeAudioProcessor& p)
     pumpRateChoice.attach (*this, s, "prate", "PUMP RATE");
     stereoToggle.attach (*this, s, "stereo", "L / R");
     gateModeChoice.attach (*this, s, "gmode", "GATE MODE");
-    gateModeChoice.box.setTooltip ("VOLUME = le gate coupe le son. FILTER LP / HP = le gate ouvre et ferme un filtre (le son reste, il se transforme)");
+    gateModeChoice.box.setTooltip ("VOLUME = le gate coupe le son. FILTER LP / HP = le gate ouvre et ferme un filtre (le son reste, il se transforme). "
+                                   "PAN = les pas ouverts partent a droite, les fermes a gauche (DEPTH = largeur). CRUSH = les pas fermes perdent des bits");
     resoKnob.attach (*this, s, "greso", "RESO");
     resoKnob.slider.setTooltip ("Resonance du filtre en mode FILTER");
     for (int b = 0; b < StrobeAudioProcessor::numBanks; ++b)
@@ -372,7 +373,8 @@ void StrobeAudioProcessorEditor::timerCallback()
 {
     const int playingB = processor.playingBank.load();
     const int selectedB = juce::jlimit (1, StrobeAudioProcessor::numBanks, (int) processor.apvts.getRawParameterValue ("bank")->load()) - 1;
-    resoKnob.setActive (processor.apvts.getRawParameterValue ("gmode")->load() > 0.5f);
+    const int gateMode = (int) processor.apvts.getRawParameterValue ("gmode")->load();
+    resoKnob.setActive (gateMode == 1 || gateMode == 2);
     if (playingB == shownBank && selectedB == shownSelected)
         return;
     shownBank = playingB;

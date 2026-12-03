@@ -67,12 +67,34 @@ public:
     std::atomic<int> activeVoices { 0 }, lastNote { -1 };
     std::atomic<uint32_t> userVersion { 0 };
 
+    // --- LEARN : joue un accord au clavier, il devient le choix LEARNED du menu CHORD ---
+    static constexpr int maxLearnNotes = 7;
+    void startLearn() noexcept { learnRequest.store (true); }
+    void cancelLearn() noexcept { learnRequest.store (false); learning.store (false); }
+    bool learnRequestPending() const noexcept { return learnRequest.load(); }
+    std::atomic<bool> learning { false }, learnDone { false };
+    std::atomic<uint64_t> learned { 0 }; // octet 0 = nombre de notes, puis un octet par intervalle (demi-tons au-dessus de la plus grave)
+    juce::String learnedText() const;
+
 private:
     void handleMidi (const juce::MidiMessage& m, const stab::SamplePtr& sample);
     void noteOn (int key, float velocity, const stab::SamplePtr& sample);
     void noteOff (int key);
     stab::VoiceSettings readSettings() const;
     double voiceSemitones (const stab::Voice& v) const;
+    struct ChordNotes
+    {
+        std::array<int, 8> v {};
+        int n = 0;
+        void push_back (int x) noexcept { if (n < 8) v[(size_t) n++] = x; }
+        size_t size() const noexcept { return (size_t) n; }
+        bool empty() const noexcept { return n == 0; }
+        int operator[] (size_t i) const noexcept { return v[i]; }
+    };
+    ChordNotes chordFor (int chord, int key) const; // sans allocation (thread audio)
+    std::atomic<bool> learnRequest { false };
+    std::array<int, maxLearnNotes> learnNotes {};
+    int learnCount = 0, learnHeld = 0;
 
     std::array<stab::SamplePtr, stab::numSources> builtIns;
     mutable juce::SpinLock userLock;

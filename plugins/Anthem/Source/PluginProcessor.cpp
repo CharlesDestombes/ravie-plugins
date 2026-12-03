@@ -10,8 +10,32 @@ namespace
 {
 const juce::StringArray lengthChoices { "1/2 BAR", "1 BAR", "2 BARS" };
 const double lengthQuarters[] = { 2.0, 4.0, 8.0 };
-const juce::StringArray arpRateChoices { "1/8", "1/16", "1/32", "1/16T" };
-const double arpStepsPerQuarter[] = { 2.0, 4.0, 8.0, 6.0 };
+const juce::StringArray arpRateChoices { "1/8", "1/16", "1/32", "1/16T", "1/4", "1/8T" };
+const double arpStepsPerQuarter[] = { 2.0, 4.0, 8.0, 6.0, 1.0, 3.0 };
+const juce::StringArray delayChoices { "1/16", "1/8T", "1/8", "1/8D", "1/4", "1/4D", "1/2" };
+const double delayQuarters[] = { 0.25, 1.0 / 3.0, 0.5, 0.75, 1.0, 1.5, 2.0 };
+
+// TRANCE GATE : motifs de 16 doubles-croches (bit n = la double-croche n joue)
+constexpr uint16_t steps (std::initializer_list<int> on)
+{
+    uint16_t m = 0;
+    for (int i : on)
+        m = (uint16_t) (m | (1u << i));
+    return m;
+}
+const juce::StringArray gateChoices { "OFF", "16THS", "8THS", "OFFBEAT", "TRANCE A", "TRANCE 3-3-2", "GALLOP", "STUTTER", "BUILD" };
+constexpr uint16_t gatePatterns[] = {
+    0xFFFF,
+    0xFFFF,
+    steps ({ 0, 2, 4, 6, 8, 10, 12, 14 }),
+    steps ({ 2, 6, 10, 14 }),
+    steps ({ 0, 2, 3, 5, 6, 8, 10, 11, 13, 14 }),
+    steps ({ 0, 1, 3, 4, 6, 7, 8, 9, 11, 12, 14, 15 }),
+    steps ({ 0, 2, 3, 4, 6, 7, 8, 10, 11, 12, 14, 15 }),
+    steps ({ 0, 1, 2, 3, 8, 10, 12, 13, 14, 15 }),
+    steps ({ 0, 4, 8, 10, 12, 13, 14, 15 }),
+};
+const juce::StringArray sawChoices { "3", "5", "7", "9" };
 } // namespace
 
 juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::createParameterLayout()
@@ -33,13 +57,13 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     choice ("prog", "Progression", progNames, 0);
     choice ("clen", "Chord Length", lengthChoices, 1);
     choice ("customlen", "Custom Length", { "4 CHORDS", "8 CHORDS" }, 1);
-    choice ("ctype", "Chord Type", { "TRIAD", "7TH", "ADD9", "SUS2", "SUS4", "POWER" }, 0);
+    choice ("ctype", "Chord Type", { "TRIAD", "7TH", "ADD9", "SUS2", "SUS4", "POWER", "9TH", "6TH" }, 0);
     choice ("rhythm", "Rhythm", anthem::rhythmNames(), 1);
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "octave", 1 }, "Octave", 1, 5, 3));
     boolean ("voicelead", "Voice Leading", true);
     boolean ("spread", "Open Voicing", false);
     boolean ("bass", "Bass Note", true);
-    choice ("arpmode", "Arp Mode", { "UP", "DOWN", "UP/DOWN", "RANDOM", "CHORD ORDER" }, 0);
+    choice ("arpmode", "Arp Mode", { "UP", "DOWN", "UP/DOWN", "RANDOM", "CHORD ORDER", "PEDAL", "OUT-IN" }, 0);
     choice ("arprate", "Arp Rate", arpRateChoices, 1);
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "arpoct", 1 }, "Arp Octaves", 1, 3, 2));
     layout.add (std::make_unique<AudioParameterFloat> (ParameterID { "arpgate", 1 }, "Arp Gate", NormalisableRange<float> { 0.1f, 1.0f }, 0.6f,
@@ -79,7 +103,76 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     choice ("layer", "Octave Layer", { "OFF", "+1 OCT", "-1 OCT", "+1 & -1" }, 0);
     boolean ("capture", "Chord Capture", false);
     boolean ("keysend", "Key Link Send", true);
+
+    // Ajouts (décembre 2026) : tous neutres par défaut, le son d'origine ne change pas
+    auto number = [&] (const char* id, const char* name, float lo, float hi, float def, std::function<String (float, int)> text)
+    { layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { lo, hi }, def,
+                                                         AudioParameterFloatAttributes().withStringFromValueFunction (std::move (text)))); };
+    auto offOr = [percent] (float v, int n) { return v < 0.01f ? String ("OFF") : percent (v, n); };
+    choice ("saws", "Saws", sawChoices, 2);
+    number ("reso", "Resonance", 0.0f, 1.0f, 0.0f, offOr);
+    number ("sub", "Sub Osc", 0.0f, 1.0f, 0.0f, offOr);
+    number ("width", "Stereo Width", 0.0f, 1.0f, 1.0f, percent);
+    choice ("gate", "Trance Gate", gateChoices, 0);
+    number ("gatedepth", "Gate Depth", 0.0f, 1.0f, 1.0f, percent);
+    choice ("dlytime", "Delay Time", delayChoices, 3);
+    number ("dlyfb", "Delay Feedback", 0.0f, 0.9f, 0.35f, percent);
+    number ("dlymix", "Delay Mix", 0.0f, 1.0f, 0.0f, offOr);
+    number ("revsize", "Reverb Size", 0.0f, 1.0f, 0.6f, percent);
+    number ("revmix", "Reverb Mix", 0.0f, 1.0f, 0.0f, offOr);
     return layout;
+}
+
+//==============================================================================
+// Réglages d'usine : un style complet (grille, rythme, arpège, son). La tonalité, KEY LINK,
+// CAPTURE, LIFT et le volume du synthé restent ceux de l'utilisateur.
+const std::vector<ravie::ui::FactoryPreset>& AnthemAudioProcessor::factoryPresets()
+{
+    static const std::vector<ravie::ui::FactoryPreset> presets {
+        { "EURODANCE PLUCK", { { "prog", 0 }, { "rhythm", 1 }, { "outmode", 2 }, { "arprate", 1 }, { "tone", 0.6f }, { "shape", 0.05f },
+                               { "fenv", 0.5f }, { "fdecay", 0.2f }, { "detune", 0.45f }, { "pump", 0.3f }, { "dlymix", 0.2f }, { "revmix", 0.2f } } },
+        { "TRANCE GATE PAD", { { "prog", 7 }, { "rhythm", 0 }, { "outmode", 0 }, { "ctype", 2 }, { "shape", 1.0f }, { "tone", 0.55f },
+                               { "detune", 0.6f }, { "saws", 3 }, { "gate", 5 }, { "gatedepth", 0.9f }, { "dlymix", 0.15f },
+                               { "revmix", 0.35f }, { "revsize", 0.8f } } },
+        { "HANDS UP LEAD", { { "prog", 0 }, { "outmode", 1 }, { "arpmode", 4 }, { "arprate", 1 }, { "arpgate", 0.8f }, { "tone", 0.75f },
+                             { "shape", 0.35f }, { "detune", 0.55f }, { "layer", 1 }, { "reso", 0.2f }, { "dlymix", 0.3f }, { "revmix", 0.2f } } },
+        { "EPIC SUPERSAW", { { "prog", 2 }, { "ctype", 2 }, { "rhythm", 0 }, { "outmode", 2 }, { "arpmode", 6 }, { "shape", 0.6f },
+                             { "tone", 0.7f }, { "detune", 0.7f }, { "saws", 3 }, { "sub", 0.3f }, { "layer", 3 }, { "pump", 0.5f },
+                             { "revmix", 0.3f } } },
+        { "RAVE STABS", { { "prog", 3 }, { "rhythm", 5 }, { "ctype", 1 }, { "outmode", 0 }, { "shape", 0.0f }, { "tone", 0.4f },
+                          { "fenv", 0.8f }, { "fdecay", 0.12f }, { "reso", 0.5f }, { "detune", 0.3f }, { "dlymix", 0.25f }, { "dlytime", 2 } } },
+        { "GALLOP POWER", { { "prog", 10 }, { "rhythm", 6 }, { "ctype", 5 }, { "outmode", 0 }, { "octave", 2 }, { "shape", 0.05f },
+                            { "tone", 0.5f }, { "fenv", 0.4f }, { "fdecay", 0.15f }, { "reso", 0.3f }, { "sub", 0.4f }, { "saws", 1 } } },
+        { "PEDAL ARP", { { "prog", 11 }, { "outmode", 1 }, { "arpmode", 5 }, { "arprate", 1 }, { "arpoct", 2 }, { "arpgate", 0.5f },
+                         { "tone", 0.55f }, { "shape", 0.1f }, { "fenv", 0.35f }, { "fdecay", 0.18f }, { "dlymix", 0.3f }, { "dlyfb", 0.45f } } },
+        { "AMBIENT DROP", { { "prog", 13 }, { "rhythm", 8 }, { "ctype", 7 }, { "outmode", 0 }, { "bass", 0 }, { "shape", 1.0f },
+                            { "tone", 0.35f }, { "detune", 0.3f }, { "saws", 1 }, { "dlymix", 0.3f }, { "dlyfb", 0.55f }, { "dlytime", 5 },
+                            { "revmix", 0.5f }, { "revsize", 0.95f } } },
+    };
+    return presets;
+}
+
+void AnthemAudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& list = factoryPresets();
+    if (index < 0 || index >= (int) list.size())
+        return;
+    static const juce::StringArray kept { "key", "midikey", "keysend", "capture", "lift", "synth", "customlen" };
+    const auto& preset = list[(size_t) index];
+    for (auto* p : getParameters())
+    {
+        auto* param = dynamic_cast<juce::RangedAudioParameter*> (p);
+        if (param == nullptr || kept.contains (param->getParameterID()))
+            continue;
+        float normalised = param->getDefaultValue();
+        for (const auto& [id, v] : preset.values)
+            if (param->getParameterID() == id)
+                normalised = param->convertTo0to1 (v);
+        param->beginChangeGesture();
+        param->setValueNotifyingHost (normalised);
+        param->endChangeGesture();
+    }
+    presetIndex.store (index);
 }
 
 AnthemAudioProcessor::AnthemAudioProcessor()
@@ -98,10 +191,19 @@ bool AnthemAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) c
     return out == juce::AudioChannelSet::mono() || out == juce::AudioChannelSet::stereo();
 }
 
-void AnthemAudioProcessor::prepareToPlay (double sr, int)
+void AnthemAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
+    fxL.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f); // tampons de la réverbe : pas d'allocation pendant le son
+    fxR.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f);
     sampleRate = sr;
     synth.prepare (sr);
+    fxDelay.prepare (sr, 4.0);
+    fxDelay.setDamping (5500.0f);
+    reverb.setSampleRate (sr);
+    reverb.reset();
+    delayWasOn = reverbWasOn = false;
+    gateGain = 1.0f;
+    gateCoef = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
     active.clear();
     pending.clear();
     chordIndex = -1;
@@ -119,7 +221,7 @@ int AnthemAudioProcessor::getKey() const noexcept
 
 int AnthemAudioProcessor::getProgression (std::array<int, 8>& degrees) const noexcept
 {
-    const int index = juce::jlimit (0, anthem::customProgressionIndex(), (int) apvts.getRawParameterValue ("prog")->load());
+    const int index = juce::jlimit (0, anthem::lastProgressionIndex(), (int) apvts.getRawParameterValue ("prog")->load());
     if (index == anthem::customProgressionIndex())
     {
         for (int i = 0; i < 8; ++i)
@@ -238,6 +340,23 @@ void AnthemAudioProcessor::rebuildChord (int index)
                 for (size_t k = 0; k < chordNotes.size(); ++k)
                     arpSequence.push_back (chordNotes[(k * 2) % chordNotes.size()] + 12 * o);
             break;
+        case 5: // PEDAL : la note grave revient entre chaque note
+            for (size_t k = 1; k < up.size(); ++k)
+            {
+                arpSequence.push_back (up.front());
+                arpSequence.push_back (up[k]);
+            }
+            if (arpSequence.empty())
+                arpSequence = up;
+            break;
+        case 6: // OUT-IN : grave, aigu, puis on resserre vers le milieu
+            for (size_t lo = 0, hi = up.size(); lo < hi; ++lo)
+            {
+                arpSequence.push_back (up[lo]);
+                if (--hi > lo)
+                    arpSequence.push_back (up[hi]);
+            }
+            break;
         default: arpSequence = up; break;
     }
 }
@@ -351,19 +470,28 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int outMode = (int) get ("outmode");
     const bool playChords = outMode != 1, playArp = outMode != 0, playBass = get ("bass") > 0.5f;
     const double chordQ = lengthQuarters[juce::jlimit (0, 2, (int) get ("clen"))];
-    const double arpSpq = arpStepsPerQuarter[juce::jlimit (0, 3, (int) get ("arprate"))];
+    const int arpRate = juce::jlimit (0, 5, (int) get ("arprate"));
+    const double arpSpq = arpStepsPerQuarter[arpRate];
     const float arpGate = get ("arpgate");
     const auto hits = anthem::rhythmHits ((int) get ("rhythm"));
     const bool sustainRhythm = hits.size() == 1 && hits[0].length == 0;
     std::array<int, 8> degrees {};
     const int count = getProgression (degrees);
-    const double swing = (int) get ("arprate") == 3 ? 0.0 : (double) get ("swing");
+    const double swing = (arpRate == 3 || arpRate == 5) ? 0.0 : (double) get ("swing"); // pas de swing en triolets
     const double quartersPerMs = host.bpm / 60000.0;
     strumQ = (double) get ("strum") * quartersPerMs;
     humanMaxQ = 15.0 * quartersPerMs;
     human = get ("human");
     lift = (int) get ("lift");
     synth.setDetune (get ("detune"));
+    synth.setSawCount (3 + 2 * juce::jlimit (0, 3, (int) get ("saws")));
+    synth.setResonance (get ("reso"));
+    synth.setSubLevel (get ("sub"));
+    const float width = get ("width");
+    const int gate = juce::jlimit (0, 8, (int) get ("gate"));
+    const float gateFloor = 1.0f - get ("gatedepth");
+    if (gate == 0 || ! host.playing)
+        gateGain = 1.0f;
     synth.setFilterEnv (get ("fenv"), get ("fdecay"));
     synth.setBend (bend);
     synth.setBrightness (std::max (modWheel, pressure));
@@ -493,11 +621,85 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 const float rise = juce::jmin (1.0f, ph / 0.55f);
                 g *= 1.0f - pump * (1.0f - rise * rise * (3.0f - 2.0f * rise));
             }
-            left[i] = l * g;
+            if (gate > 0 && host.playing)
+            {
+                // TRANCE GATE : chaque double-croche du motif s'ouvre sur 55 % de sa durée (fondu de 2 ms)
+                const double qs = swingWarp (host.ppq + i * qps, swing) * 4.0;
+                const int step = (int) (((long long) std::floor (qs)) & 15);
+                const bool open = ((gatePatterns[gate] >> step) & 1u) != 0 && qs - std::floor (qs) < 0.55;
+                gateGain += ((open ? 1.0f : gateFloor) - gateGain) * gateCoef;
+                g *= gateGain;
+            }
+            l *= g;
+            r *= g;
+            if (width < 0.999f)
+            {
+                const float mid = 0.5f * (l + r), side = 0.5f * (l - r) * width;
+                l = mid + side;
+                r = mid - side;
+            }
+            left[i] = l;
             if (right != nullptr)
-                right[i] = r * g;
+                right[i] = r;
         }
     }
+
+    // Delay calé sur le tempo et réverbération, en envoi (le son sec reste entier)
+    const float dlyMix = get ("dlymix"), revMix = get ("revmix");
+    if (dlyMix > 0.001f)
+    {
+        const int t = juce::jlimit (0, 6, (int) get ("dlytime"));
+        fxDelay.setDelaySamples ((float) (delayQuarters[t] * 60.0 / juce::jmax (30.0, host.bpm) * sampleRate));
+        fxDelay.setFeedback (get ("dlyfb"));
+        for (int i = 0; i < n; ++i)
+        {
+            float dl, dr;
+            const float inR = right != nullptr ? right[i] : left[i];
+            fxDelay.process (left[i], inR, dl, dr);
+            left[i] += dl * dlyMix * 0.8f;
+            if (right != nullptr)
+                right[i] += dr * dlyMix * 0.8f;
+            else
+                left[i] += dr * dlyMix * 0.8f;
+        }
+    }
+    else if (delayWasOn)
+        fxDelay.reset();
+    delayWasOn = dlyMix > 0.001f;
+
+    if (revMix > 0.001f)
+    {
+        juce::Reverb::Parameters rp;
+        const float size = get ("revsize");
+        rp.roomSize = 0.45f + 0.53f * size;
+        rp.damping = 0.55f - 0.3f * size;
+        rp.wetLevel = 1.0f;
+        rp.dryLevel = 0.0f;
+        rp.width = 1.0f;
+        reverb.setParameters (rp);
+        if (fxL.size() < (size_t) n) // bloc plus grand qu'annoncé par l'hôte (rare)
+        {
+            fxL.resize ((size_t) n);
+            fxR.resize ((size_t) n);
+        }
+        std::copy (left, left + n, fxL.begin());
+        std::copy (right != nullptr ? right : left, (right != nullptr ? right : left) + n, fxR.begin());
+        reverb.processStereo (fxL.data(), fxR.data(), n);
+        const float wet = revMix * revMix * 0.9f;
+        for (int i = 0; i < n; ++i)
+        {
+            if (right != nullptr)
+            {
+                left[i] += fxL[(size_t) i] * wet;
+                right[i] += fxR[(size_t) i] * wet;
+            }
+            else
+                left[i] += 0.5f * (fxL[(size_t) i] + fxR[(size_t) i]) * wet;
+        }
+    }
+    else if (reverbWasOn)
+        reverb.reset();
+    reverbWasOn = revMix > 0.001f;
 
     publishNotes();
     midi.swapWith (out);
@@ -511,6 +713,7 @@ void AnthemAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (auto& d : customDegrees)
         custom << d.load();
     state.setProperty ("custom", custom, nullptr);
+    state.setProperty ("preset", presetIndex.load(), nullptr);
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
 }
@@ -525,6 +728,7 @@ void AnthemAudioProcessor::setStateInformation (const void* data, int sizeInByte
     for (int i = 0; i < juce::jmin (8, custom.length()); ++i)
         customDegrees[(size_t) i].store (juce::jlimit (1, 7, (int) custom[i] - (int) '0'));
     customVersion.fetch_add (1);
+    presetIndex.store ((int) state.getProperty ("preset", -1));
     apvts.replaceState (state);
     ravie::ui::syncParametersToState (apvts);
 }
@@ -597,7 +801,7 @@ juce::File AnthemAudioProcessor::exportMidiClip()
 
     auto folder = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE").getChildFile ("Anthem MIDI");
     folder.createDirectory();
-    const auto progName = anthem::progressions()[(size_t) juce::jlimit (0, anthem::customProgressionIndex(),
+    const auto progName = anthem::progressions()[(size_t) juce::jlimit (0, anthem::lastProgressionIndex(),
                                                                          (int) apvts.getRawParameterValue ("prog")->load())].name;
     const auto name = juce::File::createLegalFileName ("ANTHEM " + anthem::keyNames()[getKey()] + (getScale() == 1 ? "" : "m") + " "
                                                        + juce::String (progName).replaceCharacters ("/", "-"));

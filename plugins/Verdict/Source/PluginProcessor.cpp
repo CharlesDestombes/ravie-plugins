@@ -26,7 +26,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout VerdictAudioProcessor::creat
 VerdictAudioProcessor::VerdictAudioProcessor()
     : AudioProcessor (BusesProperties()
                           .withInput ("Input", juce::AudioChannelSet::stereo(), true)
-                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)
+                          .withInput ("Sidechain", juce::AudioChannelSet::stereo(), false)),
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
     // Valeurs par défaut (sources 2026 ; SoundCloud est incertain → réglable)
@@ -46,6 +47,12 @@ VerdictAudioProcessor::~VerdictAudioProcessor()
 
 bool VerdictAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
+    if (layouts.inputBuses.size() > 1)
+    {
+        const auto sc = layouts.getChannelSet (true, 1);
+        if (! sc.isDisabled() && sc != juce::AudioChannelSet::mono() && sc != juce::AudioChannelSet::stereo())
+            return false;
+    }
     return layouts.getMainOutputChannelSet() == juce::AudioChannelSet::stereo()
         && layouts.getMainInputChannelSet() == juce::AudioChannelSet::stereo();
 }
@@ -58,6 +65,7 @@ void VerdictAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     meter.prepare (sr);
     monitor.prepare (sr);
     analyzer.prepare (sr, &integrated);
+    masking.prepare (sr);
     tpOversampler = std::make_unique<juce::dsp::Oversampling<float>> (2, 2, juce::dsp::Oversampling<float>::filterHalfBandFIREquiripple, true, false);
     tpOversampler->initProcessing ((size_t) maxBlock);
     tpBuffer.setSize (2, maxBlock);
@@ -84,6 +92,7 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
     if (resetRequested.exchange (false))
     {
+        masking.reset();
         meter.reset();
         truePeak.store (-120.0f);
         samplePeak.store (-120.0f);
@@ -154,6 +163,22 @@ void VerdictAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     }
 
     analyzer.push (left, right, n, host.playing);
+
+    // Masquage kick / basse : seulement si une piste arrive dans l'entrée sidechain
+    {
+        const float* scL = nullptr;
+        const float* scR = nullptr;
+        if (getBusCount (true) > 1 && getBus (true, 1) != nullptr && getBus (true, 1)->isEnabled())
+        {
+            auto sc = getBusBuffer (buffer, true, 1);
+            if (sc.getNumChannels() > 0)
+            {
+                scL = sc.getReadPointer (0);
+                scR = sc.getNumChannels() > 1 ? sc.getReadPointer (1) : nullptr;
+            }
+        }
+        masking.process (left, right, scL, scR, n);
+    }
 
     // Alignement de volume de la référence : suit le mix en continu (quelle que soit la page affichée)
     if (refLufs.load() > -70.0f && integrated.load() > -70.0f)
