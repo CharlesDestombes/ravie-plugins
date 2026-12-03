@@ -53,6 +53,7 @@ Name: "stab"; Description: "Stab - stabs et voix rave annees 90"; Types: full cu
 Name: "orbit"; Description: "Orbit - delai et reverbe psychedeliques"; Types: full custom
 Name: "surge"; Description: "Surge - riser cale sur le tempo"; Types: full custom
 Name: "pump"; Description: "Pump - compresseur sidechain"; Types: full custom
+Name: "surgefx"; Description: "Surge FX - montee (build-up) sur la piste"; Types: full custom
 
 [Files]
 Source: "{#StageDir}\RAVIE Acid303.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Acid303.vst3"; Components: acid303; Flags: recursesubdirs createallsubdirs ignoreversion
@@ -72,6 +73,7 @@ Source: "{#StageDir}\RAVIE Orbit.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Orbi
 Source: "{#StageDir}\RAVIE Prism Live.exe"; DestDir: "{commonpf64}\RAVIE"; Components: prismlive; Flags: ignoreversion
 Source: "{#StageDir}\RAVIE Surge.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge.vst3"; Components: surge; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Pump.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Pump.vst3"; Components: pump; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Surge FX.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge FX.vst3"; Components: surgefx; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Tasks]
 Name: "desktopicon"; Description: "Raccourci de Prism Live sur le bureau"; Components: prismlive

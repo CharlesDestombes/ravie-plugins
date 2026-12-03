@@ -49,6 +49,11 @@ private:
     void timerCallback() override;
 
     std::array<Knob, 12> synthKnobs;
+    Knob sweepKnob;
+    juce::ComboBox distTypeBox, sweepRateBox, sweepShapeBox;
+    juce::Label distTypeLabel, sweepRateLabel, sweepShapeLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> distTypeAttachment, sweepRateAttachment, sweepShapeAttachment;
+    std::unique_ptr<ravie::ui::FactoryPresetPicker> presetPicker;
     std::array<Knob, 3> seqKnobs;
     Knob evolveKnob;
     juce::ToggleButton midiOutButton { "MIDI OUT" }, bankLenButton { "BANK LEN" }, linkButton { "KEY LINK" };

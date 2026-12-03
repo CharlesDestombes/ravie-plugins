@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include "ShredEngine.h"
 
@@ -34,6 +35,13 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetIndex { -1 };
+
+    /** Boutons GESTURE de l'interface : 1 = UP, 2 = DOWN ; release coupe le geste. */
+    void pressGesture (bool up) noexcept { gestureRequest.store (up ? 1 : 2); }
+    void releaseGesture() noexcept { gestureRelease.store (true); }
 
     juce::AudioProcessorValueTreeState apvts;
     std::array<shred::Pattern, shred::numBanks> banks;
@@ -59,6 +67,10 @@ private:
     double midiEventSamples = 96000.0;
 
     void runSequencer (double stepPos, double stepSamples);
+    void startGesture (bool up);
+    std::atomic<int> gestureRequest { 0 };
+    std::atomic<bool> gestureRelease { false };
+    double gestureSamples = 96000.0, samplesPerQuarterNow = 24000.0;
 
     shred::Engine engine;
     ravie::dsp::FastRandom rng { 0xC0DEu };

@@ -15,6 +15,39 @@ const juce::StringArray AcidFilterAudioProcessor::rateChoices { "1/8", "1/16", "
 const juce::StringArray AcidFilterAudioProcessor::sourceChoices { "SEQ", "MIDI", "INPUT", "SIDECHAIN" };
 const juce::StringArray AcidFilterAudioProcessor::modeChoices { "LP", "HP", "BP" };
 const juce::StringArray AcidFilterAudioProcessor::lfoRateChoices { "1/1", "1/2", "1/4", "1/8", "1/16", "1/4T", "1/8T" };
+
+// Réglages d'usine : le son seulement (source, vitesse, longueur, motifs et banques ne bougent pas)
+namespace
+{
+const char* const soundIds[] = { "cutoff", "reso", "drive", "envmod", "decay", "accent", "mix", "sens", "mode", "lforate", "lfoamt", "spread", "keytrk" };
+}
+
+const std::vector<ravie::ui::FactoryPreset>& AcidFilterAudioProcessor::factoryPresets()
+{
+    // mode : 0 LP, 1 HP, 2 BP    lforate : 0 1/1, 1 1/2, 2 1/4, 3 1/8, 4 1/16, 5 1/4T, 6 1/8T
+    static const std::vector<ravie::ui::FactoryPreset> presets {
+        { "INIT (SOUND ONLY)", {} },
+        { "CLASSIC ACID ON A SYNTH", { { "cutoff", 300 }, { "reso", 0.75f }, { "envmod", 0.6f }, { "decay", 250 }, { "accent", 0.7f }, { "drive", 0.35f } } },
+        { "DRUM LOOP SQUELCH", { { "cutoff", 600 }, { "reso", 0.6f }, { "envmod", 0.5f }, { "decay", 120 }, { "drive", 0.5f }, { "mix", 0.8f } } },
+        { "HP RESO SWEEP 1 BAR", { { "mode", 1 }, { "cutoff", 400 }, { "reso", 0.7f }, { "envmod", 0.3f }, { "lfoamt", 0.6f }, { "lforate", 0 } } },
+        { "BANDPASS TALKER", { { "mode", 2 }, { "cutoff", 800 }, { "reso", 0.8f }, { "envmod", 0.7f }, { "decay", 180 } } },
+        { "WIDE STEREO WOBBLE", { { "spread", 0.8f }, { "lfoamt", 0.4f }, { "lforate", 3 }, { "reso", 0.65f } } },
+        { "DIRTY BASS FILTER", { { "cutoff", 180 }, { "reso", 0.85f }, { "drive", 0.8f }, { "envmod", 0.45f } } },
+        { "KEY TRACK SCREAM", { { "keytrk", 1.0f }, { "reso", 0.9f }, { "cutoff", 250 }, { "envmod", 0.5f } } },
+        { "SUBTLE MOVEMENT", { { "reso", 0.4f }, { "envmod", 0.3f }, { "mix", 0.5f }, { "lfoamt", 0.2f }, { "lforate", 2 }, { "drive", 0.15f } } },
+        { "TRIPLET CHOPS", { { "lforate", 6 }, { "lfoamt", 0.7f }, { "reso", 0.65f }, { "envmod", 0.4f } } },
+    };
+    return presets;
+}
+
+void AcidFilterAudioProcessor::loadFactoryPreset (int index)
+{
+    const auto& p = factoryPresets();
+    if (index < 0 || index >= (int) p.size())
+        return;
+    ravie::ui::applyFactoryPresetTo (apvts, p[(size_t) index], soundIds);
+    presetIndex.store (index);
+}
 namespace
 {
 const double lfoQuarters[] = { 4.0, 2.0, 1.0, 0.5, 0.25, 2.0 / 3.0, 1.0 / 3.0 };

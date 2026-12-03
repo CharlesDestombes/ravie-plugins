@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/Biquad.h>
 #include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/ui/FactoryPresets.h>
 
@@ -72,6 +73,8 @@ private:
     float duckEnv = 0.0f, duckAttack = 0.1f, duckRelease = 0.001f;
     juce::SmoothedValue<float> mixSmooth, outSmooth, dLevelSmooth, vLevelSmooth, feedbackSmooth;
     ravie::dsp::SafetyLimiter limiter;
+    std::array<ravie::dsp::Biquad, 2> verbLowCut;
+    float lastLowCut = -1.0f;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (OrbitAudioProcessor)
 };

@@ -36,6 +36,7 @@ add_subdirectory(plugins/Stab)
 add_subdirectory(plugins/Orbit)
 add_subdirectory(plugins/Surge)
 add_subdirectory(plugins/Pump)
+add_subdirectory(plugins/SurgeFx)
 
 # --- Outils ------------------------------------------------------------------
 if(RAVIE_BUILD_TOOLS)

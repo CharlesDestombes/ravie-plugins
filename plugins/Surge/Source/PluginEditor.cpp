@@ -117,7 +117,8 @@ void RiseDisplay::paint (juce::Graphics& g)
     {
         const int bar = (int) pos + 1;
         const float toDrop = (float) phrase - pos;
-        status = "AUTO : MESURE " + juce::String (bar) + " / " + juce::String (phrase) + "   DROP DANS " + juce::String (toDrop, 1) + " MESURES";
+        status = "AUTO : MESURE " + juce::String (bar) + " / " + juce::String (phrase)
+                 + (processor.phraseArmed.load() ? "   DROP DANS " + juce::String (toDrop, 1) + " MESURES" : juce::String ("   PAS DE MONTEE SUR CETTE PHRASE"));
     }
     else
         status = autoMode ? "AUTO : LANCE LA LECTURE DANS ABLETON" : "MIDI : JOUE UNE NOTE (ELLE DONNE LA HAUTEUR DE DEPART)";
@@ -165,6 +166,14 @@ SurgeAudioProcessorEditor::SurgeAudioProcessorEditor (SurgeAudioProcessor& p)
     rollKnobs[2].attach (*this, s, "rdecay", "DECAY");
     rollKnobs[3].attach (*this, s, "rbuild", "BUILD");
     outputKnob.attach (*this, s, "output", "OUTPUT");
+    fallKnob.attach (*this, s, "flevel", "FALL");
+    fallLengthChoice.attach (*this, s, "flength", "FALL LENGTH");
+    fallLengthChoice.box.setTooltip ("Duree de la descente apres l'impact (souffle qui se referme + grave qui plonge)");
+    skipKnob.attach (*this, s, "skip", "SKIP");
+    everyChoice.attach (*this, s, "everyn", "RISE");
+    everyChoice.box.setTooltip ("Mode AUTO : une montee a chaque phrase, une phrase sur 2 ou une sur 4 (comptees apres SKIP)");
+    armedToggle.attach (*this, s, "armed", "ARMED");
+    armedToggle.button.setTooltip ("Mode AUTO : eteint, aucune montee ne demarre. A automatiser dans Ableton pour choisir les drops a la main.");
 
     // Roulement : mode, grille, motifs
     rollMode = std::make_unique<SegmentedChoice> (*s.getParameter ("rollmode"), 2);
@@ -207,7 +216,7 @@ SurgeAudioProcessorEditor::SurgeAudioProcessorEditor (SurgeAudioProcessor& p)
 
     addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
-    setSize (1100, 790);
+    setSize (1340, 790);
     timerCallback();
     startTimerHz (6);
 }
@@ -224,6 +233,10 @@ void SurgeAudioProcessorEditor::timerCallback()
     phraseChoice.box.setEnabled (autoMode);
     keyChoice.box.setEnabled (autoMode);
     linkToggle.button.setEnabled (autoMode);
+    everyChoice.box.setEnabled (autoMode);
+    armedToggle.button.setEnabled (autoMode);
+    skipKnob.setActive (autoMode);
+    fallLengthChoice.box.setEnabled (processor.apvts.getRawParameterValue ("flevel")->load() > 0.001f);
 
     // Grille : pleine en GRID, estompée en RAMP (un clic dessus passe en GRID)
     const bool grid = processor.apvts.getRawParameterValue ("rollmode")->load() > 0.5f;
@@ -254,6 +267,7 @@ void SurgeAudioProcessorEditor::paint (juce::Graphics& g)
     g.setFont (monoFont (10.0f));
     g.setColour (colours::textDim);
     g.drawText (rollHelp, rollHelpArea, juce::Justification::centredLeft);
+    drawPanel (g, dropsPanel.toFloat(), "WHICH DROPS");
     drawPanel (g, outPanel.toFloat(), "OUT");
     drawSerialPlate (g, getLocalBounds(), "RVE-SG01 / V" + juce::String (JucePlugin_VersionString));
 }
@@ -304,7 +318,14 @@ void SurgeAudioProcessorEditor::resized()
     }
     row.removeFromLeft (10);
     impactPanel = row;
-    layoutKnobs (panelInner (impactPanel), impactKnobs, kw);
+    {
+        auto r = panelInner (impactPanel);
+        layoutKnobs (r.removeFromLeft (2 * kw), impactKnobs, kw);
+        r.removeFromLeft (10);
+        fallKnob.setBounds (r.removeFromLeft (kw));
+        r.removeFromLeft (10);
+        fallLengthChoice.setBounds (r.removeFromLeft (110).withTrimmedTop (10));
+    }
     area.removeFromTop (10);
 
     row = area;
@@ -316,6 +337,16 @@ void SurgeAudioProcessorEditor::resized()
     row.removeFromLeft (10);
     motionPanel = row.removeFromLeft (44 + 2 * kw);
     layoutKnobs (panelInner (motionPanel), motionKnobs, kw);
+    row.removeFromLeft (10);
+    dropsPanel = row.removeFromLeft (44 + kw + 10 + 110 + 10 + 90);
+    {
+        auto r = panelInner (dropsPanel);
+        skipKnob.setBounds (r.removeFromLeft (kw));
+        r.removeFromLeft (10);
+        everyChoice.setBounds (r.removeFromLeft (110).withTrimmedTop (10));
+        r.removeFromLeft (10);
+        armedToggle.button.setBounds (r.removeFromLeft (90).withTrimmedTop (26).withHeight (28));
+    }
     row.removeFromLeft (10);
     outPanel = row;
     outputKnob.setBounds (panelInner (outPanel).withSizeKeepingCentre (kw, panelInner (outPanel).getHeight()));

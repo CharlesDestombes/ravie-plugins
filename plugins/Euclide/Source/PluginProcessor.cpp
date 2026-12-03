@@ -73,6 +73,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout EuclideAudioProcessor::creat
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "fill", 1 }, "Fill Every", StringArray { "OFF", "4 BARS", "8 BARS", "16 BARS" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "filllen", 1 }, "Fill Length", StringArray { "1 BEAT", "2 BEATS", "1 BAR" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "multiout", 1 }, "Separate Outputs", false));
+
+    // Groupes de coupure : un coup sur une piste coupe les autres pistes du même groupe (ex. charley ouvert / fermé en samples)
+    for (int t = 0; t < numTracks; ++t)
+        layout.add (std::make_unique<AudioParameterChoice> (ParameterID { trackParam (t, "choke"), 1 }, "T" + String (t + 1) + " Choke Group",
+                                                            StringArray { "OFF", "A", "B", "C" }, 0));
     return layout;
 }
 
@@ -158,6 +163,7 @@ EuclideAudioProcessor::TrackState EuclideAudioProcessor::readTrack (int t) const
     s.drive = get ("drive");
     s.levelDb = get ("level");
     s.pan = get ("pan");
+    s.choke = (int) get ("choke");
     return s;
 }
 
@@ -365,10 +371,14 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
                 }
                 const bool hit = inFill ? euclidHit (ts.steps, juce::jmin (ts.steps, juce::jmax (ts.hits * 2, ts.hits + 2)), ts.rot, pos)
                                         : stepHit (t, ts, pos);
-                if (! ts.on || ! hit || rng.next01() >= ts.chance)
+                static constexpr float stepChanceFactor[] = { 1.0f, 0.75f, 0.5f, 0.25f };
+                const float chance = inFill ? ts.chance : ts.chance * stepChanceFactor[getStepChance (t, pos)];
+                if (! ts.on || ! hit || rng.next01() >= chance)
                     continue;
 
-                int velocity = isAccent (ts.steps, ts.hits, ts.rot, ts.acc, pos) ? 127 : 92;
+                static constexpr int stepVelocities[] = { 0, 60, 92, 127 };
+                const int stepVelocity = getStepVelocity (t, pos);
+                int velocity = stepVelocity > 0 ? stepVelocities[stepVelocity] : (isAccent (ts.steps, ts.hits, ts.rot, ts.acc, pos) ? 127 : 92);
                 if (inFill)
                     velocity = 78 + juce::roundToInt (49.0 * fillProgress);
                 double delayQ = 0.0;
@@ -459,9 +469,10 @@ void EuclideAudioProcessor::renderTracks (int dest, float* outL, float* outR, in
             return;
         const auto& ts = blockTracks[(size_t) tr.track];
         const float vel = std::pow (juce::jlimit (0.0f, 1.0f, tr.velocity), 1.3f);
-        if (ts.sound == closedHat) // le charley fermé coupe le charley ouvert
-            for (int o = 0; o < numTracks; ++o)
-                if (o != tr.track && blockTracks[(size_t) o].sound == openHat)
+        for (int o = 0; o < numTracks; ++o)
+            if (o != tr.track
+                && ((ts.sound == closedHat && blockTracks[(size_t) o].sound == openHat) // le charley fermé coupe le charley ouvert
+                    || (ts.choke > 0 && blockTracks[(size_t) o].choke == ts.choke)))     // même groupe de coupure
                 {
                     for (auto& v : voices[(size_t) o])
                         v.fadeOut();
@@ -661,6 +672,14 @@ void EuclideAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     for (int t = 0; t < numTracks; ++t)
         flipText << (t > 0 ? "," : "") << juce::String ((juce::int64) flips[(size_t) t].load());
     state.setProperty ("flips", flipText, nullptr);
+    juce::String velText, chanceText;
+    for (int t = 0; t < numTracks; ++t)
+    {
+        velText << (t > 0 ? "," : "") << juce::String::toHexString ((juce::int64) stepVel[(size_t) t].load());
+        chanceText << (t > 0 ? "," : "") << juce::String::toHexString ((juce::int64) stepChance[(size_t) t].load());
+    }
+    state.setProperty ("stepvel", velText, nullptr);
+    state.setProperty ("stepchance", chanceText, nullptr);
     {
         const juce::ScopedLock sl (sampleInfoLock);
         for (int t = 0; t < numTracks; ++t)
@@ -688,6 +707,13 @@ void EuclideAudioProcessor::setStateInformation (const void* data, int sizeInByt
     const auto flipText = juce::StringArray::fromTokens (state.getProperty ("flips").toString(), ",", "");
     for (int t = 0; t < numTracks; ++t)
         flips[(size_t) t].store (t < flipText.size() ? (uint32_t) flipText[t].getLargeIntValue() : 0u);
+    const auto velText = juce::StringArray::fromTokens (state.getProperty ("stepvel").toString(), ",", "");
+    const auto chanceText = juce::StringArray::fromTokens (state.getProperty ("stepchance").toString(), ",", "");
+    for (int t = 0; t < numTracks; ++t)
+    {
+        stepVel[(size_t) t].store (t < velText.size() ? (uint64_t) velText[t].getHexValue64() : 0u);
+        stepChance[(size_t) t].store (t < chanceText.size() ? (uint64_t) chanceText[t].getHexValue64() : 0u);
+    }
     for (int t = 0; t < numTracks; ++t)
     {
         const auto key = "smp" + juce::String (t + 1);
@@ -709,6 +735,8 @@ void EuclideAudioProcessor::setStateInformation (const void* data, int sizeInByt
         state.removeProperty ("smpname" + juce::String (t + 1), nullptr);
     }
     state.removeProperty ("flips", nullptr);
+    state.removeProperty ("stepvel", nullptr);
+    state.removeProperty ("stepchance", nullptr);
     apvts.replaceState (state);
     ravie::ui::syncParametersToState (apvts);
 }

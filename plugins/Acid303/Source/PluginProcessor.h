@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/ui/FactoryPresets.h>
 #include <juce_dsp/juce_dsp.h>
 
 #include "AcidVoice.h"
@@ -42,6 +43,13 @@ public:
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     static const juce::StringArray rateChoices;
+    static const juce::StringArray& sweepRateChoices();
+
+    // Réglages d'usine (menu de l'interface) : son + ligne écrite dans la banque affichée
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetIndex { -1 };
+    std::atomic<float> sweepShown { 1.0f }; // facteur de cutoff du SWEEP en ce moment
 
     juce::AudioProcessorValueTreeState apvts;
     std::array<acid::Pattern, acid::numBanks> banks;
@@ -107,6 +115,12 @@ private:
     std::atomic<float>* pDelayTime = nullptr;
     std::atomic<float>* pDelayFb = nullptr;
     std::atomic<float>* pDelayMix = nullptr;
+    std::atomic<float>* pDistType = nullptr;
+    std::atomic<float>* pSweep = nullptr;
+    std::atomic<float>* pSweepRate = nullptr;
+    std::atomic<float>* pSweepShape = nullptr;
+    bool hostPlaying = false;
+    double blockPpq = 0.0, ppqPerSample = 0.0;
     std::atomic<float>* pMidiOut = nullptr;
     std::atomic<float>* pEvolve = nullptr;
     std::atomic<float>* pLink = nullptr;

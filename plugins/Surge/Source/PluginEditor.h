@@ -48,7 +48,9 @@ private:
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
     ravie::ui::Choice triggerChoice, lengthChoice, phraseChoice, keyChoice;
-    ravie::ui::Toggle linkToggle;
+    ravie::ui::Toggle linkToggle, armedToggle;
+    ravie::ui::Choice everyChoice, fallLengthChoice;
+    ravie::ui::Knob skipKnob, fallKnob;
     ravie::ui::Knob curveKnob, outputKnob;
     std::array<ravie::ui::Knob, 2> impactKnobs; // level decay
     std::array<ravie::ui::Knob, 4> noiseKnobs;  // level from to reso
@@ -66,7 +68,7 @@ private:
     juce::String rollHelp;
 
     RiseDisplay display;
-    juce::Rectangle<int> displayPanel, triggerPanel, impactPanel, noisePanel, tonePanel, motionPanel, outPanel;
+    juce::Rectangle<int> displayPanel, triggerPanel, impactPanel, noisePanel, tonePanel, motionPanel, outPanel, dropsPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (SurgeAudioProcessorEditor)
 };

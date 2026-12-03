@@ -3,7 +3,7 @@
 
 namespace
 {
-constexpr int editorWidth = 960;
+constexpr int editorWidth = 1100;
 constexpr int editorHeight = 736;
 } // namespace
 
@@ -82,6 +82,10 @@ AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioP
     sourceHint.setJustificationType (juce::Justification::centredLeft);
     addAndMakeVisible (sourceHint);
 
+    presetPicker = std::make_unique<ravie::ui::FactoryPresetPicker> (AcidFilterAudioProcessor::factoryPresets(),
+                                                                       [this] (int i) { processor.loadFactoryPreset (i); },
+                                                                       [this] { return processor.presetIndex.load(); });
+    addAndMakeVisible (*presetPicker);
     addAndMakeVisible (display);
     addAndMakeVisible (triggerRow);
 
@@ -199,6 +203,8 @@ void AcidFilterAudioProcessorEditor::resized()
     auto buttons = header.removeFromRight (330).reduced (0, 5);
     for (auto* b : { &randomButton, &defaultButton, &clearButton })
         b->setBounds (buttons.removeFromLeft (110).reduced (3, 0));
+    header.removeFromRight (10);
+    presetPicker->setBounds (header.removeFromRight (300).reduced (0, 7));
     area.removeFromTop (16);
 
     // Affichage de la courbe

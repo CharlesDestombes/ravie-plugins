@@ -46,7 +46,9 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
 - Récupérer les notes d'ANTHEM pour un autre synthé : sur la piste du synthé,
   "MIDI From" = la piste d'ANTHEM, puis "RAVIE Anthem" juste en dessous.
   Pareil pour piloter un Drum Rack avec EUCLIDE : "MIDI From" = la piste d'EUCLIDE.
-- Sidechain (STROBE, ACIDFILTER, PUMP) : déplie le plugin avec le petit triangle à gauche de son
+- Envoyer des notes à SURGE FX (mode MIDI NOTE) ou au GESTE de SHRED (F / F#) : comme
+  ci-dessus, "MIDI To" = la piste de l'effet.
+- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
   titre, section "Sidechain", et choisis la piste du kick.
 
 
@@ -66,6 +68,34 @@ QUATRE NOUVEAUX PLUGINS (mode d'emploi à la fin de ce fichier)
           les breaks trance.
 - SURGE : la montée avant le drop, toute seule à la fin de chaque phrase, avec l'impact pile
           sur le premier temps.
+
+DEUXIEME VAGUE D'AMELIORATIONS
+
+- ACID303 : 10 réglages d'usine (son + ligne acid) dans le bandeau. COLOR : SOFT, OVERDRIVE,
+  FUZZ, TUBE (défaut SOFT = le son d'avant). SWEEP (défaut 0) : le cutoff monte et descend
+  tout seul ; RATE 1 à 16 mesures (défaut 4), SHAPE UP / DOWN / UP-DOWN.
+- ACIDFILTER : 10 réglages d'usine dans le bandeau.
+- SHRED : 9 réglages d'usine. GESTE : maintiens UP (ou la note F) / DOWN (ou F#) : la syllabe
+  se répète de plus en plus vite en montant (ou ralentit en descendant). LENGTH 1/2 à 4
+  mesures (défaut 1), PITCH 0 à 24 demi-tons (défaut 12).
+- SURGE : WHICH DROPS : SKIP saute les N premières phrases (défaut 0), EVERY = chaque phrase,
+  une sur 2 ou une sur 4, ARMED éteint = plus de montée automatique. FALL (défaut 0) : une
+  descente juste après l'impact, sur FALL LENGTH (défaut 1 mesure).
+- SURGE FX (nouveau, effet) : la montée appliquée à ta piste. HP TO (défaut 900 Hz) +
+  RESO, WASH (réverbe) + SIZE, CHOP (hachage qui accélère), GAP (blanc avant le drop,
+  défaut 1 temps), MIX, OUTPUT. Mêmes réglages de phrase que SURGE.
+- EUCLIDE : CHOKE A / B / C par piste (défaut OFF) : une piste coupe les autres du même groupe.
+  Clic droit sur un pas : vélocité (douce / moyenne / forte) et chance (75 / 50 / 25 %).
+- ORBIT : MODE SYNC / MS (délai libre, TIME MS défaut 375 ms), L/R OFFSET (défaut 0),
+  LOW CUT de la réverbe (défaut OFF), WIDTH (défaut 100 %), DUCK SOURCE INPUT / SIDECHAIN.
+- GRIND : DRIVE MOD : SOURCE OFF / ENV / LFO (défaut OFF), RATE 1/16 à 4 mesures, DEPTH
+  -24 à +24 dB, BAND ALL / LOW / MID / HIGH. Correction : LISTEN n'entend plus le son sec.
+- STAB : LEARN puis joue un accord au clavier = accord LEARNED. Accords IN KEY et IN KEY 7TH
+  dans KEY / SCALE, ou dans la tonalité de KEY LINK si LINK est allumé.
+- STROBE : MODE PAN (le son saute de gauche à droite) et CRUSH (bitcrush quand le gate ferme).
+- VERDICT : page KICK / BASS : Verdict sur la basse, le kick en sidechain : il montre où les
+  deux se marchent dessus entre 30 et 320 Hz et propose la correction.
+- RIFT : MORPH AUTO (défaut OFF) : A vers B, ou aller-retour, sur 4, 8 ou 16 mesures.
 
 KEY LINK : une tonalité pour tous les plugins
 

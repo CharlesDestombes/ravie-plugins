@@ -32,6 +32,10 @@ struct Settings
     float rollPitch = 0.0f;           // demi-tons
     float rollDecay = 0.05f;          // secondes
     float rollBuild = 1.0f;           // 1 = le roulement suit le volume de la montée, 0 = fort dès le début
+
+    // Descente après l'impact (downlifter) : souffle qui se referme + grave qui plonge
+    float fallLevel = 0.0f;
+    float fallSeconds = 2.0f;
 };
 
 /** Progression façonnée : CURVE 0 = linéaire, 1 = départ lent et fin qui s'emballe. */
@@ -119,6 +123,9 @@ public:
         lastRollIndex = -1;
         lastBeats = 0.0;
         tremPhase = 0.0;
+        fallAge = -1.0f;
+        fallL.reset();
+        fallR.reset();
     }
 
     void setSettings (const Settings& s) noexcept { settings = s; }
@@ -150,6 +157,13 @@ public:
         boomPhase = 0.0f;
         crashL.reset();
         crashR.reset();
+        if (settings.fallLevel > 0.0f)
+        {
+            fallAge = 0.0f;
+            fallPhase = 0.0f;
+            fallL.reset();
+            fallR.reset();
+        }
     }
 
     bool isRising() const noexcept { return rising; }
@@ -164,6 +178,8 @@ public:
             renderRise (p, beats, l, r);
         if (impactAge >= 0.0f)
             renderImpact (l, r);
+        if (fallAge >= 0.0f)
+            renderFall (l, r);
         outL += l * 0.6f; // marge : le limiteur de sécurité ne sert qu'en cas extrême
         outR += r * 0.6f;
     }
@@ -289,11 +305,47 @@ private:
         r += (boom * 0.8f + cr * crashEnv) * s.impactLevel;
     }
 
+    /** Downlifter : le souffle se referme de END HZ à START HZ, un grave plonge de 400 à 40 Hz. Son propre
+        générateur de bruit, pour ne rien changer au reste du son quand il est éteint. */
+    void renderFall (float& l, float& r) noexcept
+    {
+        const auto& s = settings;
+        const float len = std::max (0.05f, s.fallSeconds);
+        const float u = fallAge / (len * fs);
+        fallAge += 1.0f;
+        if (u >= 1.0f)
+        {
+            fallAge = -1.0f;
+            return;
+        }
+        if (--fallCountdown <= 0)
+        {
+            fallCountdown = 16;
+            const float cutoff = s.noiseTo * std::pow (std::max (1.0f, s.noiseFrom) / std::max (1.0f, s.noiseTo), std::sqrt (u));
+            fallL.set (cutoff, s.noiseReso * 0.8f, fs);
+            fallR.set (cutoff, s.noiseReso * 0.8f, fs);
+        }
+        const float env = (1.0f - u) * (1.0f - u) * std::min (1.0f, fallAge / (0.004f * fs));
+        float lp, hp;
+        fallL.process (fallRng.nextBipolar(), lp, hp);
+        const float nl = lp;
+        fallR.process (fallRng.nextBipolar(), lp, hp);
+        const float nr = lp;
+        fallPhase += 400.0f * std::exp2 (-3.32f * u) / fs;
+        fallPhase -= std::floor (fallPhase);
+        const float sub = std::sin (twoPi * fallPhase) * 0.5f;
+        l += (nl * 0.5f + sub) * env * s.fallLevel;
+        r += (nr * 0.5f + sub) * env * s.fallLevel;
+    }
+
     Settings settings;
     float fs = 48000.0f;
     ravie::dsp::FastRandom rng { 0x5E7Eu };
     std::array<ravie::dsp::PolyBlepOscillator, numSaws> saws;
-    Svf noiseL, noiseR, toneL, toneR, snareHp, crashL, crashR;
+    Svf noiseL, noiseR, toneL, toneR, snareHp, crashL, crashR, fallL, fallR;
+    ravie::dsp::FastRandom fallRng { 0xFA11u };
+    float fallAge = -1.0f, fallPhase = 0.0f;
+    int fallCountdown = 0;
     int base = 57, coefCountdown = 0;
     bool rising = false;
     float snareHz = 190.0f, snareDecayCoef = 0.9996f;

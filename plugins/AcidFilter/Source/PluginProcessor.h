@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/ui/FactoryPresets.h>
 #include <juce_dsp/juce_dsp.h>
 #include <ravie/dsp/DiodeLadderFilter.h>
 
@@ -45,6 +46,11 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     static const juce::StringArray rateChoices, sourceChoices;
     static const juce::StringArray modeChoices, lfoRateChoices;
+
+    // Réglages d'usine (menu de l'interface, le son seulement)
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetIndex { -1 };
 
     // --- Modèle du filtre, partagé avec l'affichage de la courbe ---
     static float resonanceToK (float reso) noexcept { return 17.3f * reso; }

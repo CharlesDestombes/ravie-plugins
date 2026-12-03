@@ -46,7 +46,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout StrobeAudioProcessor::create
     layout.add (std::make_unique<AudioParameterInt> (ParameterID { "bank", 1 }, "Pattern", 1, numBanks, 1,
                                                      AudioParameterIntAttributes().withStringFromValueFunction ([] (int v, int) {
                                                          return String::charToString ((juce_wchar) ('A' + v - 1)); })));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gmode", 1 }, "Gate Mode", StringArray { "VOLUME", "FILTER LP", "FILTER HP" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "gmode", 1 }, "Gate Mode", StringArray { "VOLUME", "FILTER LP", "FILTER HP", "PAN", "CRUSH" }, 0));
     floatParam ("greso", "Filter Resonance", { 0.0f, 1.0f }, 0.3f, percent);
     return layout;
 }
@@ -85,6 +85,9 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     currentBank = -1;
     for (auto& f : svf)
         f.reset();
+    panPos = 0.0f;
+    crushPhase = 0.0f;
+    crushHeldL = crushHeldR = 0.0f;
 }
 
 void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -129,7 +132,7 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         currentBank = -1;
         playingBank.store (midiBank >= 0 ? midiBank : bankParam, std::memory_order_relaxed);
     }
-    const int gateMode = juce::jlimit (0, 2, (int) get ("gmode"));
+    const int gateMode = juce::jlimit (0, 4, (int) get ("gmode"));
     const float filterK = 2.0f - 1.9f * get ("greso");
     const float piOverFs = juce::MathConstants<float>::pi / (float) sampleRate;
     const float splitHz = get ("split");
@@ -248,7 +251,48 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         // Le grave est extrait par un Linkwitz-Riley et l'aigu = signal - grave : gate ouvert => sortie identique.
         const float inL = left[i], inR = right[i];
         float wetL, wetR;
-        if (gateMode > 0)
+        if (gateMode == 3)
+        {
+            // PAN : pas ouverts à droite, pas fermés à gauche (DEPTH = largeur du balancement), le grave reste au centre
+            const float target = host.playing ? depth * (2.0f * envL - 1.0f) : 0.0f;
+            panPos += (target - panPos) * bypassCoef * 4.0f;
+            const float angle = (panPos + 1.0f) * juce::MathConstants<float>::pi * 0.25f;
+            const float pl = std::cos (angle) * 1.41421356f, pr = std::sin (angle) * 1.41421356f;
+            const float lowL = useSplit ? crossover.processSample (0, inL) : 0.0f;
+            const float lowR = useSplit ? crossover.processSample (1, inR) : 0.0f;
+            wetL = (lowL + (inL - lowL) * pl) * pumpNow;
+            wetR = (lowR + (inR - lowR) * pr) * pumpNow;
+        }
+        else if (gateMode == 4)
+        {
+            // CRUSH : plus le gate est fermé, plus le son perd de bits et de fréquence d'échantillonnage
+            const float c = juce::jlimit (0.0f, 1.0f, 1.0f - gL);
+            const float lowL = useSplit ? crossover.processSample (0, inL) : 0.0f;
+            const float lowR = useSplit ? crossover.processSample (1, inR) : 0.0f;
+            const float hiL = inL - lowL, hiR = inR - lowR;
+            float cl = hiL, cr = hiR;
+            if (c > 0.001f)
+            {
+                crushPhase += std::exp2 (-c * 4.5f);
+                if (crushPhase >= 1.0f)
+                {
+                    crushPhase -= std::floor (crushPhase);
+                    const float q = std::exp2 (15.0f - 11.0f * c);
+                    crushHeldL = std::round (juce::jlimit (-1.0f, 1.0f, hiL) * q) / q;
+                    crushHeldR = std::round (juce::jlimit (-1.0f, 1.0f, hiR) * q) / q;
+                }
+                cl = hiL + (crushHeldL - hiL) * juce::jmin (1.0f, c * 1.5f);
+                cr = hiR + (crushHeldR - hiR) * juce::jmin (1.0f, c * 1.5f);
+            }
+            else
+            {
+                crushHeldL = hiL;
+                crushHeldR = hiR;
+            }
+            wetL = (lowL + cl) * pumpNow;
+            wetR = (lowR + cr) * pumpNow;
+        }
+        else if (gateMode > 0)
         {
             // FILTER : le gate ouvre / ferme un filtre (LP : fermé = sourd, HP : fermé = fin), le volume reste
             const bool hp = gateMode == 2;

@@ -50,6 +50,7 @@ public:
 
     /** Identifiant d'un paramètre de bande : bandParam (0, "drive") = "lodrive". */
     static juce::String bandParam (int band, const char* name);
+    static const juce::StringArray& modRateChoices();
 
     juce::AudioProcessorValueTreeState apvts;
     std::atomic<int> presetIndex { -1 };
@@ -57,9 +58,10 @@ public:
     // --- Affichage (niveaux RMS en gain linéaire) ---
     std::array<std::atomic<float>, numBands> bandIn {}, bandOut {};
     std::atomic<float> outPeak { 0.0f };
+    std::atomic<float> modShown { 0.0f }; // dB ajoutes au drive par MOD en ce moment
 
 private:
-    void processChunk (float* const* channels, int numCh, int n);
+    void processChunk (float* const* channels, int numCh, int n, const std::array<float, numBands>& modDb);
 
     double sampleRate = 44100.0;
     int maxBlock = 512;
@@ -85,6 +87,8 @@ private:
     juce::SmoothedValue<float> mixSmooth, outSmooth;
     std::array<ravie::dsp::Biquad, 2> toneFilters;
     float lastTone = -1.0f, lastLowX = -1.0f, lastHighX = -1.0f;
+    float modEnv = 0.0f, modAttack = 0.01f, modRelease = 0.001f;
+    double lfoFree = 0.0;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (GrindAudioProcessor)
 };
