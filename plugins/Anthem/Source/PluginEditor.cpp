@@ -108,7 +108,9 @@ void KeyboardView::paint (juce::Graphics& g)
 
 //==============================================================================
 AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
-    : AudioProcessorEditor (&p), processor (p), progression (p), keyboard (p), dragTile (p)
+    : AudioProcessorEditor (&p), processor (p),
+      presetPicker (AnthemAudioProcessor::factoryPresets(), [&p] (int i) { p.loadFactoryPreset (i); }, [&p] { return p.presetIndex.load(); }),
+      progression (p), keyboard (p), dragTile (p)
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;
@@ -155,10 +157,34 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
     captureToggle.button.setTooltip ("Joue un accord (3 notes ou plus) au clavier : il est reconnu dans la tonalite et ecrit a la case suivante de la grille CUSTOM");
     keySendToggle.button.setTooltip ("Envoie la tonalite et la gamme aux autres plugins RAVIE qui ont LINK active (Acid303, Hoover, Rift, Hammer)");
 
+    sawsChoice.attach (*this, s, "saws", "SAWS");
+    resoKnob.attach (*this, s, "reso", "RESO");
+    subKnob.attach (*this, s, "sub", "SUB");
+    widthKnob.attach (*this, s, "width", "WIDTH");
+    gateChoice.attach (*this, s, "gate", "TRANCE GATE");
+    gateDepthKnob.attach (*this, s, "gatedepth", "DEPTH");
+    delayTimeChoice.attach (*this, s, "dlytime", "DELAY");
+    delayFbKnob.attach (*this, s, "dlyfb", "FEEDBACK");
+    delayMixKnob.attach (*this, s, "dlymix", "DLY MIX");
+    revSizeKnob.attach (*this, s, "revsize", "SIZE");
+    revMixKnob.attach (*this, s, "revmix", "REV MIX");
+    sawsChoice.box.setTooltip ("Nombre de scies par note : 3 = plus fin, 9 = mur de son trance (volume compense)");
+    resoKnob.slider.setTooltip ("Resonance du filtre : le pic qui siffle quand le filtre bouge (FLT ENV, TONE, molette)");
+    subKnob.slider.setTooltip ("Sinus une octave sous chaque note, pour du poids dans le grave");
+    widthKnob.slider.setTooltip ("Largeur stereo du supersaw : 0 = mono, 100 % = large (reglage d'origine)");
+    gateChoice.box.setTooltip ("Trance gate : le son est hache en doubles-croches selon le motif, cale sur le tempo");
+    gateDepthKnob.slider.setTooltip ("Profondeur du trance gate : 100 % = silence entre les coups");
+    delayTimeChoice.box.setTooltip ("Temps du delay ping-pong, cale sur le tempo (1/8D = la croche pointee des tubes trance)");
+    delayFbKnob.slider.setTooltip ("Nombre de repetitions du delay");
+    delayMixKnob.slider.setTooltip ("Volume du delay (OFF = pas de delay)");
+    revSizeKnob.slider.setTooltip ("Taille de la reverb : petite piece a grand hall");
+    revMixKnob.slider.setTooltip ("Volume de la reverb (OFF = pas de reverb)");
+    addAndMakeVisible (presetPicker);
+
     addAndMakeVisible (progression);
     addAndMakeVisible (keyboard);
     addAndMakeVisible (dragTile);
-    setSize (1414, 734);
+    setSize (1414, 864);
 }
 
 AnthemAudioProcessorEditor::~AnthemAudioProcessorEditor() { setLookAndFeel (nullptr); }
@@ -173,6 +199,7 @@ void AnthemAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, arpPanel.toFloat(), "ARP");
     drawPanel (g, synthPanel.toFloat(), "SUPERSAW");
     drawPanel (g, morePanel.toFloat(), "SUPERSAW+ // PERFORM");
+    drawPanel (g, fxPanel.toFloat(), "SUPERSAW++ // TRANCE GATE // DELAY + REVERB");
     drawSerialPlate (g, getLocalBounds(), "RVE-AN01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -180,6 +207,7 @@ void AnthemAudioProcessorEditor::resized()
 {
     constexpr int kw = 76;
     auto area = getLocalBounds().reduced (16);
+    presetPicker.setBounds (area.withHeight (40).removeFromRight (300).reduced (0, 7));
     area.removeFromTop (56);
 
     progPanel = area.removeFromTop (196);
@@ -209,6 +237,25 @@ void AnthemAudioProcessorEditor::resized()
         keyboard.setBounds (r);
     }
     area.removeFromTop (10);
+
+    fxPanel = area.removeFromBottom (120);
+    {
+        auto r = panelInner (fxPanel);
+        sawsChoice.setBounds (r.removeFromLeft (90).withTrimmedTop (12));
+        r.removeFromLeft (10);
+        for (auto* k : { &resoKnob, &subKnob, &widthKnob })
+            k->setBounds (r.removeFromLeft (kw + 10));
+        r.removeFromLeft (30);
+        gateChoice.setBounds (r.removeFromLeft (160).withTrimmedTop (12));
+        r.removeFromLeft (10);
+        gateDepthKnob.setBounds (r.removeFromLeft (kw + 10));
+        r.removeFromLeft (30);
+        delayTimeChoice.setBounds (r.removeFromLeft (100).withTrimmedTop (12));
+        r.removeFromLeft (10);
+        for (auto* k : { &delayFbKnob, &delayMixKnob, &revSizeKnob, &revMixKnob })
+            k->setBounds (r.removeFromLeft (kw + 10));
+    }
+    area.removeFromBottom (10);
 
     morePanel = area.removeFromBottom (120);
     {

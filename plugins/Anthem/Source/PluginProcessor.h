@@ -1,7 +1,9 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include "SuperSaw.h"
 #include "Theory.h"
@@ -28,7 +30,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 2.0; }
+    double getTailLengthSeconds() const override { return 4.0; }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -38,6 +40,9 @@ public:
     void setStateInformation (const void* data, int sizeInBytes) override;
 
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
+    static const std::vector<ravie::ui::FactoryPreset>& factoryPresets();
+    void loadFactoryPreset (int index);
+    std::atomic<int> presetIndex { -1 };
 
     juce::AudioProcessorValueTreeState apvts;
 
@@ -86,6 +91,11 @@ private:
     void handleAsyncUpdate() override;
 
     anthem::SuperSaw synth;
+    ravie::dsp::PingPongDelay fxDelay;
+    juce::Reverb reverb;
+    std::vector<float> fxL, fxR;
+    bool delayWasOn = false, reverbWasOn = false;
+    float gateGain = 1.0f, gateCoef = 0.01f;
     ravie::dsp::FastRandom rng { 0xA17E5u };
     double sampleRate = 44100.0;
 

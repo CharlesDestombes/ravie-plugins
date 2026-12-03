@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/ui/Controls.h>
+#include <ravie/ui/FactoryPresets.h>
 
 #include "PluginProcessor.h"
 
@@ -71,11 +72,14 @@ private:
     ravie::ui::Knob fenvKnob, fdecayKnob, pumpKnob;
     ravie::ui::Choice layerChoice;
     ravie::ui::Toggle captureToggle, keySendToggle;
+    ravie::ui::Choice sawsChoice, gateChoice, delayTimeChoice;
+    ravie::ui::Knob resoKnob, subKnob, widthKnob, gateDepthKnob, delayFbKnob, delayMixKnob, revSizeKnob, revMixKnob;
+    ravie::ui::FactoryPresetPicker presetPicker;
 
     ProgressionView progression;
     KeyboardView keyboard;
     MidiDragTile dragTile;
-    juce::Rectangle<int> progPanel, keysPanel, chordPanel, arpPanel, synthPanel, morePanel;
+    juce::Rectangle<int> progPanel, keysPanel, chordPanel, arpPanel, synthPanel, morePanel, fxPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (AnthemAudioProcessorEditor)
 };
