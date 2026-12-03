@@ -163,7 +163,7 @@ struct FakeCamera : prism::CameraSource, juce::Thread
 };
 
 /**
-    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal]
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers]
     Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
     4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
 */
@@ -342,7 +342,8 @@ int main (int argc, char* argv[])
         return runDemo (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 150.0,
                         argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
                         argc > 7 ? juce::String (argv[7]).getIntValue() : 30,
-                        argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal : -1);
+                        argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
+                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers : -1);
     }
     if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
     {
