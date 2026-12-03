@@ -119,6 +119,13 @@ compris, sans une image sautée. Voir [Faire un clip vidéo](#faire-un-clip-vid�
   entrée sidechain, et il montre où les deux se marchent dessus entre 30 et 320 Hz, avec la
   correction à faire.
 - **Rift** : **MORPH AUTO** fait glisser A vers B (ou A et retour) sur 4, 8 ou 16 mesures.
+- **Hoover** : **OSC 2** en couche, accords sur une touche (**CHORD**), filtres **NOTCH** et
+  **BP24**, saturation du filtre, vélocité vers le filtre, enveloppe vers la hauteur, LFO relancé
+  à chaque note, **delay** et **reverb**, 8 nouveaux sons d'usine.
+- **Anthem** : **TRANCE GATE** (9 motifs), **delay** et **reverb**, nombre de scies, résonance,
+  sous-oscillateur, largeur, accords **9TH / 6TH**, 5 nouvelles grilles, 8 réglages d'usine.
+- **Prism** : tes **clips vidéo** (MP4, MOV) dans le dossier d'images, la **caméra en direct**
+  (webcam, carte d'acquisition), et une scène **LASERS** refaite façon vrai show de club.
 
 ### KEY LINK : une tonalité pour tous les plugins
 
