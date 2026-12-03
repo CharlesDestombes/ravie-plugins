@@ -681,7 +681,10 @@ bool PrismAudioProcessor::cameraAllowed() const noexcept
 juce::StringArray PrismAudioProcessor::getCameraNames (bool refresh)
 {
     const double now = juce::Time::getMillisecondCounterHiRes();
-    if (cameraAllowed() && (refresh || now - cameraListMs > 3000.0))
+    // Relire la liste prend du temps (DirectShow sous Windows) : à la demande, ou toutes les 3 s seulement
+    // quand on cherche une caméra à ouvrir (CAMERA allumé, aucune caméra ouverte)
+    const bool searching = camera == nullptr && value ("camera") > 0.5f;
+    if (cameraAllowed() && (refresh || (searching && now - cameraListMs > 3000.0) || cameraListMs < 0.0))
     {
         cameraNames = prism::listCameras();
         cameraListMs = now;

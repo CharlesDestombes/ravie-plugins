@@ -136,7 +136,17 @@ private:
     juce::TextButton folderButton { "DOSSIER..." }, reloadButton { "RECHARGER" }, clearButton { "RETIRER" };
     juce::Label folderLabel;
     ravie::ui::Toggle cameraToggle; // CAMERA : le flux en direct à la place des images
-    juce::ComboBox cameraBox;
+    struct CameraBox : juce::ComboBox
+    {
+        std::function<void()> onOpen; // la liste des caméras est relue quand on ouvre le menu
+        void showPopup() override
+        {
+            if (onOpen)
+                onOpen();
+            juce::ComboBox::showPopup();
+        }
+    };
+    CameraBox cameraBox;
     juce::StringArray shownCameraNames;
     int cameraBoxTicks = 0;
     void refreshCameraBox (bool rescan);

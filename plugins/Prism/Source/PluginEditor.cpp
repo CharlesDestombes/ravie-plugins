@@ -557,6 +557,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
         if (i >= 0 && i < shownCameraNames.size())
             processor.setCameraName (shownCameraNames[i]);
     };
+    cameraBox.onOpen = [this] { refreshCameraBox (true); };
     refreshCameraBox (true);
 
     fxChoice.attach (*this, s, "imgfx", "IMAGE FX");
@@ -1012,7 +1013,7 @@ void PrismAudioProcessorEditor::timerCallback()
         else
             text = processor.getCameraMessage();
     }
-    if (++cameraBoxTicks % 24 == 0) // toutes les 3 s : caméra branchée ou débranchée
+    if (++cameraBoxTicks % 24 == 0) // toutes les 3 s : la liste connue du processeur (relue quand on cherche une caméra)
         refreshCameraBox (false);
     if (folderLabel.getText() != text)
     {
