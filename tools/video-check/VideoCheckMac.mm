@@ -1,9 +1,11 @@
 // PrismVideoCheck <sortie.mp4> (Mac) : vérifie l'encodeur vidéo de PRISM avec le vrai AVFoundation.
 // 1. Encode 2 s en 1920x1080 à 60 img/s (haut de l'image blanc, bas noir, comme une lecture OpenGL) + son.
 // 2. Relit le fichier avec AVFoundation : nombre d'images, piste son, image à l'endroit, niveaux 16-235.
+// 3. Le relit comme un clip du dossier d'images (VideoDecoder) : images, taille réduite, à l'endroit.
 // Code de sortie : 0 = OK, autre = échec. Compilé avec ARC.
 
 #include "VideoEncoder.h"
+#include "ClipCheck.h"
 
 #import <AVFoundation/AVFoundation.h>
 #import <CoreVideo/CoreVideo.h>
@@ -114,6 +116,6 @@ int main (int argc, char* argv[])
         if (CMTimeGetSeconds (audioTracks[0].timeRange.duration) < SECONDS - 0.1)
             return fail ("son trop court");
         std::printf ("OK\n");
-        return 0;
+        return checkClipDecoder (path, FPS * SECONDS) ? 0 : 1;
     }
 }

@@ -1,30 +1,36 @@
 # Visuels audio-réactifs (OpenGL) : le son traverse sans modification.
-# Export vidéo MP4 : Media Foundation (fourni avec Windows), AVFoundation sur Mac.
+# Export vidéo MP4 et lecture des clips du dossier : Media Foundation (fourni avec Windows), AVFoundation sur Mac.
 # Mac : sans ces textes, macOS ferme l'appli dès qu'elle ouvre l'entrée audio (micro / carte son),
 # et le réseau local (Ableton Link, télécommande du téléphone) est demandé sans explication.
 ravie_add_plugin(Prism CODE Psm1 PRODUCT "RAVIE Prism" NAME "PRISM - Audio Visuals" CATEGORIES Fx Analyzer MIDI_IN
     SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Visuals.cpp
-            Source/TakeRecorder.cpp Source/VideoExport.cpp Source/VideoEncoder.cpp
+            Source/TakeRecorder.cpp Source/VideoExport.cpp Source/VideoEncoder.cpp Source/VideoDecoder.cpp Source/LiveInput.cpp
     JUCE_OPTIONS
         MICROPHONE_PERMISSION_ENABLED TRUE
         MICROPHONE_PERMISSION_TEXT "Prism Live ecoute l'entree audio (table de mixage, micro) pour animer les visuels."
+        CAMERA_PERMISSION_ENABLED TRUE
+        CAMERA_PERMISSION_TEXT "Prism Live affiche le flux de ta camera ou de ta carte d'acquisition dans les visuels."
         LOCAL_NETWORK_PERMISSION_ENABLED TRUE
         LOCAL_NETWORK_PERMISSION_TEXT "Prism Live suit le tempo Ableton Link (rekordbox, Ableton...) et recoit la telecommande du telephone.")
 target_link_libraries(Prism PRIVATE juce::juce_opengl)
 if(APPLE)
-    target_sources(Prism PRIVATE Source/VideoEncoderMac.mm Source/MacWindow.mm)
-    set_source_files_properties(Source/VideoEncoderMac.mm ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm
+    target_sources(Prism PRIVATE Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm Source/MacWindow.mm)
+    set_source_files_properties(Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm
         PROPERTIES COMPILE_OPTIONS "-fobjc-arc;-Wno-deprecated-declarations")
     target_link_libraries(Prism PRIVATE "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
     # Test de l'encodeur avec le vrai AVFoundation (lancé par la CI Mac)
-    add_executable(PrismVideoCheck ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm Source/VideoEncoder.cpp Source/VideoEncoderMac.mm)
+    add_executable(PrismVideoCheck ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm Source/VideoEncoder.cpp Source/VideoEncoderMac.mm
+        Source/VideoDecoder.cpp Source/VideoDecoderMac.mm)
     target_include_directories(PrismVideoCheck PRIVATE Source)
     target_link_libraries(PrismVideoCheck PRIVATE ravie_build_flags "-framework Foundation" "-framework AVFoundation" "-framework CoreMedia" "-framework CoreVideo")
 endif()
 if(WIN32)
     target_link_libraries(Prism PRIVATE mfplat mfreadwrite mfuuid ole32)
+    # Caméra en direct (webcam, carte d'acquisition) : CameraDevice de JUCE (DirectShow)
+    target_link_libraries(Prism PRIVATE juce::juce_video)
+    target_compile_definitions(Prism PRIVATE JUCE_USE_CAMERA=1 PRISM_CAMERA=1)
     # Test de l'encodeur avec le vrai Media Foundation (lancé par la CI Windows)
-    add_executable(PrismVideoCheck ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheck.cpp Source/VideoEncoder.cpp)
+    add_executable(PrismVideoCheck ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheck.cpp Source/VideoEncoder.cpp Source/VideoDecoder.cpp)
     target_include_directories(PrismVideoCheck PRIVATE Source)
     target_link_libraries(PrismVideoCheck PRIVATE mfplat mfreadwrite mfuuid ole32 ravie_build_flags)
 endif()

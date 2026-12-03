@@ -189,13 +189,13 @@ void ImageStrip::paint (juce::Graphics& g)
         g.drawDashedLine ({ r.getX(), r.getBottom(), r.getRight(), r.getBottom() }, dash, 2);
         g.setColour (textDim);
         g.setFont (monoFont (11.0f, true));
-        juce::String text = "GLISSE UN DOSSIER D'IMAGES ICI (OU DOSSIER...)  //  PNG, JPG";
+        juce::String text = "GLISSE UN DOSSIER D'IMAGES OU DE CLIPS ICI (OU DOSSIER...)  //  PNG, JPG, MP4, MOV";
         if (status == PrismAudioProcessor::FolderStatus::loading)
-            text = "CHARGEMENT DES IMAGES...";
+            text = "CHARGEMENT DES IMAGES ET CLIPS...";
         else if (status == PrismAudioProcessor::FolderStatus::missing)
             text = "DOSSIER INTROUVABLE SUR CET ORDI : PRISM AFFICHE LE LOGO";
         else if (status == PrismAudioProcessor::FolderStatus::empty)
-            text = "AUCUNE IMAGE PNG / JPG DANS CE DOSSIER";
+            text = "AUCUNE IMAGE (PNG, JPG) NI CLIP (MP4, MOV) DANS CE DOSSIER";
         g.drawText (text, getLocalBounds(), juce::Justification::centred);
         return;
     }
@@ -215,6 +215,19 @@ void ImageStrip::paint (juce::Graphics& g)
         g.setColour (highlight.withAlpha (0.8f));
         g.setFont (monoFont (9.0f, true));
         g.drawText (juce::String (i + 1), cell.reduced (4.0f, 2.0f), juce::Justification::bottomLeft);
+        if (const auto& clip = images[(size_t) i]->clip)
+        {
+            // Clip : triangle de lecture et durée
+            auto badge = cell.reduced (5.0f).removeFromTop (12.0f).removeFromLeft (11.0f);
+            juce::Path play;
+            play.addTriangle (badge.getX(), badge.getY(), badge.getX(), badge.getBottom(), badge.getRight(), badge.getCentreY());
+            g.setColour (juce::Colours::black.withAlpha (0.5f));
+            g.strokePath (play, juce::PathStrokeType (2.0f));
+            g.setColour (accentBright);
+            g.fillPath (play);
+            g.setColour (highlight.withAlpha (0.8f));
+            g.drawText (juce::String (clip->duration(), 1) + " S", cell.reduced (4.0f, 2.0f), juce::Justification::bottomRight);
+        }
         ++drawn;
     }
     if (drawn < (int) images.size())
@@ -521,7 +534,8 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (strip);
     for (auto* b : { &folderButton, &reloadButton, &clearButton })
         addAndMakeVisible (b);
-    folderButton.setTooltip ("Choisir le dossier d'images. Le projet garde seulement son chemin : les images restent dans ton dossier.");
+    folderButton.setTooltip ("Choisir le dossier d'images et de clips video (MP4, MOV : 30 s au plus par clip). "
+                             "Le projet garde seulement son chemin : les fichiers restent dans ton dossier.");
     reloadButton.setTooltip ("Relire le dossier (apres y avoir ajoute ou retire des images)");
     clearButton.setTooltip ("Ne plus utiliser de dossier d'images");
     folderButton.onClick = [this] { chooseFolder(); };
@@ -532,6 +546,18 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     folderLabel.setMinimumHorizontalScale (0.6f);
     addAndMakeVisible (folderLabel);
     strip.setTooltip ("Clic sur une image = l'afficher tout de suite. L'ordre suit le nom des fichiers (01-..., 02-...).");
+    cameraToggle.attach (*this, s, "camera", "CAMERA");
+    cameraToggle.button.setTooltip ("Flux video en direct (webcam, carte d'acquisition HDMI / USB) a la place des images du dossier : "
+                                    "scene IMAGE et calque, avec tous les effets. CUT fige l'image entre deux coupes (stop-motion au rythme).");
+    addAndMakeVisible (cameraBox);
+    cameraBox.setTooltip ("Camera utilisee (la liste se met a jour quand on l'ouvre)");
+    cameraBox.onChange = [this]
+    {
+        const int i = cameraBox.getSelectedItemIndex();
+        if (i >= 0 && i < shownCameraNames.size())
+            processor.setCameraName (shownCameraNames[i]);
+    };
+    refreshCameraBox (true);
 
     fxChoice.attach (*this, s, "imgfx", "IMAGE FX");
     changeChoice.attach (*this, s, "imgchange", "CHANGE");
@@ -551,11 +577,25 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     mosMoveChoice.box.setTooltip ("MOSAIC : STILL immobile, SCROLL les lignes defilent en sens oppose, "
                                   "SPIN les vignettes tournent d'un quart de tour a chaque mesure, WAVE une vague de zoom a chaque temps");
     mosMirrorToggle.button.setTooltip ("MOSAIC : les vignettes voisines se refletent comme dans un kaleidoscope");
+    // CLIPS : les vidéos du dossier (MP4, MOV) passent par les mêmes effets que les images
+    styleLabel (clipsLabel, "CLIPS", juce::Justification::centredLeft);
+    addAndMakeVisible (clipsLabel);
+    clipSpeedChoice.attach (*this, s, "clipspeed", "SPEED");
+    clipCutChoice.attach (*this, s, "clipcut", "CUT");
+    clipSpeedChoice.box.setTooltip ("Vitesse des clips video. TEMPO : vitesse normale qui pompe sur chaque kick, ralenti au break, "
+                                    "accelere avec la montee. 1X, 1/2X, 2X : vitesse fixe. BOUNCE : une mesure en avant, une en arriere");
+    clipCutChoice.box.setTooltip ("Coupes dans le clip au rythme : saut a un autre moment du clip sur chaque KICK, chaque temps (BEAT), "
+                                  "chaque mesure (BAR) ou toutes les 4 mesures. Au drop, le clip repart du debut en negatif pendant un temps.");
+    tintBar.setTooltip ("Teinte : les images et les clips repeints aux couleurs de la palette (les memes que les lumieres)");
+    blendChoice.attach (*this, s, "ovblend", "BLEND");
+    blendChoice.label.setVisible (false);
+    blendChoice.box.setTooltip ("Melange du calque avec la scene. BOX : dans un cadre au centre (SIZE). SCREEN : plein ecran, "
+                                "ajoute a la scene. MASK : la scene n'apparait qu'a travers les parties claires de l'image ou du clip");
     changeChoice.box.setTooltip ("Quand passer a l'image suivante : toutes les 4, 8 ou 16 mesures, ou quand le kick revient apres un break (ON DROP)");
     fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
     overlayToggle.attach (*this, s, "overlay", "OVERLAY");
     overlayToggle.button.setTooltip ("Calque : l'image en cours (ou le logo RAVIE s'il n'y a pas d'images) par-dessus les autres scenes");
-    for (auto* sl : { &overlaySize, &overlayOpacity })
+    for (auto* sl : { &overlaySize, &overlayOpacity, &tintBar })
     {
         sl->setSliderSnapsToMousePosition (false);
         sl->setMouseDragSensitivity (180);
@@ -567,8 +607,11 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     opacityAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "ovopacity", overlayOpacity);
     overlaySize.textFromValueFunction = [] (double v) { return "SIZE " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
     overlayOpacity.textFromValueFunction = [] (double v) { return "OPACITY " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    tintAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "tint", tintBar);
+    tintBar.textFromValueFunction = [] (double v) { return "TINT " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
     overlaySize.updateText();
     overlayOpacity.updateText();
+    tintBar.updateText();
     fadeBar.setSliderSnapsToMousePosition (false);
     fadeBar.setMouseDragSensitivity (180);
     fadeBar.setTextBoxIsEditable (false);
@@ -662,7 +705,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (keysLabel);
 
     startTimerHz (8);
-    setSize (1280, 1044);
+    setSize (1280, 1078);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -764,6 +807,24 @@ void PrismAudioProcessorEditor::toggleRecording()
         rec.arm (processor.getParameterIds());
     }
     updateVideoPanel();
+}
+
+void PrismAudioProcessorEditor::refreshCameraBox (bool rescan)
+{
+    const auto names = processor.getCameraNames (rescan);
+    if (names != shownCameraNames || cameraBox.getNumItems() == 0)
+    {
+        shownCameraNames = names;
+        cameraBox.clear (juce::dontSendNotification);
+        for (int i = 0; i < names.size(); ++i)
+            cameraBox.addItem (names[i], i + 1);
+        if (names.isEmpty())
+            cameraBox.setTextWhenNothingSelected (processor.cameraAllowed() ? "AUCUNE CAMERA" : "PRISM LIVE");
+    }
+    const int index = names.indexOf (processor.getCameraName());
+    const int wanted = names.isEmpty() ? 0 : juce::jmax (0, index) + 1;
+    if (cameraBox.getSelectedId() != wanted)
+        cameraBox.setSelectedId (wanted, juce::dontSendNotification);
 }
 
 void PrismAudioProcessorEditor::chooseVideoFile()
@@ -909,6 +970,7 @@ void PrismAudioProcessorEditor::timerCallback()
     for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider, &bandsKnob.slider,
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
+                                                             &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
                                                              &textOverToggle.button, &lineBox })
         dim (*c, manual);
     lookOffButton.setEnabled (! manual);
@@ -927,8 +989,31 @@ void PrismAudioProcessorEditor::timerCallback()
 
     const auto folder = processor.getImageFolder();
     const int count = (int) processor.getImages().size();
-    const auto text = folder.isEmpty() ? juce::String ("AUCUN DOSSIER")
-                                       : juce::File (folder).getFileName().toUpperCase() + "  (" + juce::String (count) + " IMAGE" + (count > 1 ? "S" : "") + ")";
+    int clips = 0;
+    for (const auto& img : processor.getImages())
+        clips += img->clip != nullptr ? 1 : 0;
+    juce::String counts;
+    if (count - clips > 0 || clips == 0)
+        counts << (count - clips) << " IMAGE" << (count - clips > 1 ? "S" : "");
+    if (clips > 0)
+        counts << (counts.isEmpty() ? "" : ", ") << clips << " CLIP" << (clips > 1 ? "S" : "");
+    if (processor.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading && count > 0)
+        counts << ", LECTURE " << juce::jmin (processor.loadingIndex.load() + 1, processor.loadingCount.load()) << "/" << processor.loadingCount.load()
+               << " " << processor.loadingPercent.load() << " %";
+    auto text = folder.isEmpty() ? juce::String ("AUCUN DOSSIER") : juce::File (folder).getFileName().toUpperCase() + "  (" + counts + ")";
+    if (processor.value ("camera") > 0.5f)
+    {
+        // Caméra allumée : son état à la place du dossier
+        const int st = processor.cameraStatus.load();
+        if (st == PrismAudioProcessor::cameraReceiving)
+            text = "CAM " + juce::String (juce::roundToInt (processor.cameraFps.load())) + " IMG/S";
+        else if (st == PrismAudioProcessor::cameraWaiting)
+            text = "CAM : PAS DE SIGNAL";
+        else
+            text = processor.getCameraMessage();
+    }
+    if (++cameraBoxTicks % 24 == 0) // toutes les 3 s : caméra branchée ou débranchée
+        refreshCameraBox (false);
     if (folderLabel.getText() != text)
     {
         folderLabel.setText (text, juce::dontSendNotification);
@@ -937,10 +1022,12 @@ void PrismAudioProcessorEditor::timerCallback()
     reloadButton.setEnabled (folder.isNotEmpty());
     clearButton.setEnabled (folder.isNotEmpty());
     const bool overlayOn = processor.value ("overlay") > 0.5f;
-    dim (overlaySize, manual && overlayOn);
+    dim (overlaySize, manual && overlayOn && (int) processor.value ("ovblend") == 0);
     dim (overlayOpacity, manual && overlayOn);
+    dim (blendChoice.box, manual && overlayOn);
     overlaySize.setAlpha (1.0f); // la barre se grise toute seule
     overlayOpacity.setAlpha (1.0f);
+    tintBar.setAlpha (1.0f);
 }
 
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
@@ -952,7 +1039,7 @@ void PrismAudioProcessorEditor::paint (juce::Graphics& g)
     drawPanel (g, reactPanel.toFloat(), "REACT");
     drawPanel (g, stagePanel.toFloat(), "STAGE");
     drawPanel (g, meterPanel.toFloat(), "LISTEN");
-    drawPanel (g, imagesPanel.toFloat(), "IMAGES");
+    drawPanel (g, imagesPanel.toFloat(), "IMAGES / CLIPS");
     drawPanel (g, imageFxPanel.toFloat(), "IMAGE FX / OVERLAY");
     drawPanel (g, textPanel.toFloat(), "TEXT");
     drawPanel (g, keysPanel.toFloat(), "KEYS");
@@ -986,17 +1073,21 @@ void PrismAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
-    auto imagesRow = area.removeFromTop (152);
+    auto imagesRow = area.removeFromTop (186);
     imagesPanel = imagesRow.removeFromLeft (700);
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
         auto line = r.removeFromTop (26);
-        folderButton.setBounds (line.removeFromLeft (110));
+        folderButton.setBounds (line.removeFromLeft (100));
         line.removeFromLeft (6);
-        reloadButton.setBounds (line.removeFromLeft (100));
+        reloadButton.setBounds (line.removeFromLeft (96));
         line.removeFromLeft (6);
-        clearButton.setBounds (line.removeFromLeft (90));
-        line.removeFromLeft (12);
+        clearButton.setBounds (line.removeFromLeft (80));
+        line.removeFromLeft (10);
+        cameraBox.setBounds (line.removeFromRight (150));
+        line.removeFromRight (6);
+        cameraToggle.button.setBounds (line.removeFromRight (100));
+        line.removeFromRight (10);
         folderLabel.setBounds (line);
         r.removeFromTop (6);
         strip.setBounds (r);
@@ -1016,7 +1107,9 @@ void PrismAudioProcessorEditor::resized()
         imageChoice.setBounds (top);
         r.removeFromTop (6);
         auto line = r.removeFromTop (26);
-        overlayToggle.button.setBounds (line.removeFromLeft (130));
+        overlayToggle.button.setBounds (line.removeFromLeft (122));
+        line.removeFromLeft (6);
+        blendChoice.box.setBounds (line.removeFromLeft (88));
         line.removeFromLeft (10);
         const int bw = (line.getWidth() - 10) / 2;
         overlaySize.setBounds (line.removeFromLeft (bw));
@@ -1034,6 +1127,12 @@ void PrismAudioProcessorEditor::resized()
         labelled (mosGridChoice, 38, 92);
         labelled (mosMoveChoice, 42, 104);
         mosMirrorToggle.button.setBounds (line.removeFromLeft (110));
+        r.removeFromTop (8);
+        line = r.removeFromTop (26);
+        clipsLabel.setBounds (line.removeFromLeft (64));
+        labelled (clipSpeedChoice, 46, 96);
+        labelled (clipCutChoice, 30, 96);
+        tintBar.setBounds (line);
     }
     area.removeFromTop (10);
 
