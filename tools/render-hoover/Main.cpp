@@ -89,6 +89,23 @@ void setP (HooverAudioProcessor& proc, const char* id, float v)
     p->setValueNotifyingHost (p->convertTo0to1 (v));
 }
 
+/** Amplitude (dB) de la composante à une fréquence donnée (Goertzel, canal gauche). */
+double toneDb (const juce::AudioBuffer<float>& b, double fromS, double toS, double hz)
+{
+    const int a = (int) (fromS * sr), z = juce::jmin (b.getNumSamples(), (int) (toS * sr));
+    const double w = 2.0 * juce::MathConstants<double>::pi * hz / sr, c = 2.0 * std::cos (w);
+    double s1 = 0.0, s2 = 0.0;
+    const float* x = b.getReadPointer (0);
+    for (int i = a; i < z; ++i)
+    {
+        const double s0 = x[i] + c * s1 - s2;
+        s2 = s1;
+        s1 = s0;
+    }
+    const double mag = std::sqrt (juce::jmax (0.0, s1 * s1 + s2 * s2 - c * s1 * s2)) * 2.0 / juce::jmax (1, z - a);
+    return juce::Decibels::gainToDecibels (mag, -200.0);
+}
+
 bool allFinite (const juce::AudioBuffer<float>& b)
 {
     for (int c = 0; c < b.getNumChannels(); ++c)
@@ -235,6 +252,58 @@ int main (int argc, char* argv[])
             all.copyFrom (c, (int) (i * phraseS * sr), b, c, 0, b.getNumSamples());
     }
     check (presetsOk, juce::String ((int) presets.size()) + " sons d'usine audibles, finis, sans ecretage");
+
+    // 5. Ajouts (après le rendu, pour ne pas changer le hasard des sons d'usine) : accord dans une seule voix, OSC 2, filtres NOTCH / BP24, delay et reverb (queue après la note)
+    {
+        proc.loadFactoryPreset (0);
+        setP (proc, "chorus", 0.0f);
+        setP (proc, "chord", 9.0f); // MIN+OCT : 4 notes
+        proc.prepareToPlay (sr, block);
+        juce::AudioBuffer<float> buf (2, block);
+        juce::MidiBuffer midi;
+        midi.addEvent (juce::MidiMessage::noteOn (1, 57, (juce::uint8) 100), 0);
+        proc.processBlock (buf, midi);
+        check (proc.voicesActive.load() == 1, "chord : 1 voix pour un accord de 4 notes (" + juce::String (proc.voicesActive.load()) + ")");
+        auto b = play (proc, ph, { { 0.05, 0.6, 57, 110 } }, 0.8);
+        check (allFinite (b) && rmsDb (b, 0.1, 0.6) > -35.0, "chord MIN+OCT : " + juce::String (rmsDb (b, 0.1, 0.6), 1) + " dB RMS");
+        setP (proc, "chord", 0.0f);
+
+        // OSC 2 seul à l'octave : la scie principale se renforce, le son reste juste et fini
+        setP (proc, "shape", 0.0f);
+        setP (proc, "unison", 1.0f);
+        setP (proc, "sub", 0.0f);
+        b = play (proc, ph, { { 0.05, 1.0, 69, 110 } }, 1.2);
+        const double without = toneDb (b, 0.3, 1.0, 220.0);
+        setP (proc, "osc2lvl", 1.0f);
+        setP (proc, "osc2oct", -1.0f);
+        b = play (proc, ph, { { 0.05, 1.0, 69, 110 } }, 1.2);
+        const double with = toneDb (b, 0.3, 1.0, 220.0);
+        check (allFinite (b) && with > without + 30.0 && with > -40.0,
+               "osc 2 a -1 octave : 220 Hz a " + juce::String (with, 1) + " dB (sans : " + juce::String (without, 1) + " dB)");
+        setP (proc, "osc2lvl", 0.0f);
+
+        for (int ft : { 4, 5 })
+        {
+            setP (proc, "ftype", (float) ft);
+            setP (proc, "fdrive", 0.7f);
+            setP (proc, "cutoff", 900.0f);
+            b = play (proc, ph, { { 0.05, 0.5, 57, 110 } }, 0.7);
+            check (allFinite (b) && rmsDb (b, 0.1, 0.5) > -40.0,
+                   juce::String (ft == 4 ? "filtre NOTCH" : "filtre BP24") + " + drive : " + juce::String (rmsDb (b, 0.1, 0.5), 1) + " dB RMS");
+        }
+        setP (proc, "ftype", 0.0f);
+        setP (proc, "fdrive", 0.0f);
+        setP (proc, "cutoff", 2500.0f);
+
+        // Delay et reverb : la queue continue après la fin du son sec
+        setP (proc, "release", 30.0f);
+        const auto dry = play (proc, ph, { { 0.05, 0.3, 57, 110 } }, 1.5);
+        setP (proc, "dlymix", 0.6f);
+        setP (proc, "revmix", 0.6f);
+        const auto wet = play (proc, ph, { { 0.05, 0.3, 57, 110 } }, 1.5);
+        check (allFinite (wet) && rmsDb (wet, 0.8, 1.4) > rmsDb (dry, 0.8, 1.4) + 30.0,
+               "delay + reverb : queue a " + juce::String (rmsDb (wet, 0.8, 1.4), 1) + " dB (sec : " + juce::String (rmsDb (dry, 0.8, 1.4), 1) + " dB)");
+    }
 
     if (argc > 1 && ! juce::String (argv[1]).startsWith ("--"))
     {

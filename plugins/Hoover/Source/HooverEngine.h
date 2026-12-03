@@ -54,7 +54,39 @@ struct Params
     int lfo2Wave = 0, lfo2Dest = 1;     // SINE TRI SQUARE S&H ; PITCH CUTOFF WIDTH SYNC FM
     float lfo2Hz = 2.0f, lfo2Amt = 0.0f;
     int wheelDest = 0, pressDest = 1;   // VIBRATO CUTOFF SYNC FM
+
+    // Ajouts « plus de possibilités » (valeurs par défaut = son d'origine)
+    float osc2Level = 0.0f;             // 0 = OSC 2 coupé
+    int osc2Wave = 0;                   // SAW, HOOVER, PULSE, SQUARE
+    float osc2Semis = -12.0f;           // octave + demi-tons + désaccord fin, en demi-tons
+    int chord = 0;                      // index dans chordTable()
+    float filterDrive = 0.0f, velCut = 0.0f, pitchEnv = 0.0f; // saturation du filtre, vélocité > filtre, ENV > pitch (demi-tons)
+    bool lfoKeyTrig = false;            // LFO relancé à chaque nouvelle note
 };
+
+/** Accords joués par une seule touche (intervalles en demi-tons, la fondamentale d'abord). */
+struct Chord
+{
+    int count;
+    int notes[4];
+};
+inline const Chord& chordTable (int index) noexcept
+{
+    static const Chord table[] = {
+        { 1, { 0 } },               // OFF
+        { 2, { 0, 12 } },           // OCT
+        { 2, { 0, -12 } },          // -OCT
+        { 2, { 0, 7 } },            // 5TH
+        { 3, { 0, 7, 12 } },        // 5TH+OCT
+        { 3, { 0, 3, 7 } },         // MIN
+        { 3, { 0, 4, 7 } },         // MAJ
+        { 4, { 0, 3, 7, 10 } },     // MIN7
+        { 3, { 0, 5, 7 } },         // SUS4
+        { 4, { 0, 3, 7, 12 } },     // MIN+OCT (stab rave)
+    };
+    constexpr int n = (int) (sizeof (table) / sizeof (table[0]));
+    return table[index < 0 || index >= n ? 0 : index];
+}
 
 /** ADSR : attaque linéaire, décroissance et relâchement exponentiels. */
 struct Adsr
@@ -128,6 +160,7 @@ struct Svf
         {
             case 2: return v1 * k;                  // BP (gain unité au centre)
             case 3: return x - k * v1 - v2;         // HP
+            case 4: return x - k * v1;              // NOTCH (trou à la coupure)
             default: return v2;                     // LP12
         }
     }
@@ -158,6 +191,9 @@ class Engine
 public:
     static constexpr int maxVoices = 8;
     static constexpr int maxUnison = 7;
+    static constexpr int maxOsc1 = 14;    // oscillateurs principaux par voix (accord x unison)
+    static constexpr int maxOsc2 = 3;     // couche OSC 2 (unison limité à 3)
+    static constexpr int maxSlots = maxOsc1 + maxOsc2;
     static constexpr int controlInterval = 16; // échantillons (suréchantillonnés) entre deux calculs de hauteur / filtre
 
     void prepare (double oversampledRate)
@@ -197,6 +233,11 @@ public:
     void noteOn (int note, float velocity) noexcept
     {
         const float vel = 1.0f - params.velSens + params.velSens * velocity;
+        if (params.lfoKeyTrig && (params.voiceMode == 0 || heldNotes.empty() || params.voiceMode == 1))
+        {
+            lfoPhase = 0.0f;
+            lfoOut = params.lfoWave == 1 ? -1.0f : (params.lfoWave == 2 || params.lfoWave == 3 ? 1.0f : 0.0f);
+        }
         removeHeld (note);
         heldNotes.push_back (note);
 
@@ -205,6 +246,7 @@ public:
             Voice& v = allocate (note);
             const float from = params.glideMs > 0.5f ? lastNote : (float) note;
             startVoice (v, note, vel, from, true);
+            v.velRaw = velocity;
         }
         else
         {
@@ -219,6 +261,7 @@ public:
             {
                 v.note = note;
                 v.velocity = vel;
+                v.velRaw = velocity;
                 v.gate = true;
                 v.releaseTime = 0.0f;
                 if (retrigger)
@@ -320,7 +363,7 @@ public:
             }
 
             float sl = 0.0f, sr = 0.0f;
-            const int uni = v.unison;
+            const int uni = v.nOsc1;
             for (int u = 0; u < uni; ++u)
             {
                 auto& o = v.osc[(size_t) u];
@@ -361,6 +404,24 @@ public:
             sl *= v.uniNorm;
             sr *= v.uniNorm;
 
+            // OSC 2 : couche simple (sans sync ni FM) décalée en hauteur, sous ou sur l'oscillateur principal
+            if (v.nOsc2 > 0)
+            {
+                float l2 = 0.0f, r2 = 0.0f;
+                for (int u = maxOsc1; u < maxOsc1 + v.nOsc2; ++u)
+                {
+                    auto& o = v.osc[(size_t) u];
+                    o.phase += o.inc;
+                    if (o.phase >= 1.0f)
+                        o.phase -= 1.0f;
+                    const float x = shapeMix (o.phase, o.inc, v.pw2, v.shape2);
+                    l2 += x * o.gainL;
+                    r2 += x * o.gainR;
+                }
+                sl = (sl + l2 * v.osc2Norm) * v.layerNorm;
+                sr = (sr + r2 * v.osc2Norm) * v.layerNorm;
+            }
+
             // Sub (carré) + bruit
             if (p.sub > 0.001f)
             {
@@ -380,12 +441,26 @@ public:
                 sr += nz;
             }
 
+            // Saturation avant le filtre (DRIVE du filtre) : la résonance crie plus, le bas grossit
+            if (p.filterDrive > 0.001f)
+            {
+                const float g = 1.0f + p.filterDrive * 7.0f;
+                const float comp = 1.0f / (1.0f + p.filterDrive * 0.6f);
+                sl = std::tanh (sl * g) * comp;
+                sr = std::tanh (sr * g) * comp;
+            }
+
             // Filtre
             float fl, fr;
             if (p.fType == 0)
             {
                 fl = v.ladderL.process (sl * 0.7f);
                 fr = v.ladderR.process (sr * 0.7f);
+            }
+            else if (p.fType == 5) // BP24 : deux passe-bandes en série, plus étroit et plus « nasal »
+            {
+                fl = v.svf2L.process (v.svfL.process (sl, 2), 2);
+                fr = v.svf2R.process (v.svfR.process (sr, 2), 2);
             }
             else
             {
@@ -426,12 +501,14 @@ private:
         float velocity = 1.0f, pitch = 60.0f;
         float pitchEnvTime = 0.0f, releaseTime = 0.0f, lfoAge = 0.0f;
         float modValue = 0.0f, syncRatio = 1.0f, fmIndex = 0.0f, pwNow = 0.3f, uniNorm = 1.0f;
+        float velRaw = 1.0f, pw2 = 0.3f, shape2 = 0.0f, osc2Norm = 0.0f, layerNorm = 1.0f;
+        int nOsc1 = 1, nOsc2 = 0;
         float subPhase = 0.0f, subInc = 0.0f;
         float cutoffSmoothed = -1.0f;
         Adsr amp, mod;
-        std::array<Osc, maxUnison> osc;
+        std::array<Osc, maxSlots> osc;
         ravie::dsp::LadderFilter ladderL, ladderR;
-        Svf svfL, svfR;
+        Svf svfL, svfR, svf2L, svf2R;
     };
 
     int stealSamples() const noexcept { return (int) (fs * 0.003f); }
@@ -484,6 +561,14 @@ private:
                 o.master = o.phase;
                 o.mod = 0.0f;
             }
+            // Oscillateurs ajoutés (accords, OSC 2) : générateur à part, le hasard du son d'origine ne bouge pas
+            for (int u = maxUnison; u < maxSlots; ++u)
+            {
+                auto& o = v.osc[(size_t) u];
+                o.phase = slotRng.next01();
+                o.master = o.phase;
+                o.mod = 0.0f;
+            }
             v.subPhase = 0.0f;
         }
         if (! wasActive)
@@ -492,6 +577,8 @@ private:
             v.ladderR.reset();
             v.svfL.reset();
             v.svfR.reset();
+            v.svf2L.reset();
+            v.svf2R.reset();
         }
         counter = 0; // calcul de contrôle immédiat
     }
@@ -575,43 +662,81 @@ private:
         const float vibratoDepth = (p.wheelDest == 0 ? modWheel : 0.0f) + (p.pressDest == 0 ? pressure : 0.0f);
         const float l2 = lfo2Out * p.lfo2Amt;
         semis += lfo * (p.lfoPitch + vibratoDepth * 1.0f) + bend * p.bendRange + trill;
+        if (std::abs (p.pitchEnv) > 0.01f) // ENV > PITCH : l'enveloppe de modulation tire la hauteur
+            semis += p.pitchEnv * v.modValue;
         if (p.lfo2Dest == 0)
             semis += l2 * 12.0f;
 
         const float hz = 440.0f * std::exp2 ((semis - 69.0f) / 12.0f);
 
-        // Unison : écarts inégaux (façon supersaw), répartition stéréo
-        const int uni = std::clamp (p.unison, 1, maxUnison);
-        if (uni != v.unison)
+        // Unison : écarts inégaux (façon supersaw), répartition stéréo.
+        // Avec un accord, chaque note de l'accord a sa propre pile d'unison (14 oscillateurs au plus par voix).
+        const int uniParam = std::clamp (p.unison, 1, maxUnison);
+        const Chord& chord = chordTable (p.chord);
+        const int uni = std::min (uniParam, maxOsc1 / chord.count);
+        if (uni != v.unison || v.nOsc1 != uni * chord.count)
         {
             v.unison = uni;
-            v.uniNorm = 1.0f / std::sqrt ((float) uni);
+            v.nOsc1 = uni * chord.count;
+            v.uniNorm = 1.0f / std::sqrt ((float) uni) * (chord.count > 1 ? 1.4f / std::sqrt ((float) chord.count) : 1.0f);
         }
         static constexpr float spread[maxUnison] = { 0.0f, -1.0f, 1.0f, -0.62f, 0.62f, -0.27f, 0.29f };
         static constexpr float panPos[maxUnison] = { 0.0f, -1.0f, 1.0f, -0.66f, 0.66f, -0.33f, 0.33f };
         const float detuneSemis = p.detune * p.detune * 0.9f; // 0..0.9 demi-ton de chaque côté
-        for (int u = 0; u < uni; ++u)
+        for (int c = 0; c < chord.count; ++c)
         {
-            auto& o = v.osc[(size_t) u];
-            const float d = uni == 1 ? 0.0f : spread[u] * detuneSemis;
-            o.inc = std::min (0.45f, hz * std::exp2 (d / 12.0f) / fs);
-            const float pan = uni == 1 ? 0.0f : panPos[u] * p.width;
-            o.gainL = std::sqrt (0.5f * (1.0f - pan));
-            o.gainR = std::sqrt (0.5f * (1.0f + pan));
+            const float chordRatio = c == 0 ? 1.0f : std::exp2 ((float) chord.notes[c] / 12.0f);
+            for (int u = 0; u < uni; ++u)
+            {
+                auto& o = v.osc[(size_t) (c * uni + u)];
+                const float d = uni == 1 ? 0.0f : spread[u] * detuneSemis;
+                o.inc = std::min (0.45f, hz * chordRatio * std::exp2 (d / 12.0f) / fs);
+                float pan = uni == 1 ? 0.0f : panPos[u] * p.width;
+                if (chord.count > 1 && uni == 1) // accord sans unison : les notes s'ouvrent dans le champ stéréo
+                    pan = (c % 2 == 0 ? -0.4f : 0.4f) * p.width * (c == 0 ? 0.0f : 1.0f);
+                o.gainL = std::sqrt (0.5f * (1.0f - pan));
+                o.gainR = std::sqrt (0.5f * (1.0f + pan));
+            }
         }
+
+        // OSC 2 : jusqu'à 3 oscillateurs, désaccordés comme l'unison, panoramique inversé pour élargir
+        if (p.osc2Level > 0.001f)
+        {
+            const int uni2 = std::min (uniParam, maxOsc2);
+            static constexpr float spread2[maxOsc2] = { 0.0f, 0.8f, -0.8f };
+            const float hz2 = hz * std::exp2 (p.osc2Semis / 12.0f);
+            for (int u = 0; u < uni2; ++u)
+            {
+                auto& o = v.osc[(size_t) (maxOsc1 + u)];
+                const float d = uni2 == 1 ? 0.0f : spread2[u] * detuneSemis;
+                o.inc = std::min (0.45f, hz2 * std::exp2 (d / 12.0f) / fs);
+                const float pan = uni2 == 1 ? 0.0f : -spread2[u] * p.width;
+                o.gainL = std::sqrt (0.5f * (1.0f - pan));
+                o.gainR = std::sqrt (0.5f * (1.0f + pan));
+            }
+            v.nOsc2 = uni2;
+            v.osc2Norm = p.osc2Level / std::sqrt ((float) uni2);
+            v.layerNorm = 1.0f / std::sqrt (1.0f + p.osc2Level * p.osc2Level * 0.6f);
+            static constexpr float shapes[] = { 0.0f, 0.5f, 1.0f, 1.0f };
+            v.shape2 = shapes[std::clamp (p.osc2Wave, 0, 3)];
+        }
+        else
+            v.nOsc2 = 0;
         v.subInc = hz / (p.subOct >= 2 ? 4.0f : 2.0f) / fs;
 
         // Modulations : largeur d'impulsion, sync, FM, filtre
         const float m = v.modValue;
         v.pwNow = std::clamp (p.pw + p.pwm * 0.22f * lfoOut + p.lfoPw * 0.25f * lfo + p.pwEnv * 0.4f * m
                                   + (p.lfo2Dest == 2 ? l2 * 0.25f : 0.0f), 0.04f, 0.96f);
+        v.pw2 = p.osc2Wave == 3 ? 0.5f : v.pwNow; // SQUARE : carré fixe, sinon suit la largeur de l'OSC 1
         v.syncRatio = 1.0f + 7.0f * std::clamp (p.sync + p.syncEnv * m + p.lfoSync * 0.5f * lfo
                                                     + (p.lfo2Dest == 3 ? l2 * 0.5f : 0.0f) + perfMod (3) * 0.6f, 0.0f, 1.0f);
         v.fmIndex = std::clamp (p.fm + p.fmEnv * m + p.lfoFm * 0.5f * lfo + (p.lfo2Dest == 4 ? l2 * 0.5f : 0.0f) + perfMod (4) * 0.6f,
                                 0.0f, 1.0f) * 4.0f;
 
         const float octaves = p.envAmt * m * 6.0f + p.keytrack * ((float) v.note - 60.0f) / 12.0f + p.lfoCut * lfo * 3.0f
-                            + (p.lfo2Dest == 1 ? l2 * 3.0f : 0.0f) + perfMod (1) * 3.0f;
+                            + (p.lfo2Dest == 1 ? l2 * 3.0f : 0.0f) + perfMod (1) * 3.0f
+                            + p.velCut * (v.velRaw - 1.0f) * 4.0f; // VEL > CUT : jouer doucement assombrit
         float cutoff = std::clamp (p.cutoff * std::exp2 (octaves), 25.0f, 20000.0f);
         if (v.cutoffSmoothed < 0.0f)
             v.cutoffSmoothed = cutoff;
@@ -628,6 +753,11 @@ private:
         {
             v.svfL.set (cutoff, fs, p.reso);
             v.svfR.set (cutoff, fs, p.reso);
+            if (p.fType == 5)
+            {
+                v.svf2L.set (cutoff, fs, p.reso);
+                v.svf2R.set (cutoff, fs, p.reso);
+            }
         }
     }
 
@@ -654,6 +784,7 @@ private:
     float lfoPhase = 0.0f, lfoOut = 0.0f, lfoHeld = 0.0f, bend = 0.0f, modWheel = 0.0f;
     float lfo2Phase = 0.0f, lfo2Out = 0.0f, lfo2Held = 0.0f, pressure = 0.0f, trill = 0.0f;
     ravie::dsp::FastRandom lfo2Rng { 0x2F02u };
+    ravie::dsp::FastRandom slotRng { 0x5107u };
     int counter = 0;
 };
 
