@@ -1099,4 +1099,160 @@ void main()
     gl_FragColor = vec4 (col * uGain * 1.25, 1.0);
 }
 )";
+// --- TRANSITION : l'image d'avant par-dessus la nouvelle (fondu, volet, iris) ou un éclair blanc ---
+// uAmount : 1 au début (tout l'ancien), 0 à la fin. uMode : 1 fondu, 3 volet, 4 iris, 5 éclair.
+inline const char* transitionFragment = R"(
+varying vec2 vUv;
+uniform sampler2D uOld;
+uniform vec2 uRes;
+uniform float uAmount, uMode, uSafe;
+void main()
+{
+    float a = clamp (uAmount, 0.0, 1.0);
+    vec3 old = texture2D (uOld, vUv).rgb;
+    float alpha = a * a * (3.0 - 2.0 * a); // départ et arrivée en douceur
+    if (uMode > 4.5)
+    {
+        // Éclair blanc qui retombe (moins fort avec FLASH SAFE)
+        gl_FragColor = vec4 (vec3 (1.0), a * a * (uSafe > 0.5 ? 0.55 : 0.95));
+        return;
+    }
+    if (uMode > 3.5)
+    {
+        // Iris : la nouvelle image s'ouvre depuis le centre, bord lumineux
+        vec2 p = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
+        float R = (1.0 - a) * (0.62 * length (vec2 (uRes.x / uRes.y, 1.0)) + 0.06);
+        float d = length (p) - R;
+        alpha = smoothstep (-0.02, 0.02, d);
+        old += vec3 (1.0) * exp (-d * d * 900.0) * 0.6 * (1.0 - alpha * 0.5);
+    }
+    else if (uMode > 2.5)
+    {
+        // Volet en biais, de gauche à droite
+        float x = vUv.x * 0.85 + vUv.y * 0.15;
+        float edge = (1.0 - a) * 1.1 - 0.05;
+        alpha = smoothstep (edge - 0.015, edge + 0.015, x);
+        old += vec3 (1.0) * exp (-pow ((x - edge) * 70.0, 2.0)) * 0.5;
+    }
+    gl_FragColor = vec4 (old, alpha);
+}
+)";
+
+// --- RUBANS : rubans de néon en 3D qui ondulent avec la basse, se tordent et s'épaississent au kick ---
+inline const char* ribbonsFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform float uPhase, uSwing, uCount, uDrop;
+
+vec3 ribbonColour (float i)
+{
+    float k = mod (i, 3.0);
+    return k < 0.5 ? uCol1 : (k < 1.5 ? uCol2 : uCol3);
+}
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0);
+    vec3 col = vec3 (0.0);
+    for (int n = 0; n < 7; ++n)
+    {
+        float i = float (n);
+        if (i >= uCount)
+            break;
+        float depth = 0.55 + 0.45 * fract (i * 0.618 + 0.1);         // rubans plus ou moins loin
+        float x = p.x / depth;
+        float t = uPhase * (0.8 + 0.15 * i) + i * 1.9;
+        float amp = (0.10 + 0.22 * uBass + 0.12 * uSwing) / depth;
+        float y = amp * sin (x * (1.4 + 0.25 * i) + t)
+                + 0.06 * sin (x * 3.7 - t * 1.3 + i) * (0.5 + uMid)
+                + (i - (uCount - 1.0) * 0.5) * 0.11 * (1.0 - 0.6 * uDrop);
+        y *= depth;
+        float twist = cos (x * (1.1 + 0.1 * i) + t * 0.7 + i * 2.1);  // le ruban se tord : on voit sa face, puis sa tranche
+        float w = (0.004 + 0.05 * abs (twist) * (1.0 + 0.8 * uMove)) * depth;
+        float d = abs (p.y - y);
+        float face = smoothstep (w, w * 0.55, d) * (0.25 + 0.75 * abs (twist));
+        float edge = exp (-pow ((d - w) / (0.0025 + 0.002 * uHigh), 2.0)) * 0.9;
+        float glow = 0.006 * depth / (d + 0.01);
+        vec3 c = ribbonColour (i);
+        float shimmer = 0.75 + 0.25 * sin (x * 18.0 - t * 4.0) * uHigh;
+        col += c * (face * 0.55 * shimmer + edge * (0.6 + 0.8 * uFlash) + glow * (0.35 + 0.6 * uSub)) * (0.45 + 0.55 * depth);
+    }
+    // léger voile de fond
+    col += uCol1 * 0.03 * (1.0 - length (p) * 0.6);
+    gl_FragColor = vec4 (col * uGain, 1.0);
+}
+)";
+
+// --- FAISCEAUX : faisceaux de lumière dans la fumée, partis d'un pont en haut de l'écran.
+// Avec des lumières DMX dans Prism Live, ce sont les vraies lyres et PAR (couleur, niveau, pan, tilt) ;
+// sinon des faisceaux virtuels qui bougent au tempo. uBeam[i] = (x d'origine, angle, ouverture, niveau).
+inline const char* beamsFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform vec4 uBeam[12];
+uniform vec3 uBeamCol[12];
+uniform float uBeamCount, uHaze;
+
+float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+float noise (vec2 p)
+{
+    vec2 i = floor (p), f = fract (p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix (mix (hash (i), hash (i + vec2 (1.0, 0.0)), f.x), mix (hash (i + vec2 (0.0, 1.0)), hash (i + vec2 (1.0, 1.0)), f.x), f.y);
+}
+float smoke (vec2 p)
+{
+    float v = 0.0, a = 0.5;
+    for (int k = 0; k < 4; ++k)
+    {
+        v += a * noise (p);
+        p = p * 2.03 + vec2 (1.7, -0.6);
+        a *= 0.5;
+    }
+    return v;
+}
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2 ((vUv.x - 0.5) * aspect, vUv.y);   // y : 0 en bas, 1 en haut
+    // Fumée qui monte doucement : les faisceaux ne se voient que là où il y en a
+    float haze = smoke (vec2 (p.x * 1.6, p.y * 1.3 - uTime * 0.05) + vec2 (uTime * 0.03, 0.0));
+    haze = mix (1.0, 0.35 + 1.1 * haze, uHaze);
+    vec3 col = vec3 (0.0);
+    for (int n = 0; n < 12; ++n)
+    {
+        if (float (n) >= uBeamCount)
+            break;
+        vec4 b = uBeam[n];
+        vec2 o = vec2 ((b.x - 0.5) * aspect, 1.02);
+        vec2 dir = vec2 (sin (b.y), -cos (b.y));
+        vec2 q = p - o;
+        float along = dot (q, dir);
+        if (along <= 0.0)
+            continue;
+        float across = abs (q.x * dir.y - q.y * dir.x);
+        float width = 0.012 + along * b.z;
+        float core = exp (-pow (across / width, 2.0) * 2.2);
+        float fall = 1.0 / (1.0 + along * 0.9);
+        col += uBeamCol[n] * b.w * core * fall * haze * 1.1;
+        // tache au sol / sur le public
+        vec2 hit = o + dir * ((o.y + 0.02) / max (0.05, -dir.y));
+        float spot = exp (-pow (length ((p - hit) * vec2 (1.0, 3.0)) / (0.05 + 0.3 * b.z), 2.0));
+        col += uBeamCol[n] * b.w * spot * 0.35;
+        // lentille de l'appareil
+        col += uBeamCol[n] * b.w * exp (-length (q) * 60.0) * 1.5;
+    }
+    // un peu de lumière diffuse dans la fumée
+    col += (uCol1 * 0.04 + uCol2 * 0.02) * haze * (0.4 + uSub);
+    gl_FragColor = vec4 (col * uGain, 1.0);
+}
+)";
 } // namespace prism::shaders

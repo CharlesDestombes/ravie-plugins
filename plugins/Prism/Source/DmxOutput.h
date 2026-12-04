@@ -35,6 +35,8 @@ public:
         juce::String message;
         double fps = 0.0;
         Style style = Style::pulse;
+        float fog = 0.0f; // débit de fumée envoyé
+        int fogPuffs = 0;
     };
     /** Dernière trame (pour le visualiseur et le moniteur DMX). */
     Snapshot snapshot() const;
@@ -45,6 +47,7 @@ public:
 private:
     void run() override;
     Inputs readInputs() const;
+    void publishBeams (const Rig&, const std::vector<FixtureView>&);
 
     PrismAudioProcessor& processor;
     mutable juce::CriticalSection rigLock, snapLock;

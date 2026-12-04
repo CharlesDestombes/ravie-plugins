@@ -28,6 +28,8 @@ enum Scene
     text,
     fractal,
     bounce,
+    ribbons,
+    beams,
     numScenes
 };
 
@@ -121,8 +123,23 @@ public:
     /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur, 3 en pause (aucune vue affichée, ex. mode SCENE). */
     static std::atomic<int>& frameSinkStatus();
 
-    explicit VisualView (PrismAudioProcessor&);
+    /** preview : aperçu du look suivant (petite vue, 24 images/s, ni Spout ni mapping, ne prend pas les clics d'image). */
+    explicit VisualView (PrismAudioProcessor&, bool preview = false);
     ~VisualView() override;
+
+    /** Aperçu : le look montré (survolé, sinon le suivant ; 0 = aucun). */
+    std::atomic<int> previewShown { 0 };
+    const bool isPreview;
+
+    /** Transitions (tests) : nombre de transitions lancées, part de l'image d'avant encore visible, mode. */
+    std::atomic<int> transitionsStarted { 0 };
+    std::atomic<float> transitionShown { 0.0f };
+    std::atomic<int> transitionModeShown { 0 };
+    /** FAISCEAUX (tests) : nombre de faisceaux dessinés, et s'ils viennent des vraies lumières. */
+    std::atomic<int> beamsShown { 0 };
+    std::atomic<bool> beamsFromLights { false };
+    /** Message du téléphone affiché à la dernière image (tests). */
+    std::atomic<bool> messageShown { false };
 
     void paint (juce::Graphics&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -179,6 +196,25 @@ private:
     void openGLContextClosing() override;
 
     void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    /** Réglage pour les visuels : celui du look actif, ou celui du look de l'aperçu. */
+    float param (const char* id) const noexcept;
+    int previewLookNow = 0;
+    // Transitions entre looks / scènes : l'image d'avant (transFbo) recouvre la nouvelle et s'efface
+    void updateTransition (int scene, int look, int w, int h, float dt);
+    void drawTransition (int w, int h);
+    juce::OpenGLFrameBuffer transFbo;
+    float transAmount = 0.0f, transBeats = 1.0f;
+    int transMode = 0, lastLookShown = -2, lastSceneShown = -1;
+    double transLastBeats = 0.0, frameBeats = 0.0;
+    // RUBANS
+    double ribbonPhase = 0.0;
+    float ribbonSwing = 0.0f;
+    // Message du téléphone (dessiné sur le fil des messages, envoyé à la carte graphique par le rendu)
+    juce::Image pendingMessageImage;
+    int pendingMessageVersion = -1, seenMessageVersion = -2, glMessageVersion = -1;
+    juce::OpenGLTexture messageTexture;
+    float messageAspect = 1.0f;
+    bool hasMessageTexture = false;
     void updateFrameSink (int w, int h);
     std::unique_ptr<FrameSink> frameSink;
     bool frameSinkFailed = false;
@@ -192,6 +228,7 @@ private:
     juce::OpenGLContext context;
     std::unique_ptr<juce::OpenGLShaderProgram> feedbackProg, postProg, tunnelProg, kaleidoProg, ringsProg, particleProg;
     std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg, fractalProg, bounceProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> transitionProg, ribbonsProg, beamsProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
     GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;

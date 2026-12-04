@@ -19,7 +19,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE", "AUTO" }, autoScene));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE", "RUBANS", "FAISCEAUX", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI" }, 0));
@@ -82,6 +82,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     number ("blur", "Blur", 0.0f);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "blurmode", 1 }, "Blur Mode",
                                                         StringArray { "MOTION", "KICK", "BASS" }, 0));
+    // v10 : 16 looks en 2 banques (LOOK garde OFF + 1..8 : les automations faites avec 8 looks restent bonnes)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lookbank", 1 }, "Look Bank", StringArray { "A (1-8)", "B (9-16)" }, 0));
+    // Passage d'un look / d'une scène à l'autre : coupe nette, fondus calés sur le tempo, volet, iris, éclair blanc
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "transition", 1 }, "Transition",
+                                                        StringArray { "CUT", "FADE BEAT", "FADE BAR", "WIPE", "IRIS", "FLASH" }, 1));
     return layout;
 }
 
@@ -89,7 +94,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
-    "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc"
+    "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc",
+    "transition"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -102,6 +108,7 @@ PrismAudioProcessor::PrismAudioProcessor()
     for (size_t i = 0; i < lookParamIds.size(); ++i)
         lookRaw[i] = apvts.getRawParameterValue (lookParamIds[i]);
     lookParam = apvts.getRawParameterValue ("look");
+    bankParam = apvts.getRawParameterValue ("lookbank");
     if (juce::MessageManager::getInstanceWithoutCreating() != nullptr)
     {
         cameraTimer = std::make_unique<CameraTimer> (*this);
@@ -278,7 +285,7 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
         const int look = dropLook.load();
         if (look >= 1 && hasLook (look))
         {
-            const int current = juce::roundToInt (lookParam->load());
+            const int current = selectedSlot();
             if (current != look)
                 lookBeforeDrop = current;
             selectLook (look);
@@ -289,7 +296,7 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
     // Fin du look du drop : retour au look d'avant, sauf si on en a choisi un autre entre-temps
     if (dropLookEnd >= 0.0 && ppq >= dropLookEnd)
     {
-        if (juce::roundToInt (lookParam->load()) == dropLookShown && lookBeforeDrop >= 0)
+        if (selectedSlot() == dropLookShown && lookBeforeDrop >= 0)
             selectLook (lookBeforeDrop);
         dropLookEnd = -1.0;
         lookBeforeDrop = -1;
@@ -426,10 +433,12 @@ void PrismAudioProcessor::setLightsState (const juce::ValueTree& tree)
 // Contrôleur MIDI de l'appli autonome : TAP, LOOKS, STROBE, BLACKOUT, TEMPS 1
 juce::String PrismAudioProcessor::midiActionName (int action)
 {
-    if (action >= midiLook1 && action < midiLook1 + numLooks)
-        return "LOOK " + juce::String (action - midiLook1 + 1);
+    if (const int look = lookForAction (action); look > 0)
+        return "LOOK " + juce::String (look);
     switch (action)
     {
+        case midiFog: return "FUMEE (MAINTENU)";
+        case midiBankToggle: return "BANQUE A / B";
         case midiLookOff: return "LOOK OFF";
         case midiLookNext: return "LOOK SUIVANT";
         case midiLookPrev: return "LOOK PRECEDENT";
@@ -518,6 +527,16 @@ bool PrismAudioProcessor::handleLiveMidi (const juce::MidiMessage& m, int sample
 
 void PrismAudioProcessor::runMidiAction (int action, bool pressed)
 {
+    if (action == midiFog)
+    {
+        fogHeld.store (pressed); // tant que le pad est tenu
+        if (pressed)
+        {
+            lastMidiAction.store (action);
+            midiActionCount.fetch_add (1);
+        }
+        return;
+    }
     if (action == midiStrobe)
     {
         holdStrobe (pressed); // tant que le pad est tenu
@@ -532,10 +551,10 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         return;
     lastMidiAction.store (action);
     midiActionCount.fetch_add (1);
-    if (action >= midiLook1 && action < midiLook1 + numLooks)
+    if (const int look = lookForAction (action); look > 0)
     {
-        if (hasLook (action - midiLook1 + 1))
-            selectLook (action - midiLook1 + 1);
+        if (hasLook (look))
+            selectLook (look);
         return;
     }
     switch (action)
@@ -546,7 +565,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         {
             // Looks mémorisés seulement, en boucle
             const int dir = action == midiLookNext ? 1 : -1;
-            int slot = juce::roundToInt (lookParam->load());
+            int slot = selectedSlot();
             for (int i = 0; i < numLooks; ++i)
             {
                 slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
@@ -563,6 +582,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         case midiDrop: triggerDrop(); break;
         case midiSetNext: setlistStep (1); break;
         case midiSetPrev: setlistStep (-1); break;
+        case midiBankToggle: selectBank (1 - currentBank()); break;
         default: break;
     }
 }
@@ -614,10 +634,43 @@ float PrismAudioProcessor::value (const char* id) const noexcept
     return apvts.getRawParameterValue (id)->load (std::memory_order_relaxed);
 }
 
-int PrismAudioProcessor::activeLook() const noexcept
+float PrismAudioProcessor::valueForLook (const char* id, int look) const noexcept
+{
+    if (const int i = lookIndex (id); i >= 0)
+        return hasLook (look) ? looks[(size_t) look - 1][(size_t) i].load (std::memory_order_relaxed) : lookRaw[(size_t) i]->load (std::memory_order_relaxed);
+    return apvts.getRawParameterValue (id)->load (std::memory_order_relaxed);
+}
+
+int PrismAudioProcessor::currentBank() const noexcept
+{
+    return juce::jlimit (0, 1, juce::roundToInt (bankParam->load (std::memory_order_relaxed)));
+}
+
+int PrismAudioProcessor::selectedSlot() const noexcept
 {
     const int slot = juce::roundToInt (lookParam->load (std::memory_order_relaxed));
+    return slot <= 0 ? 0 : juce::jlimit (1, numLooks, currentBank() * looksPerBank + slot);
+}
+
+int PrismAudioProcessor::activeLook() const noexcept
+{
+    const int slot = selectedSlot();
     return hasLook (slot) ? slot : 0;
+}
+
+int PrismAudioProcessor::nextLook() const noexcept
+{
+    const int length = setlistLength.load(), pos = setlistPos.load();
+    if (length > 0 && pos + 1 < length)
+        return setlist[(size_t) pos + 1].load();
+    const int current = activeLook();
+    for (int i = 1; i <= numLooks; ++i)
+    {
+        const int slot = ((current - 1 + i + numLooks) % numLooks) + 1;
+        if (slot != current && hasLook (slot))
+            return slot;
+    }
+    return 0;
 }
 
 void PrismAudioProcessor::storeLook (int slot)
@@ -641,9 +694,44 @@ void PrismAudioProcessor::clearLook (int slot)
 void PrismAudioProcessor::selectLook (int slot)
 {
     midiScene.store (-1); // un look choisi reprend la main sur la scène imposée par une note MIDI
-    auto* p = apvts.getParameter ("look");
+    slot = juce::jlimit (0, numLooks, slot);
+    auto set = [this] (const char* id, int index)
+    {
+        auto* p = apvts.getParameter (id);
+        const float norm = p->convertTo0to1 ((float) index);
+        if (std::abs (p->getValue() - norm) < 1.0e-6f)
+            return;
+        p->beginChangeGesture();
+        p->setValueNotifyingHost (norm);
+        p->endChangeGesture();
+    };
+    if (slot == 0)
+    {
+        set ("look", 0); // la banque reste celle qu'on regarde
+        return;
+    }
+    // LOOK d'abord à OFF : pas d'image d'un look intermédiaire (nouvelle banque + ancien numéro)
+    const int bank = (slot - 1) / looksPerBank;
+    if (bank != currentBank())
+    {
+        set ("look", 0);
+        set ("lookbank", bank);
+    }
+    set ("look", (slot - 1) % looksPerBank + 1);
+}
+
+void PrismAudioProcessor::selectBank (int bank)
+{
+    bank = juce::jlimit (0, 1, bank);
+    const int slot = juce::roundToInt (lookParam->load());
+    if (slot > 0)
+    {
+        selectLook (bank * looksPerBank + slot);
+        return;
+    }
+    auto* p = apvts.getParameter ("lookbank");
     p->beginChangeGesture();
-    p->setValueNotifyingHost (p->convertTo0to1 ((float) juce::jlimit (0, numLooks, slot)));
+    p->setValueNotifyingHost (p->convertTo0to1 ((float) bank));
     p->endChangeGesture();
 }
 
@@ -1043,6 +1131,33 @@ juce::String PrismAudioProcessor::getText() const
     return apvts.state.getProperty ("text").toString();
 }
 
+void PrismAudioProcessor::showMessage (const juce::String& text, double seconds)
+{
+    {
+        const juce::ScopedLock sl (messageLock);
+        message = text.trim().toUpperCase().substring (0, maxMessageLength);
+    }
+    messageUntilMs.store (seconds > 0.0 ? juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds : -1.0);
+    messageVersion.fetch_add (1);
+}
+
+juce::String PrismAudioProcessor::getMessage() const
+{
+    const juce::ScopedLock sl (messageLock);
+    return message;
+}
+
+bool PrismAudioProcessor::messageActive() const noexcept
+{
+    const double until = messageUntilMs.load();
+    if (until == 0.0)
+        return false;
+    if (until > 0.0 && juce::Time::getMillisecondCounterHiRes() > until)
+        return false;
+    const juce::ScopedLock sl (messageLock);
+    return message.isNotEmpty();
+}
+
 juce::StringArray PrismAudioProcessor::getTextLines() const
 {
     auto lines = juce::StringArray::fromTokens (getText(), ";", {});
@@ -1055,7 +1170,7 @@ juce::StringArray PrismAudioProcessor::getTextLines() const
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
-    state.setProperty ("version", 7, nullptr);
+    state.setProperty ("version", 8, nullptr);
     if (isLive())
     {
         state.setProperty ("livebpm", liveBpm.load(), nullptr);
@@ -1113,7 +1228,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2), 8 (v3), 10 (v4, v5) puis 11 (v6), il est maintenant à 12
+    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2), 8 (v3), 10 (v4, v5), 11 (v6) puis 12 (v7), il est maintenant à 14
     const int version = (int) state.getProperty ("version", 1);
     if (state.hasProperty ("livebpm"))
     {
@@ -1186,6 +1301,10 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (auto child : state)
             if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == bounceScene)
                 child.setProperty ("value", autoScene, nullptr);
+    if (version == 7) // RUBANS et FAISCEAUX ont pris les index 12 et 13, AUTO passe à 14
+        for (auto child : state)
+            if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == ribbonsScene)
+                child.setProperty ("value", autoScene, nullptr);
     // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
     for (auto& used : lookUsed)
         used.store (false);
@@ -1205,6 +1324,8 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
                 v = (float) autoScene; // look d'avant FRACTAL réglé sur AUTO
             if (version == 6 && juce::String (lookParamIds[i]) == "scene" && juce::roundToInt (v) == bounceScene)
                 v = (float) autoScene; // look d'avant BOUNCE réglé sur AUTO
+            if (version == 7 && juce::String (lookParamIds[i]) == "scene" && juce::roundToInt (v) == ribbonsScene)
+                v = (float) autoScene; // look d'avant RUBANS réglé sur AUTO
             looks[(size_t) slot - 1][i].store (v);
         }
         lookUsed[(size_t) slot - 1].store (true);

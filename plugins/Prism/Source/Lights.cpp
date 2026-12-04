@@ -22,6 +22,7 @@ const RoleInfo roleInfos[] = {
     { Role::gobo, "GOBO" },          { Role::laserMode, "LASER MODE" }, { Role::laserPattern, "LASER MOTIF" },
     { Role::laserSize, "LASER TAILLE" }, { Role::laserX, "LASER X" }, { Role::laserY, "LASER Y" },
     { Role::laserRotate, "LASER ROTATION" }, { Role::laserColor, "LASER COULEUR" },
+    { Role::fog, "FUMEE" },          { Role::fan, "VENTILATEUR" },
 };
 } // namespace
 
@@ -49,8 +50,20 @@ const char* kindName (Kind k)
         case Kind::movingHead: return "LYRE";
         case Kind::laser: return "LASER";
         case Kind::other: return "AUTRE";
+        case Kind::fog: return "FUMEE";
     }
     return "AUTRE";
+}
+
+const char* fogModeName (int mode)
+{
+    switch (mode)
+    {
+        case FogSettings::off: return "OFF";
+        case FogSettings::autoMode: return "AUTO";
+        case FogSettings::manualOnly: return "A LA MAIN";
+        default: return "?";
+    }
 }
 
 const char* styleName (Style s)
@@ -146,6 +159,8 @@ std::vector<Profile> builtInProfiles()
         make ("LASER DMX 7 CH", Kind::laser, { { R::laserMode, 200 }, { R::laserPattern }, { R::laserSize }, { R::laserX }, { R::laserY }, { R::laserRotate }, { R::laserColor } }),
         make ("STROBE 2 CH", Kind::other, { { R::dimmer }, { R::strobe, 10 } }),
         make ("DIMMER 1 CH", Kind::other, { { R::dimmer } }),
+        make ("MACHINE A FUMEE 1 CH", Kind::fog, { { R::fog } }),
+        make ("HAZER 2 CH", Kind::fog, { { R::fog }, { R::fan, 160 } }),
     };
 }
 
@@ -182,6 +197,12 @@ juce::ValueTree Rig::toTree() const
     for (auto v : lookStyle)
         looks.add (juce::String (v));
     t.setProperty ("lookstyles", looks.joinIntoString (","), nullptr);
+    t.setProperty ("fogmode", fog.mode, nullptr);
+    t.setProperty ("foglevel", fog.level, nullptr);
+    t.setProperty ("fogpuff", fog.puff, nullptr);
+    t.setProperty ("fogevery", fog.every, nullptr);
+    t.setProperty ("fogdrop", fog.beforeDrop, nullptr);
+    t.setProperty ("fogdroppuff", fog.dropPuff, nullptr);
     t.appendChild (motionTree (motion, 0), nullptr);
     for (int i = 0; i < (int) lookMotion.size(); ++i)
         if (lookMotion[(size_t) i].own)
@@ -228,13 +249,19 @@ Rig Rig::fromTree (const juce::ValueTree& t)
     auto looks = juce::StringArray::fromTokens (t.getProperty ("lookstyles").toString(), ",", "");
     for (int i = 0; i < (int) r.lookStyle.size() && i < looks.size(); ++i)
         r.lookStyle[(size_t) i] = juce::jlimit (0, (int) Style::numStyles, looks[i].getIntValue());
+    r.fog.mode = juce::jlimit (0, (int) FogSettings::numModes - 1, (int) t.getProperty ("fogmode", (int) FogSettings::autoMode));
+    r.fog.level = juce::jlimit (0.05f, 1.0f, (float) t.getProperty ("foglevel", 0.8f));
+    r.fog.puff = juce::jlimit (0.5f, 20.0f, (float) t.getProperty ("fogpuff", 3.0f));
+    r.fog.every = juce::jlimit (10.0f, 600.0f, (float) t.getProperty ("fogevery", 60.0f));
+    r.fog.beforeDrop = (bool) t.getProperty ("fogdrop", true);
+    r.fog.dropPuff = juce::jlimit (1.0f, 20.0f, (float) t.getProperty ("fogdroppuff", 6.0f));
     for (const auto& child : t)
     {
         if (child.hasType ("PROFILE"))
         {
             Profile p;
             p.name = child.getProperty ("name").toString();
-            p.kind = (Kind) juce::jlimit (0, 3, (int) child.getProperty ("kind", 0));
+            p.kind = (Kind) juce::jlimit (0, (int) Kind::fog, (int) child.getProperty ("kind", 0));
             for (const auto& ct : child)
                 p.channels.push_back ({ roleFromName (ct.getProperty ("role").toString()), juce::jlimit (0, 255, (int) ct.getProperty ("value", 0)) });
             if (p.name.isNotEmpty() && ! p.channels.empty())
@@ -332,7 +359,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
 
     // --- Ambiance : celle du LOOK actif si elle est choisie, sinon la générale ---
     Style style = rig.style;
-    if (in.look >= 1 && in.look <= 8 && rig.lookStyle[(size_t) in.look - 1] > 0)
+    if (in.look >= 1 && in.look <= Rig::numLooks && rig.lookStyle[(size_t) in.look - 1] > 0)
         style = (Style) (rig.lookStyle[(size_t) in.look - 1] - 1);
     const long long bar = (long long) std::floor (in.beats / 4.0);
     const bool inDrop = now < dropUntil;
@@ -341,6 +368,41 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     if (style == Style::autoStyle)
         style = inDrop ? Style::drop : (noKick ? Style::calm : ((bar / 8) % 2 == 0 ? Style::pulse : Style::chase));
     shownStyle = style;
+
+    // --- Fumée : à la main, bouffées régulières (AUTO), grosse bouffée pendant le break avant le drop ---
+    {
+        const auto& fs = rig.fog;
+        auto startPuff = [&] (double seconds)
+        {
+            if (now >= fogUntil)
+                ++fogPuffCount;
+            fogUntil = juce::jmax (fogUntil, now + seconds);
+            lastFogStart = now;
+        };
+        if (fs.mode == FogSettings::autoMode)
+        {
+            if (in.breakNow && fs.beforeDrop && ! fogBreakServed)
+            {
+                fogBreakServed = fogInBreak = true;
+                startPuff (fs.dropPuff);
+            }
+            if (now - lastFogStart >= fs.every)
+                startPuff (fs.puff);
+        }
+        if (! in.breakNow)
+        {
+            // Le drop est tombé (ou le break est fini) : la bouffée du break s'arrête, la salle est pleine
+            if (fogInBreak)
+                fogUntil = juce::jmin (fogUntil, now);
+            fogInBreak = fogBreakServed = false;
+        }
+        const bool manualFog = in.fog && fs.mode != FogSettings::off;
+        if (manualFog && ! fogWasOn)
+            ++fogPuffCount;
+        fogWasOn = manualFog;
+        const bool on = ! in.blackout && (manualFog || (fs.mode == FogSettings::autoMode && now < fogUntil));
+        fogOut = on ? fs.level : 0.0f;
+    }
 
     // --- Couleurs : la palette de Prism, tournée par HUE (MULTI tourne déjà avec HUE) ---
     auto pal = prism::palette (in.palette, in.hue);
@@ -368,7 +430,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     // Appareils éclairants (pour le chenillard) : PAR, lyres, autres
     int numLit = 0, numHeads = 0;
     for (const auto& f : rig.fixtures)
-        if (auto* p = rig.findProfile (f.profile); p != nullptr && p->kind != Kind::laser)
+        if (auto* p = rig.findProfile (f.profile); p != nullptr && p->kind != Kind::laser && p->kind != Kind::fog)
         {
             ++numLit;
             numHeads += p->has (Role::pan) || p->has (Role::tilt) ? 1 : 0;
@@ -389,7 +451,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         view.kind = profile->kind;
         view.numChannels = (int) profile->channels.size();
         const bool testing = testFixture == (int) fi;
-        const int index = profile->kind == Kind::laser ? 0 : litIndex++;
+        const int index = profile->kind == Kind::laser || profile->kind == Kind::fog ? 0 : litIndex++;
         const bool mirror = fx.invert != (index % 2 == 1);
 
         // Couleur et niveau selon l'ambiance
@@ -584,6 +646,8 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 case Role::laserY: v = byteOf (laserY); break;
                 case Role::laserRotate: v = byteOf (laserRotate); break;
                 case Role::laserColor: v = wheelStep ((int) std::floor (colour.getHue() * 8.0f), def.value); break;
+                case Role::fog: v = byteOf (testing ? 0.5f : fogOut); break;
+                case Role::fan: v = (testing || fogOut > 0.0f) ? (uint8_t) def.value : 0; break;
                 case Role::numRoles: break;
             }
             universe[(size_t) ch] = v;
@@ -600,6 +664,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         view.laserY = laserY;
         view.laserSize = laserSize;
         view.laserRotate = laserRotate;
+        view.fog = profile->kind == Kind::fog ? (testing ? 0.5f : fogOut) : 0.0f;
     }
 
     // Adresses qui se chevauchent : signalées dans la liste des appareils

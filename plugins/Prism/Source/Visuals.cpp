@@ -6,7 +6,8 @@
 // Les index de scènes du paramètre « scene » et ceux des visuels doivent rester alignés
 static_assert (PrismAudioProcessor::imageScene == prism::image && PrismAudioProcessor::retroScene == prism::retro
                && PrismAudioProcessor::textScene == prism::text && PrismAudioProcessor::fractalScene == prism::fractal
-               && PrismAudioProcessor::bounceScene == prism::bounce
+               && PrismAudioProcessor::bounceScene == prism::bounce && PrismAudioProcessor::ribbonsScene == prism::ribbons
+               && PrismAudioProcessor::beamsScene == prism::beams
                && PrismAudioProcessor::autoScene == prism::numScenes, "scenes : PluginProcessor.h et Visuals.h ne correspondent plus");
 
 using namespace juce::gl;
@@ -321,7 +322,7 @@ void VisualView::drawTerrain (float aspect, float gain, const Palette& pal)
 }
 
 //==============================================================================
-VisualView::VisualView (PrismAudioProcessor& p) : processor (p)
+VisualView::VisualView (PrismAudioProcessor& p, bool preview) : isPreview (preview), processor (p)
 {
     setOpaque (true);
     // Logo pour GLITCH (dessiné ici, sur le fil des messages ; envoyé à la carte graphique plus tard)
@@ -329,12 +330,17 @@ VisualView::VisualView (PrismAudioProcessor& p) : processor (p)
     bounceLogoImage = renderBounceLogo();
     bounceLogoCrop = opaqueBounds (bounceLogoImage);
     timerCallback();
-    startTimerHz (10);
+    startTimerHz (isPreview ? 24 : 10);
     context.setRenderer (this);
     context.setOpenGLVersionRequired (juce::OpenGLContext::openGL3_2);
     context.setComponentPaintingEnabled (false);
-    context.setContinuousRepainting (true);
+    context.setContinuousRepainting (! isPreview); // l'aperçu : 24 images/s (timerCallback), il coûte peu
     context.attachTo (*this);
+}
+
+float VisualView::param (const char* id) const noexcept
+{
+    return isPreview ? processor.valueForLook (id, previewLookNow) : processor.value (id);
 }
 
 VisualView::~VisualView()
@@ -439,6 +445,18 @@ void VisualView::timerCallback()
 {
     if (! exporting) // pendant un export, le rendu s'en occupe lui-même (au bon moment de la prise)
         refreshText();
+    // Message du téléphone : dessiné ici (fil des messages), envoyé à la carte graphique par le rendu
+    if (const int v = processor.messageVersion.load(); v != seenMessageVersion)
+    {
+        seenMessageVersion = v;
+        const auto text = processor.getMessage();
+        auto img = text.isNotEmpty() ? renderTitle (text) : juce::Image();
+        const juce::ScopedLock sl (textLock);
+        pendingMessageImage = img;
+        pendingMessageVersion = v;
+    }
+    if (isPreview && ! paused)
+        context.triggerRepaint();
 }
 
 void VisualView::refreshText()
@@ -600,6 +618,9 @@ void VisualView::newOpenGLContextCreated()
     overlayProg = makeProgram (shaders::quadVertex, shaders::overlayFragment);
     fractalProg = makeProgram (shaders::quadVertex, shaders::fractalFragment);
     bounceProg = makeProgram (shaders::quadVertex, shaders::bounceFragment);
+    transitionProg = makeProgram (shaders::quadVertex, shaders::transitionFragment);
+    ribbonsProg = makeProgram (shaders::quadVertex, shaders::ribbonsFragment);
+    beamsProg = makeProgram (shaders::quadVertex, shaders::beamsFragment);
     logoTexture.loadImage (logoImage);
     bounceLogoTexture.loadImage (bounceLogoImage);
     glTextVersion = -1;
@@ -633,6 +654,14 @@ void VisualView::openGLContextClosing()
     overlayProg.reset();
     fractalProg.reset();
     bounceProg.reset();
+    transitionProg.reset();
+    ribbonsProg.reset();
+    beamsProg.reset();
+    transFbo.release();
+    messageTexture.release();
+    hasMessageTexture = false;
+    glMessageVersion = -1;
+    lastSceneShown = -1;
     gpuImages.clear();
     seenImageVersion = -1;
     logoTexture.release();
@@ -702,7 +731,7 @@ void VisualView::updateLasers (double now)
 void VisualView::updateDrive (double now, float dt)
 {
     auto& f = processor.features;
-    const bool safe = processor.value ("safe") > 0.5f;
+    const bool safe = param ("safe") > 0.5f;
 
     dropThisFrame = false;
     const auto kicks = f.kickCount.load (std::memory_order_acquire);
@@ -788,7 +817,7 @@ void VisualView::updateMosaic (float speedParam)
 {
     static constexpr float fixedGrid[] = { 2.0f, 2.0f, 3.0f, 4.0f, 6.0f, 8.0f };
     static constexpr float beatGrid[] = { 2.0f, 4.0f, 8.0f, 4.0f };
-    const int gridParam = juce::jlimit (0, 5, juce::roundToInt (processor.value ("mosgrid")));
+    const int gridParam = juce::jlimit (0, 5, juce::roundToInt (param ("mosgrid")));
     if (dropThisFrame)
     {
         mosaicStep = 0; // au drop : retour aux grandes vignettes
@@ -875,7 +904,7 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
 void VisualView::updateCamera()
 {
     int serial = processor.cameraFrameSerial();
-    cameraOn = processor.value ("camera") > 0.5f && serial > 0;
+    cameraOn = param ("camera") > 0.5f && serial > 0;
     cameraShown.store (cameraOn);
     if (! cameraOn)
     {
@@ -885,7 +914,7 @@ void VisualView::updateCamera()
         return;
     }
     // CUT : image figée entre deux coupes (stop-motion au rythme) ; sinon chaque nouvelle image
-    const bool frozen = juce::roundToInt (processor.value ("clipcut")) > 0 && cameraImage.texture != nullptr && cameraCutSeen == clipCuts
+    const bool frozen = juce::roundToInt (param ("clipcut")) > 0 && cameraImage.texture != nullptr && cameraCutSeen == clipCuts
                         && cameraSerialSeen > 0;
     if (frozen || serial == cameraSerialSeen)
         return;
@@ -915,7 +944,7 @@ VisualView::GpuImage* VisualView::sourceFor (int index)
 
 void VisualView::updateClips (double now, float dt)
 {
-    auto get = [this] (const char* id) { return processor.value (id); };
+    auto get = [this] (const char* id) { return param (id); };
     const double beatSeconds = 60.0 / juce::jlimit (60.0, 220.0, processor.hostBpm.load());
     // Break : plus de kick depuis 2 temps et demi (ou pas encore de kick)
     const bool inBreak = now - lastKickTime > 2.5 * beatSeconds;
@@ -989,12 +1018,12 @@ void VisualView::updateImageChoice (double now)
     }
     // Quelle image ? Toutes les N mesures, ou au drop
     static constexpr int bars[] = { 4, 8, 16 };
-    const int mode = (int) processor.value ("imgchange");
+    const int mode = (int) param ("imgchange");
     long long block = mode < 3 ? (long long) std::floor (drive.beats / (4.0 * bars[juce::jlimit (0, 2, mode)])) : (long long) dropCount;
-    if (const int jump = processor.jumpToImage.exchange (-1); jump >= 0 && jump < n)
+    if (const int jump = isPreview ? -1 : processor.jumpToImage.exchange (-1); jump >= 0 && jump < n)
         imageOffset = jump - (int) (((block % n) + n) % n); // clic sur une vignette
     // Paramètre IMAGE : 1..64 impose une image (automation), AUTO suit le réglage CHANGE
-    const int forced = juce::roundToInt (processor.value ("image"));
+    const int forced = juce::roundToInt (param ("image"));
     const int target = forced > 0 ? (forced - 1) % n : (int) ((((block + imageOffset) % n) + n) % n);
     if (block != lastImageBlock || target != imageIndex)
     {
@@ -1149,7 +1178,7 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
             b.bouncesSinceCorner = 0;
             b.aiming = false;
             // Éclair du bonus (FLASH SAFE : au plus 3 par seconde, comme le kick)
-            const bool safe = processor.value ("safe") > 0.5f;
+            const bool safe = param ("safe") > 0.5f;
             if (! safe || drive.time - drive.lastFlash >= 0.34)
             {
                 drive.flash = juce::jmax (drive.flash, safe ? 0.45f : 0.8f);
@@ -1218,14 +1247,14 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
 
 int VisualView::chooseScene()
 {
-    const int midi = processor.midiScene.load();
+    const int midi = isPreview ? -1 : processor.midiScene.load();
     if (midi >= 0 && midi < numScenes)
         return midi;
-    const int scene = (int) processor.value ("scene");
+    const int scene = (int) param ("scene");
     if (scene < numScenes)
         return scene;
     static constexpr int bars[] = { 4, 8, 16, 32 };
-    const int everyIndex = juce::jlimit (0, 4, (int) processor.value ("autobars"));
+    const int everyIndex = juce::jlimit (0, 4, (int) param ("autobars"));
     // ON DROP : nouvelle scène à chaque retour du kick après un break
     const auto block = everyIndex == 4 ? (long long) dropCount : (long long) std::floor (drive.beats / (4.0 * bars[everyIndex]));
     const int count = glImages.empty() ? numScenes - 1 : numScenes; // pas de scène IMAGE sans images
@@ -1346,8 +1375,15 @@ void VisualView::renderOpenGL()
     const float scale = (float) context.getRenderingScale();
     const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
     const int h = juce::jmax (16, juce::roundToInt (scale * (float) getHeight()));
+    if (isPreview)
+    {
+        const int hover = processor.hoverLook.load();
+        previewLookNow = hover > 0 ? hover : processor.nextLook();
+        previewShown.store (previewLookNow);
+    }
     renderFrame (w, h, now, dt, nullptr);
-    updateFrameSink (w, h);
+    if (! isPreview) // l'aperçu n'est jamais envoyé en Spout
+        updateFrameSink (w, h);
 }
 
 std::function<std::unique_ptr<FrameSink>()>& VisualView::frameSinkFactory()
@@ -1509,6 +1545,72 @@ bool inverseMapping (const float (&x)[4], const float (&y)[4], float (&out)[9])
 }
 } // namespace
 
+void VisualView::updateTransition (int scene, int look, int w, int h, float dt)
+{
+    // Temps écoulés depuis l'image d'avant (les fondus et les RUBANS sont calés sur le tempo)
+    frameBeats = drive.beats - transLastBeats;
+    if (frameBeats < 0.0 || frameBeats > 1.0)
+        frameBeats = dt * 2.0;
+    transLastBeats = drive.beats;
+
+    const bool changed = lastSceneShown >= 0 && (scene != lastSceneShown || look != lastLookShown);
+    lastSceneShown = scene;
+    lastLookShown = look;
+    if (changed)
+    {
+        const int mode = juce::jlimit (0, 5, juce::roundToInt (param ("transition")));
+        // Au drop, la coupe reste nette : la transition de drop (onde de choc, éclair) fait le spectacle
+        const bool onDrop = drive.dropFx > 0.85f;
+        if (mode > 0 && ! onDrop && transitionProg != nullptr && feedbackProg != nullptr && fboW == w && fboH == h)
+        {
+            if (transFbo.getWidth() != w || transFbo.getHeight() != h)
+                transFbo.initialise (context, w, h);
+            // Copie de la dernière image (avant post-traitement)
+            transFbo.makeCurrentRenderingTarget();
+            glViewport (0, 0, w, h);
+            glDisable (GL_BLEND);
+            feedbackProg->use();
+            glActiveTexture (GL_TEXTURE0);
+            glBindTexture (GL_TEXTURE_2D, fbo[(size_t) (1 - current)].getTextureID());
+            juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uPrev").set (0);
+            juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uFade").set (1.0f);
+            juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uZoom").set (1.0f);
+            juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uRot").set (0.0f);
+            juce::OpenGLShaderProgram::Uniform (*feedbackProg, "uRes").set ((float) w, (float) h);
+            drawQuad (*feedbackProg);
+            transFbo.releaseAsRenderingTarget();
+            transMode = mode;
+            transAmount = 1.0f;
+            transBeats = mode == 2 ? 4.0f : (mode == 5 ? 0.5f : 1.0f); // FADE BAR : une mesure ; FLASH : un demi-temps
+            transitionsStarted.fetch_add (1);
+        }
+        else
+            transAmount = 0.0f;
+    }
+    else if (transAmount > 0.0f)
+        transAmount = juce::jmax (0.0f, transAmount - (float) frameBeats / transBeats);
+    transitionShown.store (transAmount);
+    transitionModeShown.store (transAmount > 0.0f ? transMode : 0);
+}
+
+void VisualView::drawTransition (int w, int h)
+{
+    if (transAmount <= 0.0f || transitionProg == nullptr || transFbo.getWidth() != w || transFbo.getHeight() != h)
+        return;
+    glEnable (GL_BLEND);
+    glBlendEquation (GL_FUNC_ADD);
+    glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    transitionProg->use();
+    glActiveTexture (GL_TEXTURE0);
+    glBindTexture (GL_TEXTURE_2D, transFbo.getTextureID());
+    juce::OpenGLShaderProgram::Uniform (*transitionProg, "uOld").set (0);
+    juce::OpenGLShaderProgram::Uniform (*transitionProg, "uRes").set ((float) w, (float) h);
+    juce::OpenGLShaderProgram::Uniform (*transitionProg, "uAmount").set (transAmount);
+    juce::OpenGLShaderProgram::Uniform (*transitionProg, "uMode").set ((float) transMode);
+    juce::OpenGLShaderProgram::Uniform (*transitionProg, "uSafe").set (param ("safe") > 0.5f ? 1.0f : 0.0f);
+    drawQuad (*transitionProg);
+}
+
 void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target)
 {
     ++frameCounter;
@@ -1548,12 +1650,13 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         }
     }
 
-    auto get = [this] (const char* id) { return processor.value (id); };
+    auto get = [this] (const char* id) { return param (id); };
     // TEXT LINE : quel texte (les numéros au-delà du nombre de textes reprennent au début)
     const int textIndex = numTexts > 0 ? juce::roundToInt (get ("textline")) % numTexts : 0;
     const bool hasText = numTexts > 0;
     const int scene = chooseScene();
     shownScene.store (scene);
+    updateTransition (scene, isPreview ? previewLookNow : processor.activeLook(), w, h, dt);
     const float speed = 0.25f + 1.5f * get ("speed");
     const float trails = get ("trails");
     const float gain = 0.35f + 0.9f * get ("intensity");
@@ -1650,6 +1753,8 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
             case bounce: fade = 0.88f * trails; zoom = 1.0f; break; // échos du logo derrière lui
             case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
+            case ribbons: fade = 0.55f * trails; zoom = 1.0f + 0.003f * drive.move; break;     // les rubans laissent un sillage
+            case beams: fade = 0.3f * trails; zoom = 1.0f; break;
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
         }
         feedbackProg->use();
@@ -1851,6 +1956,71 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*bounceProg, "uHitGlow", bs.hitGlow);
         drawQuad (*bounceProg);
     }
+    else if (scene == ribbons && ribbonsProg != nullptr)
+    {
+        // RUBANS : la phase avance au tempo (plus vite avec la basse), le kick fait onduler plus fort
+        ribbonPhase = std::fmod (ribbonPhase + (frameBeats * 0.85 + dt * 0.12) * speed * (0.7 + 0.6 * b[bass]), 10000.0);
+        ribbonSwing += (drive.move - ribbonSwing) * std::min (1.0f, dt * 6.0f);
+        glBlendEquation (GL_MAX);
+        ribbonsProg->use();
+        common (*ribbonsProg);
+        f1 (*ribbonsProg, "uPhase", (float) ribbonPhase);
+        f1 (*ribbonsProg, "uSwing", ribbonSwing);
+        f1 (*ribbonsProg, "uCount", drive.dropFx > 0.3f ? 7.0f : 5.0f);
+        f1 (*ribbonsProg, "uDrop", drive.dropFx);
+        drawQuad (*ribbonsProg);
+    }
+    else if (scene == beams && beamsProg != nullptr)
+    {
+        // FAISCEAUX : les vraies lumières (Prism Live, page Lumières), sinon 6 faisceaux qui bougent au tempo
+        std::array<PrismAudioProcessor::Beam, PrismAudioProcessor::maxBeams> list {};
+        int n = isPreview ? 0 : processor.getBeams (list);
+        beamsFromLights.store (n > 0);
+        if (n == 0)
+        {
+            n = 6;
+            const double turn = drive.beats / 8.0 * juce::MathConstants<double>::twoPi; // un huit toutes les 2 mesures
+            const float amp = 0.5f - 0.3f * laserCalm;
+            for (int i = 0; i < n; ++i)
+            {
+                auto& bm = list[(size_t) i];
+                const float side = (i % 2 == 0) ? 1.0f : -1.0f;
+                bm.x = ((float) i + 0.5f) / (float) n;
+                bm.angle = amp * (float) std::sin (turn * (laserCalm > 0.5f ? 0.25 : 1.0) + i * 0.7) * side;
+                bm.spread = 0.04f + 0.03f * drive.move;
+                bm.level = juce::jlimit (0.0f, 1.0f, 0.35f + 0.65f * juce::jmax (drive.move, drive.dropFx));
+                const auto c = (drive.dropFx > 0.3f) ? pal.c3 : (i % 2 == 0 ? pal.c1 : pal.c2);
+                bm.argb = c.getARGB();
+            }
+        }
+        beamsShown.store (n);
+        glBlendEquation (GL_MAX);
+        beamsProg->use();
+        common (*beamsProg);
+        float data[PrismAudioProcessor::maxBeams * 4] {}, cols[PrismAudioProcessor::maxBeams * 3] {};
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& bm = list[(size_t) i];
+            data[i * 4 + 0] = bm.x;
+            data[i * 4 + 1] = bm.angle;
+            data[i * 4 + 2] = bm.spread;
+            data[i * 4 + 3] = bm.level;
+            const juce::Colour c (bm.argb);
+            cols[i * 3 + 0] = c.getFloatRed();
+            cols[i * 3 + 1] = c.getFloatGreen();
+            cols[i * 3 + 2] = c.getFloatBlue();
+        }
+        {
+            const juce::OpenGLShaderProgram::Uniform beamU (*beamsProg, "uBeam"), colU (*beamsProg, "uBeamCol");
+            if (beamU.uniformID >= 0)
+                glUniform4fv (beamU.uniformID, PrismAudioProcessor::maxBeams, data);
+            if (colU.uniformID >= 0)
+                glUniform3fv (colU.uniformID, PrismAudioProcessor::maxBeams, cols);
+        }
+        f1 (*beamsProg, "uBeamCount", (float) n);
+        f1 (*beamsProg, "uHaze", 0.85f);
+        drawQuad (*beamsProg);
+    }
     else if (scene == retro)
     {
         glBlendEquation (GL_FUNC_ADD);
@@ -1959,6 +2129,35 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         glBlendFunc (GL_ONE, GL_ONE);
         drawTitle (textTextures[(size_t) textIndex], textAspects[(size_t) textIndex], false, common);
     }
+    // Transition : l'image d'avant s'efface par-dessus (fondu, volet, iris) ou éclair blanc
+    drawTransition (w, h);
+    // Message du téléphone : par-dessus tout, aux couleurs de la palette (effets du logo)
+    {
+        {
+            const juce::ScopedLock sl (textLock);
+            if (pendingMessageVersion != glMessageVersion)
+            {
+                glMessageVersion = pendingMessageVersion;
+                hasMessageTexture = pendingMessageImage.isValid();
+                if (hasMessageTexture)
+                {
+                    messageTexture.loadImage (pendingMessageImage);
+                    messageAspect = (float) pendingMessageImage.getWidth() / (float) pendingMessageImage.getHeight();
+                }
+                else
+                    messageTexture.release();
+            }
+        }
+        const bool show = hasMessageTexture && processor.messageActive() && glitchProg != nullptr;
+        messageShown.store (show);
+        if (show)
+        {
+            glEnable (GL_BLEND);
+            glBlendEquation (GL_MAX);
+            glBlendFunc (GL_ONE, GL_ONE);
+            drawTitle (messageTexture, messageAspect, false, common);
+        }
+    }
     glBlendEquation (GL_FUNC_ADD);
     glDisable (GL_BLEND);
 
@@ -1990,7 +2189,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     f1 (*postProg, "uMidE", drive.bands[2]);
     f1 (*postProg, "uHighE", juce::jmax (drive.bands[3], drive.bands[4]));
     f1 (*postProg, "uDropFx", drive.dropFx);
-    f1 (*postProg, "uSafe", processor.value ("safe") > 0.5f ? 1.0f : 0.0f);
+    f1 (*postProg, "uSafe", param ("safe") > 0.5f ? 1.0f : 0.0f);
     // Mapping vidéo : seulement sur l'écran du plein écran (pas l'aperçu ni l'export)
     {
         const bool mapOutput = mappingOutput && target == nullptr;

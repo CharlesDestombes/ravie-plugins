@@ -34,20 +34,29 @@ private:
     int seenVersion = -1, lastShown = -2;
 };
 
-/** Les 8 looks : clic = rappeler (ou mémoriser si l'emplacement est vide), clic droit = menu. */
+/** Les 8 looks de la banque affichée (A : 1 à 8, B : 9 à 16) : clic = rappeler (ou mémoriser si l'emplacement
+    est vide), clic droit = menu, survol = aperçu (Prism Live). */
 class LookStrip : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
 {
 public:
     explicit LookStrip (PrismAudioProcessor& p) : processor (p) { startTimerHz (10); }
-    ~LookStrip() override { stopTimer(); }
+    ~LookStrip() override { stopTimer(); processor.hoverLook.store (0); }
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+
+    /** Banque affichée (0 = A, 1 = B) ; suit la banque du look actif quand il change. */
+    int shownBank = 0;
+    void showBank (int bank) { shownBank = juce::jlimit (0, 1, bank); lastSignature.clear(); repaint(); }
 
 private:
     void timerCallback() override;
-    juce::Rectangle<float> cellBounds (int slot) const;
+    juce::Rectangle<float> cellBounds (int cell) const;
+    int slotAt (juce::Point<float> p) const;
     PrismAudioProcessor& processor;
     juce::String lastSignature;
+    int seenActive = -1;
 };
 
 /** Voyants KICK / HATS et énergie des 5 bandes (ce que PRISM entend). */
@@ -182,8 +191,12 @@ private:
     ravie::ui::Choice bounceChoice; // BOUNCE : logo, texte ou image qui rebondit
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lineAttachment;
 
-    // Looks
+    // Looks (+ banque affichée) et aperçu du look suivant (Prism Live)
     LookStrip looks;
+    juce::TextButton bankA { "A" }, bankB { "B" };
+    std::unique_ptr<prism::VisualView> preview;
+    juce::Label previewLabel;
+    ravie::ui::Choice transitionChoice;
     juce::TextButton lookOffButton { "OFF" }, lookEditButton { "EDITER" };
     juce::Label lookHelp;
 

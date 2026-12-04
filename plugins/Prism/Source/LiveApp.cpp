@@ -21,6 +21,7 @@
 #include <ravie/ui/RavieLookAndFeel.h>
 
 #include "DmxOutput.h"
+#include "LaunchpadS.h"
 #include "LightsWindow.h"
 #include "LinkClock.h"
 #include "LiveStage.h"
@@ -135,10 +136,36 @@ public:
         notesButton.onClick = [this] { processor.midiNotesScenes.store (notesButton.getToggleState()); };
         addAndMakeVisible (notesButton);
 
-        for (int i = 0; i <= PrismAudioProcessor::numMidiActions; ++i)
+        // Mode Launchpad S : le Launchpad devient la console de Prism, sans rien apprendre
+        launchpadButton.setClickingTogglesState (true);
+        launchpadButton.setColour (juce::TextButton::buttonColourId, colours::panelLight);
+        launchpadButton.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        launchpadButton.setColour (juce::TextButton::textColourOffId, colours::text);
+        launchpadButton.setColour (juce::TextButton::textColourOnId, colours::highlight);
+        launchpadButton.setWantsKeyboardFocus (false);
+        launchpadButton.setTooltip ("Novation Launchpad S (ou Launchpad / Mini 1re et 2e generation) : rangees 1-2 LOOKS 1 a 16, rangee 3 OFF / "
+                                    "look precedent / suivant / setlist, rangees 4-5 SCENES, 6 PALETTES + TEXTE, 7 TRANSITIONS + CALQUE "
+                                    "(+ temoin FLASH SAFE), 8 BLACKOUT, STROBE, FUMEE, DROP, TAP, TEMPS 1. Ronds du haut : les temps et "
+                                    "DROP PRET. Ronds de droite : INTENSITY. Eteint : le Launchpad redevient un controleur ordinaire (APPRENDRE).");
+        launchpadButton.onClick = [this]
+        {
+            if (auto* lp = LaunchpadS::instance())
+                lp->setEnabled (launchpadButton.getToggleState());
+            timerCallback();
+        };
+        addAndMakeVisible (launchpadButton);
+
+        // Ordre d'affichage : TAP, les 16 looks, puis le reste (l'ordre de la sauvegarde, lui, ne change jamais)
+        order.add (-1);
+        for (int look = 1; look <= PrismAudioProcessor::numLooks; ++look)
+            order.add (PrismAudioProcessor::actionForLook (look));
+        for (int a = 0; a < PrismAudioProcessor::numMidiActions; ++a)
+            if (PrismAudioProcessor::lookForAction (a) == 0)
+                order.add (a);
+        for (int i = 0; i < order.size(); ++i)
         {
             auto* row = rows.add (new Row());
-            const int action = i - 1; // -1 = TAP
+            const int action = order[i]; // -1 = TAP
             row->name.setText (action < 0 ? juce::String ("TAP (TEMPO)") : PrismAudioProcessor::midiActionName (action), juce::dontSendNotification);
             for (auto* l : { &row->name, &row->code })
             {
@@ -178,7 +205,7 @@ public:
                 timerCallback();
             };
         }
-        setSize (440, 64 + (rows.size() + 1) * rowH);
+        setSize (880, 64 + (juce::jmax (1 + PrismAudioProcessor::numLooks, (rows.size() + 1) / 2) + 1) * rowH);
         seenCount = processor.midiActionCount.load();
         startTimerHz (15);
         timerCallback();
@@ -204,10 +231,21 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         help.setBounds (r.removeFromTop (44));
-        notesButton.setBounds (r.removeFromTop (rowH).reduced (0, 2));
-        for (auto* row : rows)
         {
             auto line = r.removeFromTop (rowH).reduced (0, 2);
+            notesButton.setBounds (line.removeFromLeft (r.getWidth() / 2 - 10));
+            line.removeFromLeft (20);
+            launchpadButton.setBounds (line);
+        }
+        // Deux colonnes : TAP et les looks à gauche, les autres actions à droite
+        const int perColumn = juce::jmax (1 + PrismAudioProcessor::numLooks, (rows.size() + 1) / 2);
+        auto left = r.removeFromLeft (r.getWidth() / 2 - 10);
+        r.removeFromLeft (20);
+        auto right = r;
+        for (int i = 0; i < rows.size(); ++i)
+        {
+            auto* row = rows[i];
+            auto line = (i < perColumn ? left : right).removeFromTop (rowH).reduced (0, 2);
             row->clear.setBounds (line.removeFromRight (28));
             line.removeFromRight (4);
             row->learn.setBounds (line.removeFromRight (100));
@@ -223,13 +261,25 @@ private:
         juce::Label name, code;
         juce::TextButton learn { "APPRENDRE" }, clear { "X" };
     };
+    juce::TextButton launchpadButton;
 
     void timerCallback() override
     {
+        {
+            auto* lp = LaunchpadS::instance();
+            const bool on = lp != nullptr && lp->isEnabled();
+            launchpadButton.setToggleState (on, juce::dontSendNotification);
+            launchpadButton.setEnabled (lp != nullptr);
+            const auto text = ! on ? juce::String ("MODE LAUNCHPAD : ETEINT")
+                                   : (lp->isConnected() ? "MODE LAUNCHPAD : " + lp->getDeviceName().toUpperCase() + " PRET"
+                                                        : juce::String ("MODE LAUNCHPAD : EN ATTENTE (BRANCHE-LE)"));
+            if (launchpadButton.getButtonText() != text)
+                launchpadButton.setButtonText (text);
+        }
         for (int i = 0; i < rows.size(); ++i)
         {
             auto* row = rows[i];
-            const int action = i - 1;
+            const int action = order[i];
             const bool learning = action < 0 ? processor.learnTapMidi.load() : processor.learnMidiAction.load() == action;
             const int code = action < 0 ? processor.tapMidi.load() : processor.midiActions[(size_t) action].load();
             const auto text = learning ? juce::String ("FRAPPE UN PAD...") : (code == 0 ? juce::String ("-") : PrismAudioProcessor::midiCodeName (code));
@@ -244,7 +294,7 @@ private:
         {
             seenCount = count;
             flashUntil = now + 0.4;
-            flashRow = processor.lastMidiAction.load() + 1;
+            flashRow = order.indexOf (processor.lastMidiAction.load());
             repaint();
         }
         else if (flashRow >= 0 && now > flashUntil)
@@ -258,6 +308,7 @@ private:
     juce::Label help;
     juce::TextButton notesButton { "NOTES NON APPRISES = SCENES" };
     juce::OwnedArray<Row> rows;
+    juce::Array<int> order; // action de chaque ligne (-1 = TAP)
     int seenCount = -1, flashRow = -1;
     double flashUntil = 0.0;
 };
@@ -1110,6 +1161,8 @@ public:
         processor->externalClock.store (link.get());
         dmx = std::make_unique<prism::lights::DmxOutput> (*processor);
         remote = std::make_unique<RemoteServer> (*processor);
+        launchpad = std::make_unique<LaunchpadS> (*processor, &holder->deviceManager);
+        launchpad->setEnabled (appProperties.getUserSettings()->getBoolValue ("launchpad", true));
         if (prism::live::spoutAvailable())
             prism::VisualView::frameSinkFactory() = [] { return prism::live::makeSpoutSink(); };
         if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
@@ -1148,6 +1201,7 @@ public:
         lights.reset();
         window.reset();
         remote.reset();
+        launchpad.reset(); // Launchpad éteint et rendu à l'entrée MIDI
         dmx.reset(); // trame d'extinction (lumières éteintes), puis le port est fermé
         holder.reset(); // sauvegarde aussi les réglages audio
         appProperties.saveIfNeeded();
@@ -1162,6 +1216,8 @@ private:
             return;
         holder->savePluginState();
         holder->saveAudioDeviceState();
+        if (launchpad != nullptr)
+            appProperties.getUserSettings()->setValue ("launchpad", launchpad->isEnabled());
         appProperties.saveIfNeeded();
     }
     void timerCallback() override { save(); }
@@ -1212,6 +1268,7 @@ private:
     std::unique_ptr<juce::StandalonePluginHolder> holder;
     std::unique_ptr<prism::lights::DmxOutput> dmx;
     std::unique_ptr<RemoteServer> remote;
+    std::unique_ptr<LaunchpadS> launchpad;
     std::unique_ptr<MainWindow> window;
     std::unique_ptr<LightsWindow> lights;
 };

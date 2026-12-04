@@ -30,6 +30,8 @@ enum class Role
     gobo,       // roue de gobos : 8 positions réparties
     laserMode,  // laser : « value » = valeur qui l'allume en mode DMX, 0 = éteint
     laserPattern, laserSize, laserX, laserY, laserRotate, laserColor,
+    fog,        // machine à fumée / hazer : débit (0 = arrêt) ; voir Rig::fog
+    fan,        // ventilateur d'un hazer : « value » (fixe), seulement pendant qu'il fume
     numRoles
 };
 
@@ -43,7 +45,7 @@ struct Channel
     int value = 0; // voir Role
 };
 
-enum class Kind { par, movingHead, laser, other };
+enum class Kind { par, movingHead, laser, other, fog };
 const char* kindName (Kind k);
 
 struct Profile
@@ -93,22 +95,38 @@ struct Motion
     }
 };
 
+/** Machine à fumée / hazer : bouffées régulières (les faisceaux restent visibles), une grosse bouffée
+    pendant le break avant le drop, et à la main (pad MIDI tenu, téléphone, touche H). */
+struct FogSettings
+{
+    enum Mode { off = 0, autoMode, manualOnly, numModes };
+    int mode = autoMode;
+    float level = 0.8f;     // débit pendant une bouffée (0..1)
+    float puff = 3.0f;      // durée d'une bouffée (s)
+    float every = 60.0f;    // une bouffée toutes les ... (s), en AUTO
+    bool beforeDrop = true; // AUTO : bouffée pendant le break (drop prêt), pour que le drop tombe dans la fumée
+    float dropPuff = 6.0f;  // durée maximale de cette bouffée (s)
+};
+const char* fogModeName (int mode);
+
 /** Tout le réglage des lumières (sauvegardé dans la session de Prism Live). */
 struct Rig
 {
     std::vector<Profile> customProfiles;
     std::vector<Fixture> fixtures;
     Style style = Style::autoStyle;
-    std::array<int, 8> lookStyle {}; // par LOOK : 0 = comme l'ambiance générale, sinon Style + 1
+    static constexpr int numLooks = 16;
+    std::array<int, numLooks> lookStyle {}; // par LOOK : 0 = comme l'ambiance générale, sinon Style + 1
     float master = 1.0f;
     float movement = 0.5f;     // amplitude des mouvements des lyres
     Motion motion;             // trajectoire générale des lyres
-    std::array<Motion, 8> lookMotion {}; // par LOOK (own = false : la générale)
-    /** Mouvement utilisé pour un look (1..8, 0 = aucun). */
+    std::array<Motion, numLooks> lookMotion {}; // par LOOK (own = false : la générale)
+    /** Mouvement utilisé pour un look (1..16, 0 = aucun). */
     const Motion& motionFor (int look) const noexcept
     {
-        return look >= 1 && look <= 8 && lookMotion[(size_t) look - 1].own ? lookMotion[(size_t) look - 1] : motion;
+        return look >= 1 && look <= numLooks && lookMotion[(size_t) look - 1].own ? lookMotion[(size_t) look - 1] : motion;
     }
+    FogSettings fog;
     bool lasers = true;        // lasers autorisés
     bool strobe = true;        // strobe autorisé (toujours limité par FLASH SAFE)
     juce::String port;         // "" = simulateur seulement
@@ -132,11 +150,13 @@ struct Inputs
     int palette = 0;
     float hue = 0.0f, intensity = 0.7f, fade = 1.0f;
     bool flashSafe = true;
-    int look = 0;          // look actif 1..8, 0 = aucun
+    int look = 0;          // look actif 1..16, 0 = aucun
     bool blackout = false;
     bool strobe = false;   // STROBE tenu à la main (pad MIDI)
     int dropCount = 0;     // drop cues de l'appli : change à chaque drop
     bool dropBurst = true; // le drop demande la rafale
+    bool fog = false;      // FUMEE à la main (pad tenu, bouffée du téléphone / de la touche H)
+    bool breakNow = false; // break repéré : le drop peut tomber (drop cues de l'appli)
 };
 
 /** État d'un appareil pour le visualiseur. */
@@ -152,6 +172,7 @@ struct FixtureView
     Kind kind = Kind::par;
     int address = 1, numChannels = 0;
     bool overlaps = false;  // adresses qui se chevauchent avec un autre appareil
+    float fog = 0.0f;       // machine à fumée : débit envoyé (0..1)
 };
 
 class Engine
@@ -167,6 +188,9 @@ public:
     /** Style vraiment utilisé à la dernière trame (AUTO choisit). */
     Style currentStyle() const noexcept { return shownStyle; }
     int strobeCount() const noexcept { return strobeFlashes; }
+    /** Débit de fumée de la dernière trame (0..1) et nombre de bouffées lancées (tests, affichage). */
+    float fogLevel() const noexcept { return fogOut; }
+    int fogPuffs() const noexcept { return fogPuffCount; }
 
 private:
     uint32_t seenKicks = 0, seenHats = 0;
@@ -178,6 +202,11 @@ private:
     float kickPulse = 0.0f, hatPulse = 0.0f, flash = 0.0f, energy = 0.0f, calmLevel = 0.0f;
     int dropCount = 0, strobeFlashes = 0;
     Style shownStyle = Style::pulse;
+    // Fumée : fin de la bouffée en cours, début de la dernière, break déjà servi
+    double fogUntil = -1.0, lastFogStart = -1.0e9;
+    bool fogBreakServed = false, fogInBreak = false, fogWasOn = false;
+    float fogOut = 0.0f;
+    int fogPuffCount = 0;
 };
 
 /** Trame Enttec DMX USB Pro « Output Only Send DMX » (label 6) : 0x7E 6 lenLSB lenMSB 0 dmx... 0xE7. */
