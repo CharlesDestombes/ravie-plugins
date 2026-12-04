@@ -14,7 +14,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Anthem** | ANTHEM - Chord Generator | Instrument + MIDI | Progressions d'accords eurodance, voicings, strum / humanize, swing, lift de tonalité, arpégiateur, sortie MIDI, clip MIDI à glisser + supersaw intégré (trance gate, delay, reverb, 8 réglages d'usine) |
 | **Hoover** | HOOVER - Rave Lead Synth | Instrument | Synthé de leads hardcore / gabber / tekno : forme scie ↔ hoover ↔ pulse, unison 7 voix, OSC 2 en couche, accords sur une touche, sync, FM, sub, pitch « whoop » et FALL, LFO calé, 6 filtres, 5 distorsions, chorus, delay et reverb, 30 sons d'usine par style + dés |
 | **Euclide** | EUCLIDE - Euclidean Drums | Instrument + MIDI | Boîte à rythmes euclidienne 8 pistes (1 à 32 pas, rotation, accents, chance, triolets, swing), 17 sons de synthèse durs, sortie MIDI vers Drum Rack, clip à glisser, 11 kits + dés par style |
-| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette ; ou le flux en direct d'une webcam / carte d'acquisition), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
+| **Prism** | PRISM - Audio Visuals | Visuels | Visuels OpenGL qui réagissent au son (kick, charleys, bandes, spectre, mesure d'Ableton) : TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE (tes images et clips vidéo MP4 / MOV d'un dossier : PULSE, LIQUID, KALEIDO, GLITCH, HALFTONE, MOSAIC en grille de vignettes rythmée, diaporama calé sur les mesures ou les drops, calque par-dessus les autres scènes en cadre, en SCREEN ou en masque ; clips à vitesse calée sur le kick et les breaks, coupes au rythme, relance en négatif au drop, teinte de la palette ; ou le flux en direct d'une webcam / carte d'acquisition), RETRO (esprit vieil économiseur d'écran), TEXT (ton texte avec les effets du logo, seul ou par-dessus), FRACTAL (zoom sans fin dans une fractale de Julia, 6 formes), BOUNCE (ton logo, ton texte ou ton image rebondit sur les bords de l'écran comme sur les vieux lecteurs de salon : nouvelle couleur à chaque rebond, bonus arc-en-ciel dans les coins, vise un coin au drop), mode AUTO, 7 palettes dont MULTI, 8 LOOKS (mises en scène mémorisées, automatisables), export vidéo MP4 image par image (clip calé sur le morceau), raccourcis clavier pour le live, plein écran sur un 2e écran / vidéoprojecteur, limite de 3 flashs par seconde |
 | **Verdict** | VERDICT - Mix Analyzer | Analyse | Référence calée sur le transport (volume aligné), écart spectral commenté + EQ suggérée, profils de genre, photos de versions, LUFS / true peak / LRA, carte du morceau, plateformes, stéréo / mono, simulations d'écoute, rapport PNG |
 | **Grind** | GRIND - Multiband Distortion | Effet | Distorsion hardcore multibande : 3 bandes, 5 courbes (TUBE, CLIP, FOLD, RECT, CRUSH) suréchantillonnées 4x, AUTO GAIN, grave en mono, écoute d'une bande, 9 réglages d'usine |
 | **Stab** | STAB - Rave Stab Sampler | Instrument | Échantillonneur de stabs et voix rave 90s : 9 sons intégrés (orgue, accord rave, orch hit, « HEY! »…) ou ton WAV, REPITCH ou time-stretch à grains, mémoire d'accord, couleur 12 / 8 bits |
@@ -170,7 +170,7 @@ rien ne change dans tes anciens projets.
   modifiables à la main (clic sur la bande d'une piste) ; **FILLS** automatiques toutes les 4,
   8 ou 16 mesures ; un sample par piste (glisse un WAV / AIFF / FLAC sur sa bande).
 - **Prism** : notes MIDI (toutes octaves) C à G = une scène, G# = retour au réglage, A = RETRO,
-  A# = TEXT, B = FRACTAL (touche Z) ; AUTO
+  A# = TEXT, B = FRACTAL (touche Z) ; BOUNCE n'a pas de note (les 12 sont prises) : touche X ou un LOOK ; AUTO
   peut changer de scène **ON DROP** (quand le kick revient après un break). La sortie Spout
   (envoyer l'image à Resolume / OBS) n'est pas encore là : elle demande une bibliothèque
   Windows en plus et des tests sur une vraie carte graphique.
@@ -1014,7 +1014,7 @@ son ─────────────────────────�
   dossier d'images ──► chargé en tâche de fond, réduit à 1280 px ──┐
   clips vidéo ──► décodés (Media Foundation / AVFoundation), 854 px, JPEG en mémoire ──┤
                                                                    ▼
-  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT / FRACTAL)
+  carte graphique : scène (TUNNEL / PARTICLES / KALEIDO / SCOPE / TERRAIN / LASERS / GLITCH / IMAGE / RETRO / TEXT / FRACTAL / BOUNCE)
       + calque (image ou logo) + texte libre par-dessus
       + rémanence (image précédente zoomée, assombrie) ──► post (aberration, vignette, grain)
 ```
@@ -1077,6 +1077,20 @@ son ─────────────────────────�
   la main) changent toutes les 16 mesures et au drop ; c respire un peu avec les mesures et
   les basses (le cycle est recalculé par Newton à chaque image). Le zoom accélère avec les
   basses, le kick et le drop ; les aigus font scintiller le cœur des filaments.
+- **BOUNCE** : un objet rebondit sur les bords de l'écran, dans l'esprit des économiseurs
+  d'écran des lecteurs de salon (sans copier leur logo, qui est une marque) : le logo maison
+  (RΛVIE penché au-dessus d'un disque vinyle), le texte en cours ou l'image / le clip / la
+  caméra en cours (réglage BOUNCE du panneau TEXT, mémorisé dans les looks). Il avance d'une
+  distance fixe par temps (vitesse calée sur le tempo, réglée par SPEED), poussé par le kick ;
+  les rebonds sont en miroir (le dépassement repart dans l'autre sens), donc la trajectoire est
+  exacte. À chaque rebond : nouvelle couleur de la palette (jamais deux fois la même), petit
+  écrasement contre le bord, éclat. Le logo et le texte sont blancs sur fond transparent et
+  prennent la couleur ; une image garde ses couleurs (TINT la repeint) dans un cadre lumineux.
+  **Coin** : au drop, et de temps en temps après 6 rebonds sans coin, la pente est choisie au
+  rebond pour que l'autre axe arrive pile sur son bord en même temps (on ne change que le
+  rapport des vitesses, la vitesse reste la même) ; un coin touché lance trois ondes et des
+  rayons arc-en-ciel depuis le coin, un éclair (limité par FLASH SAFE) et le logo passe en
+  arc-en-ciel deux secondes. TRAILS laisse des échos derrière lui.
 - **TEXT** : le champ TEXT (8 textes de 40 caractères au plus, séparés par « ; », gardés dans la
   session) : chaque texte est dessiné comme le logo et
   passe par le même shader que GLITCH. Seul (scène TEXT, le logo si le champ est vide) ou

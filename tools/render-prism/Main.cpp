@@ -163,7 +163,7 @@ struct FakeCamera : prism::CameraSource, juce::Thread
 };
 
 /**
-    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers]
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers|bounce]
     Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
     4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
 */
@@ -343,7 +343,8 @@ int main (int argc, char* argv[])
                         argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
                         argc > 7 ? juce::String (argv[7]).getIntValue() : 30,
                         argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
-                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers : -1);
+                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers
+                        : argc > 8 && juce::String (argv[8]) == "bounce" ? (int) prism::bounce : -1);
     }
     if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
     {
@@ -492,6 +493,32 @@ int main (int argc, char* argv[])
                "session v5 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected) + ")");
     }
 
+    // Session v6 (AUTO = index 11, avant BOUNCE) : doit rester en AUTO, y compris dans un look ; FRACTAL reste FRACTAL
+    for (int before : { 11, 10 })
+    {
+        juce::ValueTree old ("PARAMS");
+        old.setProperty ("version", 6, nullptr);
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", before, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::ValueTree looksTree ("LOOKS"), look ("LOOK");
+        look.setProperty ("slot", 1, nullptr);
+        look.setProperty ("scene", before, nullptr);
+        looksTree.addChild (look, -1, nullptr);
+        old.addChild (looksTree, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        const int inLook = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("scene")));
+        const int src = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("bouncesrc")));
+        const int expected = before == 11 ? PrismAudioProcessor::autoScene : PrismAudioProcessor::fractalScene;
+        check (value == expected && inLook == expected && src == 0,
+               "session v6 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected) + ")");
+    }
+
     // Texte libre : gardé dans la session, retours à la ligne retirés, longueur limitée
     {
         PrismAudioProcessor a;
@@ -523,6 +550,7 @@ int main (int argc, char* argv[])
         ok = ok && press (juce::KeyPress::upKey, 0, juce::ModifierKeys::shiftModifier) && value ("trails") > trails0;
         ok = ok && press ('T', 't') && value ("textover") > 0.5f;
         ok = ok && press ('Z', 'z') && (int) value ("scene") == PrismAudioProcessor::fractalScene; // Z = FRACTAL
+        ok = ok && press ('X', 'x') && (int) value ("scene") == PrismAudioProcessor::bounceScene;  // X = BOUNCE
         ok = ok && ! press ('Q', 'q');                                               // touche libre : laissee a Ableton
         check (ok, "raccourcis clavier (dernier retour : " + fb + ")");
     }
@@ -1649,7 +1677,7 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text", "fractal" };
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text", "fractal", "bounce" };
     proc.setText ("HARDCORE 200");
     for (int s = 0; s < prism::numScenes; ++s)
     {
@@ -1671,6 +1699,65 @@ int main (int argc, char* argv[])
         const double depth1 = view.fractalDepth.load();
         check (view.shownScene.load() == prism::fractal && shape0 >= 0 && shape0 < prism::numFractals && depth1 - depth0 > 0.5,
                "FRACTAL : zoom x" + juce::String (std::exp (depth1 - depth0), 1) + " en 3 s, forme " + juce::String (shape0));
+    }
+    // BOUNCE : l'objet rebondit (couleur nouvelle à chaque rebond, jamais hors de l'écran), vise un coin après un drop
+    {
+        auto shot = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            return file.existsAsFile();
+        };
+        {
+            const auto logo = prism::VisualView::renderBounceLogo();
+            auto logoFile = outDir.getChildFile ("prism-bounce-logo.png");
+            logoFile.deleteFile();
+            juce::FileOutputStream os (logoFile);
+            juce::PNGImageFormat().writeImageToStream (logo, os);
+        }
+        setP (proc, "scene", (float) PrismAudioProcessor::bounceScene);
+        setP (proc, "speed", 1.0f);
+        setP (proc, "bouncesrc", 0.0f);
+        pump (300);
+        const int hits0 = view.bounceHits.load();
+        juce::Array<int> colours;
+        float maxX = 0.0f, maxY = 0.0f;
+        for (int k = 0; k < 120; ++k)
+        {
+            pump (50);
+            colours.addIfNotAlreadyThere (view.bounceColourShown.load());
+            maxX = juce::jmax (maxX, std::abs (view.bounceXShown.load()));
+            maxY = juce::jmax (maxY, std::abs (view.bounceYShown.load()));
+        }
+        const int hits = view.bounceHits.load() - hits0;
+        check (view.shownScene.load() == prism::bounce && hits >= 2 && colours.size() >= 3 && maxY <= 1.0f && maxX < 3.0f,
+               "BOUNCE : " + juce::String (hits) + " rebonds en 6 s, " + juce::String (colours.size()) + " couleurs, x max "
+                   + juce::String (maxX, 2) + ", y max " + juce::String (maxY, 2));
+        // Drop : la trajectoire suivante vise un coin -> bonus
+        const int corners0 = view.cornerHits.load();
+        proc.dropCount.fetch_add (1);
+        bool cornerShot = false;
+        for (int k = 0; k < 400 && view.cornerHits.load() == corners0; ++k)
+            pump (50);
+        if (view.cornerHits.load() > corners0)
+        {
+            pump (350);
+            cornerShot = shot ("prism-bounce-corner.png");
+        }
+        check (view.cornerHits.load() > corners0 && cornerShot, "BOUNCE : coin touche apres le drop (bonus), " + juce::String (view.cornerHits.load() - corners0) + " coin(s)");
+        // Les trois sources : le logo, le texte en cours, l'image en cours
+        setP (proc, "bouncesrc", 1.0f);
+        pump (1500);
+        bool sources = shot ("prism-bounce-text.png");
+        setP (proc, "bouncesrc", 2.0f);
+        proc.jumpToImage.store (0);
+        pump (1500);
+        sources = shot ("prism-bounce-image.png") && sources;
+        check (sources, "BOUNCE : captures TEXT et IMAGE");
+        setP (proc, "bouncesrc", 0.0f);
+        setP (proc, "speed", 0.5f);
     }
     // Effets d'image (sur la photo) puis le calque (le logo PNG transparent) sur le tunnel
     {

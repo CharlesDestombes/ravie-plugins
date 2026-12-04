@@ -230,7 +230,7 @@ public:
     /** Copie les n derniers échantillons (n <= ringSize), du plus ancien au plus récent. */
     void copyRecent (float* left, float* right, int n) const noexcept;
 
-    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, fractalScene = 10, autoScene = 11; // index dans le paramètre "scene"
+    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, fractalScene = 10, bounceScene = 11, autoScene = 12; // index dans le paramètre "scene"
     static constexpr int numPalettes = 7;
     /** Scène imposée par une note MIDI (C = TUNNEL ... G = IMAGE, G# = retour au réglage, A = RETRO, A# = TEXT, B = FRACTAL) ; -1 = aucune. */
     std::atomic<int> midiScene { -1 };
@@ -296,7 +296,7 @@ public:
     // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 8;
-    static constexpr int numLookParams = 24;
+    static constexpr int numLookParams = 25;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;

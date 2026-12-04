@@ -19,7 +19,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
         layout.add (std::make_unique<AudioParameterFloat> (ParameterID { id, 1 }, name, NormalisableRange<float> { 0.0f, 1.0f }, def,
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "AUTO" }, autoScene));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE", "AUTO" }, autoScene));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI" }, 0));
@@ -70,6 +70,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
                                                         StringArray { "OFF", "KICK", "BEAT", "BAR", "4 BARS" }, 0));
     number ("tint", "Palette Tint", 0.0f);
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "camera", 1 }, "Live Camera", false));
+    // BOUNCE : ce qui rebondit (le logo, le texte en cours, l'image en cours)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bouncesrc", 1 }, "Bounce Source", StringArray { "LOGO", "TEXT", "IMAGE" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ovblend", 1 }, "Overlay Blend",
                                                         StringArray { "BOX", "SCREEN", "MASK" }, 0));
     return layout;
@@ -79,7 +81,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
-    "clipspeed", "clipcut", "tint", "ovblend", "camera"
+    "clipspeed", "clipcut", "tint", "ovblend", "camera", "bouncesrc"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -1045,7 +1047,7 @@ juce::StringArray PrismAudioProcessor::getTextLines() const
 void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState(); // contient aussi le chemin du dossier d'images
-    state.setProperty ("version", 6, nullptr);
+    state.setProperty ("version", 7, nullptr);
     if (isLive())
     {
         state.setProperty ("livebpm", liveBpm.load(), nullptr);
@@ -1103,7 +1105,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml == nullptr || ! xml->hasTagName (apvts.state.getType()))
         return;
     auto state = juce::ValueTree::fromXml (*xml);
-    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2), 8 (v3) puis 10 (v4, v5), il est maintenant à 11
+    // Anciennes versions : AUTO était l'index 3 (v1), 7 (v2), 8 (v3), 10 (v4, v5) puis 11 (v6), il est maintenant à 12
     const int version = (int) state.getProperty ("version", 1);
     if (state.hasProperty ("livebpm"))
     {
@@ -1172,6 +1174,10 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (auto child : state)
             if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == fractalScene)
                 child.setProperty ("value", autoScene, nullptr);
+    if (version == 6) // BOUNCE a pris l'index 11, AUTO passe à 12
+        for (auto child : state)
+            if (child.getProperty ("id").toString() == "scene" && (int) child.getProperty ("value") == bounceScene)
+                child.setProperty ("value", autoScene, nullptr);
     // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
     for (auto& used : lookUsed)
         used.store (false);
@@ -1189,6 +1195,8 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             float v = (float) look.getProperty (lookParamIds[i], def);
             if (version < 6 && juce::String (lookParamIds[i]) == "scene" && juce::roundToInt (v) == fractalScene)
                 v = (float) autoScene; // look d'avant FRACTAL réglé sur AUTO
+            if (version == 6 && juce::String (lookParamIds[i]) == "scene" && juce::roundToInt (v) == bounceScene)
+                v = (float) autoScene; // look d'avant BOUNCE réglé sur AUTO
             looks[(size_t) slot - 1][i].store (v);
         }
         lookUsed[(size_t) slot - 1].store (true);

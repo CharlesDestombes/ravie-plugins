@@ -7,7 +7,7 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "AUTO" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE", "AUTO" };
 
 juce::String formatTime (double seconds)
 {
@@ -16,8 +16,8 @@ juce::String formatTime (double seconds)
 }
 } // namespace
 
-const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  A AUTO  P PALETTE  <- -> SPEED (MAJ SENS)  HAUT/BAS INTENSITY (MAJ TRAILS)  "
-                                "T TEXTE  O CALQUE  F ECRAN  M MAPPING";
+const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  X BOUNCE  A AUTO  P PALETTE  <-> SPEED (MAJ SENS)  HAUT/BAS INTENS. (MAJ TRAILS)  "
+                                "T TEXTE  O CALQUE  F ECRAN  M MAP";
 
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
 {
@@ -104,6 +104,7 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
     {
         case 'A': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::autoScene);
         case 'Z': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::fractalScene);
+        case 'X': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::bounceScene);
         case 'P':
         {
             takeControl ("palette");
@@ -497,7 +498,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
 
     autoChoice.attach (*this, s, "autobars", "AUTO EVERY");
     autoChoice.box.setTooltip ("En AUTO : changer de scene toutes les 4 a 32 mesures, ou a chaque drop (le kick revient apres un break). "
-                               "Notes MIDI : C a G = une scene, G# = retour au reglage, A = RETRO, A# = TEXT, B = FRACTAL.");
+                               "Notes MIDI : C a G = une scene, G# = retour au reglage, A = RETRO, A# = TEXT, B = FRACTAL (BOUNCE : touche X ou un LOOK).");
     paletteChoice.attach (*this, s, "palette", "PALETTE");
     sensKnob.attach (*this, s, "sens", "SENS");
     speedKnob.attach (*this, s, "speed", "SPEED");
@@ -651,6 +652,10 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     lineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, "textline", lineBox);
     lineBox.setTooltip ("Quel texte afficher (textes separes par ; ). A automatiser dans Ableton pour changer de texte en cours de morceau.");
     addAndMakeVisible (lineBox);
+    bounceChoice.attach (*this, s, "bouncesrc", "BOUNCE");
+    bounceChoice.box.setTooltip ("Scene BOUNCE (touche X) : ce qui rebondit sur les bords de l'ecran. LOGO : le logo RAVIE ; "
+                                 "TEXT : le texte en cours (LIGNE) ; IMAGE : l'image, le clip ou la camera en cours (TINT la teinte). "
+                                 "Nouvelle couleur a chaque rebond, bonus quand il touche un coin, vise un coin au drop.");
 
     // Looks
     addAndMakeVisible (looks);
@@ -972,7 +977,7 @@ void PrismAudioProcessorEditor::timerCallback()
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
-                                                             &textOverToggle.button, &lineBox })
+                                                             &textOverToggle.button, &lineBox, &bounceChoice.box })
         dim (*c, manual);
     lookOffButton.setEnabled (! manual);
     lookEditButton.setEnabled (! manual);
@@ -1145,6 +1150,9 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromRight (8);
         lineBox.setBounds (r.removeFromRight (96));
         r.removeFromRight (8);
+        bounceChoice.box.setBounds (r.removeFromRight (84));
+        bounceChoice.label.setBounds (r.removeFromRight (56));
+        r.removeFromRight (6);
         textBox.setBounds (r);
     }
     textRow.removeFromLeft (10);
