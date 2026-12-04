@@ -4,6 +4,7 @@
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
+#include "LaunchpadS.h"
 #include "DmxOutput.h"
 #include "Visuals.h"
 #include "PluginProcessor.h"
@@ -100,14 +101,19 @@ public:
         blackoutButton.onPress = [this] { processor.lightsBlackout.store (! processor.lightsBlackout.load()); };
         strobeButton.onPress = [this] { processor.holdStrobe (true); };
         strobeButton.onRelease = [this] { processor.holdStrobe (false); };
+        fogButton.onPress = [this] { processor.fogHeld.store (true); };
+        fogButton.onRelease = [this] { processor.fogHeld.store (false); };
         dropButton.onPress = [this] { processor.triggerDrop(); };
         tapButton.onPress = [this] { processor.tap(); };
         downbeatButton.onPress = [this] { processor.liveDownbeat.store (true); };
         setlistButton.onPress = [this] { if (actions.openSetlist) actions.openSetlist(); };
         leaveButton.onPress = [this] { if (actions.leaveStage) actions.leaveStage(); };
-        for (auto* b : { &offButton, &prevButton, &nextButton, &blackoutButton, &strobeButton, &dropButton, &tapButton, &downbeatButton,
+        for (auto* b : { &offButton, &prevButton, &nextButton, &blackoutButton, &strobeButton, &fogButton, &dropButton, &tapButton, &downbeatButton,
                          &setlistButton, &leaveButton })
             addAndMakeVisible (b);
+        // Aperçu du look suivant (la vue du plugin est masquée en mode SCENE : on ne voit rien d'autre ici)
+        preview = std::make_unique<prism::VisualView> (processor, true);
+        addAndMakeVisible (*preview);
         setWantsKeyboardFocus (false);
         startTimerHz (20);
         timerCallback();
@@ -116,6 +122,7 @@ public:
     {
         stopTimer();
         processor.holdStrobe (false);
+        processor.fogHeld.store (false);
     }
 
     void paint (juce::Graphics& g) override
@@ -156,6 +163,14 @@ public:
         g.setColour (stageAmber);
         g.drawFittedText (setlistNext, s, juce::Justification::centredLeft, 1, 0.6f);
 
+        // Aperçu du look suivant : son nom au-dessus
+        if (! previewArea.isEmpty())
+        {
+            g.setColour (stageDim);
+            g.setFont (monoFont (14.0f, true));
+            g.drawText (previewText, previewArea.withHeight (20), juce::Justification::topLeft, true);
+        }
+
         // Bas : état (son, DMX, drops)
         g.setFont (monoFont (14.0f, true));
         auto st = statusArea;
@@ -183,23 +198,44 @@ public:
         setlistArea = top.reduced (0, 0).withTrimmedRight (6);
         r.removeFromTop (10);
         auto bottom = r.removeFromBottom (juce::jlimit (70, 120, r.getHeight() / 3));
-        const int bw = bottom.getWidth() / 5;
-        for (auto* b : { &blackoutButton, &strobeButton, &dropButton, &tapButton, &downbeatButton })
+        const int bw = bottom.getWidth() / 6;
+        for (auto* b : { &blackoutButton, &strobeButton, &fogButton, &dropButton, &tapButton, &downbeatButton })
             b->setBounds (bottom.removeFromLeft (bw).reduced (4));
         r.removeFromBottom (10);
-        // Looks : 2 rangées de 4, OFF à droite
-        offButton.setBounds (r.removeFromRight (juce::jmax (90, r.getWidth() / 9)).reduced (4));
-        const int lw = r.getWidth() / 4, lh = r.getHeight() / 2;
+        // Aperçu du look suivant à droite, OFF dessous ; les 16 looks en 2 rangées de 8 (banque A, banque B)
+        auto side = r.removeFromRight (juce::jlimit (160, 420, r.getWidth() / 4));
+        offButton.setBounds (side.removeFromBottom (juce::jmax (50, side.getHeight() / 4)).reduced (4));
+        previewArea = side.reduced (4);
+        layoutPreview();
+        const int lw = r.getWidth() / 8, lh = r.getHeight() / 2;
         for (int i = 0; i < looks.size(); ++i)
-            looks[i]->setBounds (r.getX() + (i % 4) * lw, r.getY() + (i / 4) * lh, lw, lh);
+            looks[i]->setBounds (r.getX() + (i % 8) * lw, r.getY() + (i / 8) * lh, lw, lh);
         for (auto* b : looks)
             b->setBounds (b->getBounds().reduced (4));
     }
 
 private:
+    void layoutPreview()
+    {
+        if (preview == nullptr)
+            return;
+        auto a = previewArea.withTrimmedTop (22);
+        preview->setBounds (a.withSizeKeepingCentre (a.getWidth(), juce::jmin (a.getHeight(), a.getWidth() * 9 / 16)).withY (a.getY()));
+    }
+
     void timerCallback() override
     {
         const int active = processor.activeLook();
+        if (preview != nullptr)
+        {
+            const int next = preview->previewShown.load();
+            const auto text = next > 0 ? "ENSUITE : LOOK " + juce::String (next) : juce::String ("ENSUITE : -");
+            if (text != previewText)
+            {
+                previewText = text;
+                repaint (previewArea);
+            }
+        }
         for (int i = 0; i < looks.size(); ++i)
         {
             auto* b = looks[i];
@@ -217,6 +253,7 @@ private:
         setToggle (offButton, active == 0);
         setToggle (blackoutButton, processor.lightsBlackout.load());
         setToggle (strobeButton, processor.lightsStrobe.load());
+        setToggle (fogButton, processor.fogManual());
         const double nowMs = juce::Time::getMillisecondCounterHiRes();
         if (const int d = processor.dropCount.load(); d != seenDrops)
         {
@@ -297,9 +334,12 @@ private:
     juce::OwnedArray<BigButton> looks;
     BigButton offButton { "OFF" }, prevButton { "< PREC" }, nextButton { "SUIVANT >", stageGreen.darker (0.3f) },
         blackoutButton { "BLACKOUT", stageRed }, strobeButton { "STROBE", juce::Colours::white.darker (0.2f) },
+        fogButton { "FUMEE", juce::Colour (0xff9fb6c8) },
         dropButton { "DROP", stageAmber.darker (0.2f) }, tapButton { "TAP" }, downbeatButton { "TEMPS 1" }, setlistButton { "SETLIST" },
         leaveButton { "QUITTER" };
-    juce::Rectangle<int> header, tempoArea, setlistArea, statusArea;
+    juce::Rectangle<int> header, tempoArea, setlistArea, statusArea, previewArea;
+    std::unique_ptr<prism::VisualView> preview;
+    juce::String previewText;
     juce::String currentText, bpmText, sourceText, setlistTitle, setlistNow, setlistNext;
     int beatInBar = -1, seenDrops = 0;
     double dropUntilMs = 0.0;
@@ -501,7 +541,7 @@ public:
                std::function<void (bool)> setAtStart)
         : processor (p), deviceManager (dm), dmx (d), actions (std::move (a)), setShowAtStart (std::move (setAtStart))
     {
-        for (auto* b : { &audioButton, &lightsButton, &goButton })
+        for (auto* b : { &audioButton, &lightsButton, &wizardButton, &goButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
             b->setColour (juce::TextButton::textColourOffId, colours::text);
@@ -510,6 +550,8 @@ public:
         goButton.setColour (juce::TextButton::buttonColourId, colours::accent);
         audioButton.onClick = [this] { if (actions.openAudio) actions.openAudio(); };
         lightsButton.onClick = [this] { if (actions.openLights) actions.openLights(); };
+        wizardButton.onClick = [this] { if (actions.openWizard) actions.openWizard(); };
+        wizardButton.setVisible (actions.openWizard != nullptr);
         goButton.onClick = [this]
         {
             if (auto* w = findParentComponentOfClass<juce::DialogWindow>())
@@ -554,6 +596,8 @@ public:
         audioButton.setBounds (bottom.removeFromLeft (150));
         bottom.removeFromLeft (8);
         lightsButton.setBounds (bottom.removeFromLeft (130));
+        bottom.removeFromLeft (8);
+        wizardButton.setBounds (bottom.removeFromLeft (110));
         goButton.setBounds (bottom.removeFromRight (160));
         r.removeFromBottom (10);
         startButton.setBounds (r.removeFromBottom (26));
@@ -579,7 +623,7 @@ private:
     LiveActions actions;
     std::function<void (bool)> setShowAtStart;
     std::vector<CheckLine> lines;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, goButton { "C'EST PARTI" };
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, wizardButton { "ASSISTANT..." }, goButton { "C'EST PARTI" };
     juce::ToggleButton startButton { "AFFICHER A CHAQUE DEMARRAGE" };
 };
 
@@ -852,6 +896,8 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         int pads = p.tapMidi.load() != 0 ? 1 : 0;
         for (const auto& a : p.midiActions)
             pads += a.load() != 0 ? 1 : 0;
+        if (auto* lp = LaunchpadS::instance(); lp != nullptr && lp->isConnected())
+            enabled.add (lp->getDeviceName() + " (MODE LAUNCHPAD)");
         l.value = (enabled.isEmpty() ? juce::String ("AUCUN ACTIVE") : enabled.joinIntoString (", ")) + "  -  " + juce::String (pads)
                   + " PAD(S) APPRIS";
         l.level = enabled.isEmpty() ? 1 : 0;

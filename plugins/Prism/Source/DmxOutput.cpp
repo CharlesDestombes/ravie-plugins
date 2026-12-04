@@ -1,6 +1,6 @@
 #include "DmxOutput.h"
 
-static_assert (PrismAudioProcessor::numLooks == 8, "Lights.h : une ambiance et une trajectoire par look, 8 cases");
+static_assert (PrismAudioProcessor::numLooks == prism::lights::Rig::numLooks, "Lights.h : une ambiance et une trajectoire par look");
 
 namespace prism::lights
 {
@@ -61,6 +61,38 @@ DmxOutput::Snapshot DmxOutput::snapshot() const
     return snap;
 }
 
+void DmxOutput::publishBeams (const Rig& r, const std::vector<FixtureView>& views)
+{
+    // Scène FAISCEAUX : un faisceau par lyre et par PAR, dans l'ordre de la liste (comme le simulateur)
+    std::array<PrismAudioProcessor::Beam, PrismAudioProcessor::maxBeams> b {};
+    int lit = 0;
+    for (const auto& v : views)
+        lit += v.kind == Kind::par || v.kind == Kind::movingHead || v.kind == Kind::other ? 1 : 0;
+    int n = 0, k = 0;
+    for (size_t i = 0; i < views.size() && n < PrismAudioProcessor::maxBeams; ++i)
+    {
+        const auto& v = views[i];
+        if (v.kind != Kind::par && v.kind != Kind::movingHead && v.kind != Kind::other)
+            continue;
+        auto& beam = b[(size_t) n++];
+        beam.x = ((float) k++ + 0.5f) / (float) juce::jmax (1, lit);
+        if (v.kind == Kind::movingHead)
+        {
+            beam.angle = (v.pan - 0.5f) * 1.7f;
+            beam.spread = 0.035f + 0.05f * (1.0f - v.tilt);
+        }
+        else
+        {
+            beam.angle = 0.0f;
+            beam.spread = 0.16f;
+        }
+        beam.level = juce::jlimit (0.0f, 1.0f, v.level);
+        beam.argb = v.colour.getARGB();
+    }
+    juce::ignoreUnused (r);
+    processor.setBeams (b.data(), n);
+}
+
 Inputs DmxOutput::readInputs() const
 {
     Inputs in;
@@ -81,6 +113,8 @@ Inputs DmxOutput::readInputs() const
     in.strobe = processor.strobeHeld();
     in.dropCount = processor.dropCount.load();
     in.dropBurst = processor.dropFlashNow.load();
+    in.fog = processor.fogManual();
+    in.breakNow = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
     return in;
 }
 
@@ -110,6 +144,7 @@ void DmxOutput::run()
         engine.testFixture = testFixture.load();
         engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
         last = now;
+        publishBeams (current, views);
 
         // Boîtier : (ré)ouverture du port, toutes les 2 s tant qu'il manque
         if (reopen)
@@ -167,6 +202,8 @@ void DmxOutput::run()
             snap.message = message;
             snap.fps = status == Status::sending ? fps : 0.0;
             snap.style = engine.currentStyle();
+            snap.fog = engine.fogLevel();
+            snap.fogPuffs = engine.fogPuffs();
         }
 
         next += period;

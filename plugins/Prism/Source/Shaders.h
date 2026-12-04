@@ -62,6 +62,7 @@ uniform float uMapActive;        // coin sélectionné (0..3)
 // Réaction par bandes (BANDS) et transition de drop
 uniform float uBandFx, uLow, uMidE, uHighE, uDropFx, uSafe;
 uniform float uClean; // 1 = image nette (LASERS) : pas de lignes d'écran
+uniform float uVig;   // force de la vignette (BOUNCE : faible, l'objet doit rester visible dans les coins)
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -122,7 +123,7 @@ void main()
         col += ring * (uSafe > 0.5 ? 0.35 : 0.8) * vec3 (1.0);
     }
     vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
-    col *= smoothstep (1.25, 0.35, length (q));
+    col *= mix (1.0, smoothstep (1.25, 0.35, length (q)), uVig);
     col *= 0.94 + 0.06 * (1.0 - uClean) * sin (uv.y * uRes.y * 1.5708);
     float grain = fract (sin (dot (uv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
     col += (grain - 0.5) * 0.025;
@@ -607,8 +608,28 @@ uniform vec2 uRes;
 uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
 uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
 uniform float uTint, uStrobe; // TINT : couleurs de la palette ; négatif du drop (clips)
+uniform float uSat, uContrast, uColFx; // COULEUR
+uniform float uBlur, uBlurMode; // BLUR : 0 MOTION, 1 KICK (radial), 2 BASS (doux)
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
+
+// COULEUR : N&B / SEPIA / NEGATIF / DUOTONE, puis saturation et contraste (1 = inchangé)
+vec3 grade (vec3 col)
+{
+    float l = dot (col, vec3 (0.299, 0.587, 0.114));
+    if (uColFx > 3.5)
+        col = mix (uCol1 * 0.55, uCol3 * 1.1, smoothstep (0.04, 0.92, l));  // DUOTONE : ombres et clairs aux couleurs de la palette
+    else if (uColFx > 2.5)
+        col = vec3 (1.0) - clamp (col, 0.0, 1.0);                         // NEGATIF
+    else if (uColFx > 1.5)
+        col = l * vec3 (1.08, 0.86, 0.62) + vec3 (0.03, 0.015, 0.0);      // SEPIA
+    else if (uColFx > 0.5)
+        col = vec3 (l);                                                   // N&B
+    l = dot (col, vec3 (0.299, 0.587, 0.114));
+    col = max (mix (vec3 (l), col, uSat), 0.0);
+    return max ((col - 0.5) * uContrast + 0.5, 0.0);
+}
+bool graded() { return uColFx > 0.5 || abs (uSat - 1.0) > 0.002 || abs (uContrast - 1.0) > 0.002; }
 
 float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
 
@@ -738,6 +759,15 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
     return col;
 }
 
+// L'image (ou le clip) avec son effet, et la transition vers la suivante
+vec3 shade (vec2 p, float screenAsp)
+{
+    vec3 a = effect (uImgA, uAspA, uFx, p, screenAsp);
+    if (uMix < 0.999)
+        return mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    return a;
+}
+
 void main()
 {
     float screenAsp = uRes.x / uRes.y;
@@ -749,13 +779,45 @@ void main()
         float h = hash (vec2 (row, floor (uTime * 30.0)));
         p.x += (h - 0.5) * uTrans * 0.25 * step (0.4, h);
     }
-    vec3 a = effect (uImgA, uAspA, uFx, p, screenAsp);
-    vec3 col = a;
-    if (uMix < 0.999)
-        col = mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    vec3 col = shade (p, screenAsp);
+    // BLUR : 10 prises de vue décalées, moyennées
+    if (uBlur > 0.001)
+    {
+        vec2 step2 = vec2 (0.0);
+        float radial = 0.0, disc = 0.0;
+        if (uBlurMode < 0.5)
+        {
+            // MOTION : traînée dans une direction qui tourne lentement, plus longue quand la musique pousse
+            float ang = uTime * 0.35;
+            step2 = vec2 (cos (ang), sin (ang)) * uBlur * (0.05 + 0.08 * uMove);
+        }
+        else if (uBlurMode < 1.5)
+            radial = uBlur * (0.05 + 0.22 * uFlash);   // KICK : flou radial qui « aspire » vers le centre sur le kick
+        else
+            disc = uBlur * (0.012 + 0.045 * uBass);      // BASS : flou doux qui respire avec les basses
+        vec3 acc = col;
+        for (int i = 1; i < 10; ++i)
+        {
+            float t = float (i) / 9.0;
+            vec2 q = p;
+            if (uBlurMode < 0.5)
+                q = p + step2 * (t - 0.5);
+            else if (uBlurMode < 1.5)
+                q = p * (1.0 - radial * t);
+            else
+            {
+                float a2 = float (i) * 2.39996;            // spirale dorée
+                q = p + vec2 (cos (a2), sin (a2)) * disc * sqrt (t);
+            }
+            acc += shade (q, screenAsp);
+        }
+        col = acc / 10.0;
+    }
     // TINT : la lumière de l'image (ou du clip) repeinte avec la palette, comme les lumières DMX
     if (uTint > 0.001)
         col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.25, uTint);
+    if (graded())
+        col = grade (col);
     // Drop (clips) : négatif
     col = mix (col, vec3 (1.0) - clamp (col, 0.0, 1.0), uStrobe);
     gl_FragColor = vec4 (col * uGain * 1.15, 1.0);
@@ -868,7 +930,26 @@ uniform vec2 uRes;
 uniform float uAsp, uSize, uOpacity, uMove, uFlash, uTint;
 uniform float uMode;    // 0 BOX : dans un carré ; 1 SCREEN : plein écran, ajouté ; 2 MASK : plein écran, la scène à travers les clairs
 uniform float uPalTint; // TINT : couleurs de la palette
+uniform float uSat, uContrast, uColFx; // COULEUR
 uniform vec3 uCol1, uCol2, uCol3;
+
+// COULEUR : N&B / SEPIA / NEGATIF / DUOTONE, puis saturation et contraste (1 = inchangé)
+vec3 grade (vec3 col)
+{
+    float l = dot (col, vec3 (0.299, 0.587, 0.114));
+    if (uColFx > 3.5)
+        col = mix (uCol1 * 0.55, uCol3 * 1.1, smoothstep (0.04, 0.92, l));  // DUOTONE : ombres et clairs aux couleurs de la palette
+    else if (uColFx > 2.5)
+        col = vec3 (1.0) - clamp (col, 0.0, 1.0);                         // NEGATIF
+    else if (uColFx > 1.5)
+        col = l * vec3 (1.08, 0.86, 0.62) + vec3 (0.03, 0.015, 0.0);      // SEPIA
+    else if (uColFx > 0.5)
+        col = vec3 (l);                                                   // N&B
+    l = dot (col, vec3 (0.299, 0.587, 0.114));
+    col = max (mix (vec3 (l), col, uSat), 0.0);
+    return max ((col - 0.5) * uContrast + 0.5, 0.0);
+}
+bool graded() { return uColFx > 0.5 || abs (uSat - 1.0) > 0.002 || abs (uContrast - 1.0) > 0.002; }
 
 vec3 pal (float t)
 {
@@ -901,6 +982,8 @@ void main()
     float b = texture2D (uImg, uv - vec2 (split, 0.0)).b;
     vec3 rgb = vec3 (r, c.g, b);
     rgb = mix (rgb, uCol3 * c.a, uTint);           // le logo (blanc) prend la couleur de la palette
+    if (graded() && c.a > 0.001)
+        rgb = grade (rgb / c.a) * c.a;             // couleurs prémultipliées
     float lum = dot (rgb, vec3 (0.299, 0.587, 0.114));
     if (uPalTint > 0.001)
         rgb = mix (rgb, pal (lum) * 1.2 * c.a, uPalTint);
@@ -913,6 +996,265 @@ void main()
     }
     else
         gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié (SCREEN : ajouté sans dépasser le blanc)
+}
+)";
+
+// --- BOUNCE : un logo / texte / image qui rebondit sur les bords de l'écran -----------------
+// Le logo et le texte sont blancs sur fond transparent : ils prennent la couleur du rebond (uColour).
+// Une image garde ses couleurs (teintée par TINT) dans un cadre lumineux. Bonus de coin : ondes et
+// rayons arc-en-ciel qui partent du coin touché, logo arc-en-ciel pendant deux secondes.
+inline const char* bounceFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform sampler2D uImg;
+uniform vec2 uPos, uHalf;        // centre et demi-taille (unités : hauteur d'écran = 2)
+uniform vec4 uCrop;              // partie utile de la texture (x0, y0, x1, y1)
+uniform vec3 uColour;            // couleur du rebond
+uniform float uMode;             // 0 : logo / texte (blanc) ; 1 : image
+uniform float uTintAmt;          // image : part de la couleur de la palette
+uniform float uRainbow;          // bonus de coin : 1 -> 0
+uniform vec2 uCorner;            // coin touché
+uniform float uCornerAge;        // secondes depuis le coin
+uniform float uHitGlow;          // éclat bref à chaque rebond
+
+vec3 hue3 (float h) { return clamp (abs (fract (h + vec3 (0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+
+float alphaAt (vec2 uv)
+{
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+    return texture2D (uImg, uv).a;
+}
+
+void main()
+{
+    float asp = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * 2.0 * vec2 (asp, 1.0);
+    vec2 local = (p - uPos) / uHalf;          // -1..1 dans le cadre de l'objet
+    vec2 uv = mix (uCrop.xy, uCrop.zw, local * 0.5 + 0.5);
+    vec3 col = vec3 (0.0);
+
+    // Couleur du moment : celle du rebond, ou l'arc-en-ciel du bonus de coin (qui défile en travers du logo)
+    vec3 tint = mix (uColour, hue3 (uTime * 0.9 + local.x * 0.25 - local.y * 0.15), clamp (uRainbow, 0.0, 1.0));
+    float boost = 1.0 + 0.45 * uFlash + 0.35 * uHitGlow;
+
+    if (uMode < 0.5)
+    {
+        float a = alphaAt (uv);
+        // Halo : l'alpha autour du point (8 directions, deux distances), plus large sur le kick
+        vec2 perUnit = (uCrop.zw - uCrop.xy) / (2.0 * uHalf); // une unité d'écran en coordonnées de texture
+        float r = 0.012 + 0.012 * uMove + 0.01 * uHitGlow;
+        float halo = 0.0;
+        for (int i = 0; i < 8; ++i)
+        {
+            float ang = float (i) * 0.7854;
+            vec2 o = vec2 (cos (ang), sin (ang)) * r * perUnit;
+            halo += alphaAt (uv + o);
+            halo += alphaAt (uv + o * 2.6) * 0.5;
+        }
+        halo /= 12.0;
+        col = tint * a * boost + tint * halo * (0.35 + 0.4 * uMove) * (1.0 - a);
+    }
+    else
+    {
+        vec2 q = abs (local);
+        if (q.x <= 1.0 && q.y <= 1.0)
+        {
+            vec3 img = texture2D (uImg, uv).rgb;
+            float lum = dot (img, vec3 (0.299, 0.587, 0.114));
+            col = mix (img, tint * lum * 1.35, uTintAmt) * boost;
+            // liseré de la couleur du rebond
+            float edge = smoothstep (0.94, 0.995, max (q.x, q.y));
+            col = mix (col, tint * 1.2, edge * 0.85);
+        }
+        else
+        {
+            vec2 d = max (q - 1.0, 0.0) * uHalf;
+            col = tint * exp (-length (d) * (28.0 - 12.0 * uMove)) * (0.45 + 0.4 * uHitGlow);
+        }
+    }
+
+    // Bonus de coin : trois ondes et des rayons qui partent du coin
+    if (uCornerAge < 2.5)
+    {
+        vec2 dc = p - uCorner;
+        float rr = length (dc);
+        float fade = 1.0 - uCornerAge / 2.5;
+        float bonus = 0.0;
+        for (int k = 0; k < 3; ++k)
+        {
+            float R = uCornerAge * 2.4 - float (k) * 0.28;
+            if (R > 0.0)
+            {
+                float x = (rr - R) / (0.025 + 0.02 * R);
+                bonus += exp (-x * x) * (1.0 - float (k) * 0.25);
+            }
+        }
+        float ang = atan (dc.y, dc.x);
+        float rays = pow (abs (sin (ang * 9.0 + uCornerAge * 3.0)), 30.0) * exp (-rr * 0.9) * smoothstep (0.0, 0.25, uCornerAge * 2.0);
+        vec3 bc = hue3 (ang * 0.4 + rr * 0.5 - uCornerAge);
+        col += bc * (bonus * 0.9 + rays * 0.6) * fade * fade;
+    }
+    gl_FragColor = vec4 (col * uGain * 1.25, 1.0);
+}
+)";
+// --- TRANSITION : l'image d'avant par-dessus la nouvelle (fondu, volet, iris) ou un éclair blanc ---
+// uAmount : 1 au début (tout l'ancien), 0 à la fin. uMode : 1 fondu, 3 volet, 4 iris, 5 éclair.
+inline const char* transitionFragment = R"(
+varying vec2 vUv;
+uniform sampler2D uOld;
+uniform vec2 uRes;
+uniform float uAmount, uMode, uSafe;
+void main()
+{
+    float a = clamp (uAmount, 0.0, 1.0);
+    vec3 old = texture2D (uOld, vUv).rgb;
+    float alpha = a * a * (3.0 - 2.0 * a); // départ et arrivée en douceur
+    if (uMode > 4.5)
+    {
+        // Éclair blanc qui retombe (moins fort avec FLASH SAFE)
+        gl_FragColor = vec4 (vec3 (1.0), a * a * (uSafe > 0.5 ? 0.55 : 0.95));
+        return;
+    }
+    if (uMode > 3.5)
+    {
+        // Iris : la nouvelle image s'ouvre depuis le centre, bord lumineux
+        vec2 p = (vUv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
+        float R = (1.0 - a) * (0.62 * length (vec2 (uRes.x / uRes.y, 1.0)) + 0.06);
+        float d = length (p) - R;
+        alpha = smoothstep (-0.02, 0.02, d);
+        old += vec3 (1.0) * exp (-d * d * 900.0) * 0.6 * (1.0 - alpha * 0.5);
+    }
+    else if (uMode > 2.5)
+    {
+        // Volet en biais, de gauche à droite
+        float x = vUv.x * 0.85 + vUv.y * 0.15;
+        float edge = (1.0 - a) * 1.1 - 0.05;
+        alpha = smoothstep (edge - 0.015, edge + 0.015, x);
+        float e = (x - edge) * 70.0; // pow() d'une base négative : indéfini sur certaines cartes
+        old += vec3 (1.0) * exp (-e * e) * 0.5;
+    }
+    gl_FragColor = vec4 (old, alpha);
+}
+)";
+
+// --- RUBANS : rubans de néon en 3D qui ondulent avec la basse, se tordent et s'épaississent au kick ---
+inline const char* ribbonsFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform float uPhase, uSwing, uCount, uDrop;
+
+vec3 ribbonColour (float i)
+{
+    float k = mod (i, 3.0);
+    return k < 0.5 ? uCol1 : (k < 1.5 ? uCol2 : uCol3);
+}
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * vec2 (aspect, 1.0);
+    vec3 col = vec3 (0.0);
+    for (int n = 0; n < 7; ++n)
+    {
+        float i = float (n);
+        if (i >= uCount)
+            break;
+        float depth = 0.55 + 0.45 * fract (i * 0.618 + 0.1);         // rubans plus ou moins loin
+        float x = p.x / depth;
+        float t = uPhase * (0.8 + 0.15 * i) + i * 1.9;
+        float amp = (0.10 + 0.22 * uBass + 0.12 * uSwing) / depth;
+        float y = amp * sin (x * (1.4 + 0.25 * i) + t)
+                + 0.06 * sin (x * 3.7 - t * 1.3 + i) * (0.5 + uMid)
+                + (i - (uCount - 1.0) * 0.5) * 0.11 * (1.0 - 0.6 * uDrop);
+        y *= depth;
+        float twist = cos (x * (1.1 + 0.1 * i) + t * 0.7 + i * 2.1);  // le ruban se tord : on voit sa face, puis sa tranche
+        float w = (0.004 + 0.05 * abs (twist) * (1.0 + 0.8 * uMove)) * depth;
+        float d = abs (p.y - y);
+        float face = smoothstep (w, w * 0.55, d) * (0.25 + 0.75 * abs (twist));
+        float k = (d - w) / (0.0025 + 0.002 * uHigh);
+        float edge = exp (-k * k) * 0.9;
+        float glow = 0.006 * depth / (d + 0.01);
+        vec3 c = ribbonColour (i);
+        float shimmer = 0.75 + 0.25 * sin (x * 18.0 - t * 4.0) * uHigh;
+        col += c * (face * 0.55 * shimmer + edge * (0.6 + 0.8 * uFlash) + glow * (0.35 + 0.6 * uSub)) * (0.45 + 0.55 * depth);
+    }
+    // léger voile de fond
+    col += uCol1 * 0.03 * (1.0 - length (p) * 0.6);
+    gl_FragColor = vec4 (col * uGain, 1.0);
+}
+)";
+
+// --- FAISCEAUX : faisceaux de lumière dans la fumée, partis d'un pont en haut de l'écran.
+// Avec des lumières DMX dans Prism Live, ce sont les vraies lyres et PAR (couleur, niveau, pan, tilt) ;
+// sinon des faisceaux virtuels qui bougent au tempo. uBeam[i] = (x d'origine, angle, ouverture, niveau).
+inline const char* beamsFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform float uSub, uBass, uMid, uHigh, uAir;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform vec4 uBeam[12];
+uniform vec3 uBeamCol[12];
+uniform float uBeamCount, uHaze;
+
+float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
+float noise (vec2 p)
+{
+    vec2 i = floor (p), f = fract (p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix (mix (hash (i), hash (i + vec2 (1.0, 0.0)), f.x), mix (hash (i + vec2 (0.0, 1.0)), hash (i + vec2 (1.0, 1.0)), f.x), f.y);
+}
+float smoke (vec2 p)
+{
+    float v = 0.0, a = 0.5;
+    for (int k = 0; k < 4; ++k)
+    {
+        v += a * noise (p);
+        p = p * 2.03 + vec2 (1.7, -0.6);
+        a *= 0.5;
+    }
+    return v;
+}
+
+void main()
+{
+    float aspect = uRes.x / uRes.y;
+    vec2 p = vec2 ((vUv.x - 0.5) * aspect, vUv.y);   // y : 0 en bas, 1 en haut
+    // Fumée qui monte doucement : les faisceaux ne se voient que là où il y en a
+    float haze = smoke (vec2 (p.x * 1.6, p.y * 1.3 - uTime * 0.05) + vec2 (uTime * 0.03, 0.0));
+    haze = mix (1.0, 0.35 + 1.1 * haze, uHaze);
+    vec3 col = vec3 (0.0);
+    for (int n = 0; n < 12; ++n)
+    {
+        if (float (n) >= uBeamCount)
+            break;
+        vec4 b = uBeam[n];
+        vec2 o = vec2 ((b.x - 0.5) * aspect, 1.02);
+        vec2 dir = vec2 (sin (b.y), -cos (b.y));
+        vec2 q = p - o;
+        float along = dot (q, dir);
+        if (along <= 0.0)
+            continue;
+        float across = abs (q.x * dir.y - q.y * dir.x);
+        float width = 0.012 + along * b.z;
+        float core = exp (-pow (across / width, 2.0) * 2.2);
+        float fall = 1.0 / (1.0 + along * 0.9);
+        col += uBeamCol[n] * b.w * core * fall * haze * 1.5;
+        // tache au sol / sur le public
+        vec2 hit = o + dir * ((o.y + 0.02) / max (0.05, -dir.y));
+        float spot = exp (-pow (length ((p - hit) * vec2 (1.0, 3.0)) / (0.05 + 0.3 * b.z), 2.0));
+        col += uBeamCol[n] * b.w * spot * 0.35;
+        // lentille de l'appareil
+        col += uBeamCol[n] * b.w * exp (-length (q) * 60.0) * 1.5;
+    }
+    // un peu de lumière diffuse dans la fumée
+    col += (uCol1 * 0.04 + uCol2 * 0.02) * haze * (0.4 + uSub);
+    gl_FragColor = vec4 (col * uGain, 1.0);
 }
 )";
 } // namespace prism::shaders

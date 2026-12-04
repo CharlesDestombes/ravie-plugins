@@ -797,6 +797,11 @@ SCENE
                   sur les kicks, avec des blocs "corrompus" et du bruit numérique.
   IMAGE           Les images de ton dossier (voir IMAGES), avec l'effet choisi dans IMAGE FX.
                   Sans dossier, c'est le logo RΛVIE.
+  BOUNCE          (touche X) Le logo RΛVIE, ton texte ou ton image rebondit sur les bords de
+                  l'écran, comme l'économiseur d'écran des vieux lecteurs DVD : nouvelle
+                  couleur à chaque rebond, un bond en avant sur chaque kick, vitesse calée sur
+                  le tempo. Quand il touche un coin : ondes et rayons arc-en-ciel. Au drop, il
+                  vise un coin. Ce qui rebondit se choisit avec BOUNCE (panneau TEXT).
   AUTO            Change de scène toutes les AUTO EVERY mesures (4, 8, 16 ou 32 ; défaut 8),
                   en passant par toutes les scènes (IMAGE seulement s'il y a des images).
   PALETTE         RAVIE (violet / magenta), ACID, ICE, FIRE, TOXIC, MONO.
@@ -860,6 +865,8 @@ TEXT
                   40 caractères chacun. Exemple : DJ CHARLES ; HARDCORE NIGHT ; 200 BPM
   LIGNE           Quel texte s'affiche (1 à 8). À automatiser pour changer de texte.
   TEXT OVER       Le texte par-dessus toutes les scènes (raccourci : T).
+  BOUNCE          Ce qui rebondit dans la scène BOUNCE : LOGO (le logo RΛVIE), TEXT (le texte
+                  de la LIGNE en cours) ou IMAGE (l'image, le clip ou la caméra en cours).
 
 LOOKS           8 mises en scène mémorisées : scène, AUTO EVERY, palette, HUE, SPEED, TRAILS,
                 IMAGE FX, CHANGE, FIT, SHOW, OVERLAY (taille, opacité), TEXT OVER, LIGNE.

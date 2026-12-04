@@ -11,6 +11,7 @@
 #include "LiveStage.h"
 #include "RemoteControl.h"
 #include "Lights.h"
+#include "LaunchpadS.h"
 #include "SerialPort.h"
 
 #include <ravie/ui/EditorShell.h>
@@ -163,7 +164,7 @@ struct FakeCamera : prism::CameraSource, juce::Thread
 };
 
 /**
-    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers]
+    Démo : PrismRender --demo <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s] [fractal|lasers|bounce]
     Une prise scriptée sur le son (fondu d'entrée, TUNNEL + texte, puis LOOK 1, 2, 3 toutes les
     4 mesures, fondu de sortie), exportée comme le ferait le bouton EXPORTER MP4.
 */
@@ -343,7 +344,8 @@ int main (int argc, char* argv[])
                         argc > 7 ? juce::String (argv[5]).getIntValue() : 1280, argc > 7 ? juce::String (argv[6]).getIntValue() : 720,
                         argc > 7 ? juce::String (argv[7]).getIntValue() : 30,
                         argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
-                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers : -1);
+                        : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers
+                        : argc > 8 && juce::String (argv[8]) == "bounce" ? (int) prism::bounce : -1);
     }
     if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
     {
@@ -492,6 +494,32 @@ int main (int argc, char* argv[])
                "session v5 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected) + ")");
     }
 
+    // Session v6 (AUTO = index 11, avant BOUNCE) : doit rester en AUTO, y compris dans un look ; FRACTAL reste FRACTAL
+    for (int before : { 11, 10 })
+    {
+        juce::ValueTree old ("PARAMS");
+        old.setProperty ("version", 6, nullptr);
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", before, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::ValueTree looksTree ("LOOKS"), look ("LOOK");
+        look.setProperty ("slot", 1, nullptr);
+        look.setProperty ("scene", before, nullptr);
+        looksTree.addChild (look, -1, nullptr);
+        old.addChild (looksTree, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        const int inLook = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("scene")));
+        const int src = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("bouncesrc")));
+        const int expected = before == 11 ? PrismAudioProcessor::autoScene : PrismAudioProcessor::fractalScene;
+        check (value == expected && inLook == expected && src == 0,
+               "session v6 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected) + ")");
+    }
+
     // Texte libre : gardé dans la session, retours à la ligne retirés, longueur limitée
     {
         PrismAudioProcessor a;
@@ -523,6 +551,7 @@ int main (int argc, char* argv[])
         ok = ok && press (juce::KeyPress::upKey, 0, juce::ModifierKeys::shiftModifier) && value ("trails") > trails0;
         ok = ok && press ('T', 't') && value ("textover") > 0.5f;
         ok = ok && press ('Z', 'z') && (int) value ("scene") == PrismAudioProcessor::fractalScene; // Z = FRACTAL
+        ok = ok && press ('X', 'x') && (int) value ("scene") == PrismAudioProcessor::bounceScene;  // X = BOUNCE
         ok = ok && ! press ('Q', 'q');                                               // touche libre : laissee a Ableton
         check (ok, "raccourcis clavier (dernier retour : " + fb + ")");
     }
@@ -582,6 +611,242 @@ int main (int argc, char* argv[])
         a.setText ("DJ CHARLES ; HARDCORE NIGHT;200 BPM;4;5;6;7;8;9");
         const auto lines = a.getTextLines();
         check (lines.size() == 8 && lines[0] == "DJ CHARLES" && lines[1] == "HARDCORE NIGHT", "textes multiples : " + lines.joinIntoString (" | "));
+    }
+
+    // 16 looks en 2 banques : BANK + LOOK, session, pads MIDI, look suivant (aperçu)
+    {
+        PrismAudioProcessor a;
+        auto raw = [&] (const char* id) { return juce::roundToInt (a.apvts.getRawParameterValue (id)->load()); };
+        setP (a, "scene", 3.0f);
+        a.storeLook (2);
+        setP (a, "scene", 6.0f);
+        a.storeLook (12);
+        a.selectLook (12);
+        bool ok = raw ("lookbank") == 1 && raw ("look") == 4 && a.activeLook() == 12 && (int) a.value ("scene") == 6;
+        a.selectBank (0); // même numéro dans la banque A : emplacement 4, vide
+        ok = ok && raw ("lookbank") == 0 && a.selectedSlot() == 4 && a.activeLook() == 0;
+        a.runAction (PrismAudioProcessor::actionForLook (12), true);
+        ok = ok && a.activeLook() == 12 && PrismAudioProcessor::lookForAction (PrismAudioProcessor::actionForLook (12)) == 12;
+        a.runAction (PrismAudioProcessor::midiLookNext, true); // en boucle : 12 -> 2
+        ok = ok && a.activeLook() == 2 && a.nextLook() == 12;
+        a.runAction (PrismAudioProcessor::midiBankToggle, true);
+        ok = ok && raw ("lookbank") == 1 && a.selectedSlot() == 10;
+        a.selectLook (12);
+        juce::MemoryBlock mb;
+        a.getStateInformation (mb);
+        PrismAudioProcessor b;
+        b.setStateInformation (mb.getData(), (int) mb.getSize());
+        ok = ok && b.hasLook (12) && b.hasLook (2) && ! b.hasLook (10) && b.activeLook() == 12 && (int) b.value ("scene") == 6
+             && std::abs (b.valueForLook ("scene", 2) - 3.0f) < 1e-4f;
+        check (ok, "16 looks en 2 banques : BANK + LOOK, pads 9-16, banque A/B, session, look suivant");
+    }
+
+    // Session v7 (AUTO = index 12, avant RUBANS et FAISCEAUX) : reste en AUTO, y compris dans un look ; BOUNCE reste BOUNCE
+    for (int before : { 12, 11 })
+    {
+        juce::ValueTree old ("PARAMS");
+        old.setProperty ("version", 7, nullptr);
+        juce::ValueTree scene ("PARAM");
+        scene.setProperty ("id", "scene", nullptr);
+        scene.setProperty ("value", before, nullptr);
+        old.addChild (scene, -1, nullptr);
+        juce::ValueTree looksTree ("LOOKS"), look ("LOOK");
+        look.setProperty ("slot", 1, nullptr);
+        look.setProperty ("scene", before, nullptr);
+        looksTree.addChild (look, -1, nullptr);
+        old.addChild (looksTree, -1, nullptr);
+        juce::MemoryBlock mb;
+        juce::AudioProcessor::copyXmlToBinary (*old.createXml(), mb);
+        PrismAudioProcessor fresh;
+        fresh.setStateInformation (mb.getData(), (int) mb.getSize());
+        const int value = (int) fresh.apvts.getRawParameterValue ("scene")->load();
+        const int inLook = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("scene")));
+        const int trans = juce::roundToInt (fresh.lookValue (1, PrismAudioProcessor::lookIndex ("transition")));
+        const int expected = before == 12 ? PrismAudioProcessor::autoScene : PrismAudioProcessor::bounceScene;
+        check (value == expected && inLook == expected && trans == 1,
+               "session v7 scene " + juce::String (before) + " -> " + juce::String (value) + ", look " + juce::String (inLook) + " (" + juce::String (expected)
+                   + "), transition FADE BEAT");
+    }
+
+    // Message du téléphone : majuscules, 60 caractères au plus, durée limitée ou fixe, effacé
+    {
+        PrismAudioProcessor a;
+        a.showMessage ("  joyeux anniversaire julie  ", 0.2);
+        bool ok = a.messageActive() && a.getMessage() == "JOYEUX ANNIVERSAIRE JULIE";
+        juce::Thread::sleep (300);
+        ok = ok && ! a.messageActive();
+        a.showMessage (juce::String::repeatedString ("A", 100), 0.0);
+        ok = ok && a.messageActive() && a.getMessage().length() == PrismAudioProcessor::maxMessageLength;
+        a.showMessage ({}, 0.0);
+        ok = ok && ! a.messageActive();
+        check (ok, "message du telephone : majuscules, 60 caracteres, 10 s / fixe, efface");
+    }
+
+    // Mode Launchpad S : boutons <-> MIDI, couleurs, et chaque rangée pilote Prism
+    {
+        using prism::live::LaunchpadS;
+        PrismAudioProcessor a;
+        LaunchpadS lp (a, nullptr);
+        bool down = false;
+        bool ok = LaunchpadS::buttonFromMidi (juce::MidiMessage::noteOn (1, 0x23, (uint8_t) 127), down) == LaunchpadS::pad (2, 3) && down
+                  && LaunchpadS::buttonFromMidi (juce::MidiMessage::noteOn (1, 0x23, (uint8_t) 0), down) == LaunchpadS::pad (2, 3) && ! down
+                  && LaunchpadS::buttonFromMidi (juce::MidiMessage::noteOn (1, 0x58, (uint8_t) 127), down) == LaunchpadS::right + 5
+                  && LaunchpadS::buttonFromMidi (juce::MidiMessage::controllerEvent (1, 111, 127), down) == LaunchpadS::top + 7
+                  && LaunchpadS::buttonFromMidi (juce::MidiMessage::controllerEvent (1, 7, 127), down) == -1;
+        const auto led = LaunchpadS::ledMessage (LaunchpadS::pad (7, 7), LaunchpadS::colour (3, 3));
+        ok = ok && led.isNoteOn() && led.getNoteNumber() == 0x77 && led.getVelocity() == 0x3F
+             && LaunchpadS::ledMessage (LaunchpadS::top + 2, 0x0F).getControllerNumber() == 106
+             && LaunchpadS::ledMessage (LaunchpadS::right + 1, 0x0F).getNoteNumber() == 0x18;
+        ok = ok && LaunchpadS::nearestColour (juce::Colours::red, true) == LaunchpadS::colour (3, 0)
+             && LaunchpadS::nearestColour (juce::Colours::lime, true) == LaunchpadS::colour (0, 3)
+             && LaunchpadS::nearestColour (juce::Colours::white, false) == LaunchpadS::colour (1, 1);
+        ok = ok && LaunchpadS::isLaunchpadName ("Launchpad S") && LaunchpadS::isLaunchpadName ("Launchpad Mini")
+             && ! LaunchpadS::isLaunchpadName ("Launchpad MK2") && ! LaunchpadS::isLaunchpadName ("Launchpad Pro") && ! LaunchpadS::isLaunchpadName ("nanoKONTROL2");
+        // Looks
+        setP (a, "palette", 3.0f);
+        a.storeLook (1);
+        setP (a, "palette", 2.0f);
+        a.storeLook (9);
+        auto leds = lp.computeLeds();
+        const bool lookLeds = leds[0] != LaunchpadS::off && leds[8] != LaunchpadS::off && leds[1] == LaunchpadS::off;
+        lp.press (LaunchpadS::pad (1, 0), true);
+        ok = ok && a.activeLook() == 9;
+        leds = lp.computeLeds();
+        ok = ok && lookLeds && leds[8] == LaunchpadS::nearestColour (prism::palette (2).c1, true);
+        lp.press (LaunchpadS::pad (2, 0), true); // LOOK OFF
+        ok = ok && a.activeLook() == 0;
+        // Scène pendant un look : on reprend la main à partir du look
+        a.selectLook (1);
+        lp.press (LaunchpadS::pad (4, 4), true); // RUBANS
+        ok = ok && a.activeLook() == 0 && (int) a.value ("scene") == PrismAudioProcessor::ribbonsScene && (int) a.value ("palette") == 3;
+        lp.press (LaunchpadS::pad (4, 6), true);
+        ok = ok && (int) a.value ("scene") == PrismAudioProcessor::autoScene;
+        lp.press (LaunchpadS::pad (5, 6), true); // palette MULTI
+        lp.press (LaunchpadS::pad (6, 4), true); // IRIS
+        lp.press (LaunchpadS::pad (6, 6), true); // CALQUE
+        ok = ok && (int) a.value ("palette") == 6 && (int) a.value ("transition") == 4 && a.value ("overlay") > 0.5f;
+        lp.press (LaunchpadS::pad (6, 7), true); // FLASH SAFE : témoin seulement
+        ok = ok && a.value ("safe") > 0.5f;
+        // Direct : STROBE et FUMEE tenus, BLACKOUT, INTENSITY
+        lp.press (LaunchpadS::pad (7, 1), true);
+        lp.press (LaunchpadS::pad (7, 2), true);
+        ok = ok && a.lightsStrobe.load() && a.fogManual();
+        lp.press (LaunchpadS::pad (7, 1), false);
+        lp.press (LaunchpadS::pad (7, 2), false);
+        ok = ok && ! a.lightsStrobe.load() && ! a.fogManual();
+        lp.press (LaunchpadS::pad (7, 0), true);
+        ok = ok && a.lightsBlackout.load();
+        lp.press (LaunchpadS::right + 7, true);
+        const float low = a.value ("intensity");
+        lp.press (LaunchpadS::right + 0, true);
+        leds = lp.computeLeds();
+        ok = ok && std::abs (low - 0.12f) < 0.01f && a.value ("intensity") > 0.99f && leds[(size_t) LaunchpadS::right] != LaunchpadS::off;
+        // Plan du Launchpad (image pour le guide) : les couleurs que Prism envoie, avec le nom de chaque pad
+        {
+            static const char* labels[8][8] = {
+                { "LOOK 1", "LOOK 2", "LOOK 3", "LOOK 4", "LOOK 5", "LOOK 6", "LOOK 7", "LOOK 8" },
+                { "LOOK 9", "LOOK 10", "LOOK 11", "LOOK 12", "LOOK 13", "LOOK 14", "LOOK 15", "LOOK 16" },
+                { "OFF", "LOOK <", "LOOK >", "", "", "", "SETLIST <", "SETLIST >" },
+                { "TUNNEL", "PARTIC.", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE" },
+                { "RETRO", "TEXT", "FRACTAL", "BOUNCE", "RUBANS", "FAISC.", "AUTO", "" },
+                { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI", "TEXTE" },
+                { "CUT", "FADE B.", "FADE BAR", "WIPE", "IRIS", "FLASH", "CALQUE", "SAFE" },
+                { "BLACKOUT", "STROBE", "FUMEE", "DROP", "TAP", "TEMPS 1", "", "" } };
+            static const char* topLabels[8] = { "1", "2", "3", "4", "", "", "", "DROP PRET" };
+            const int cell = 96, gap = 8, margin = 24;
+            juce::Image img (juce::Image::RGB, margin * 2 + 9 * (cell + gap), margin * 2 + 9 * (cell + gap), true);
+            juce::Graphics g (img);
+            g.fillAll (juce::Colour (0xff1a1a1e));
+            auto toColour = [] (uint8_t v)
+            {
+                const int red = (v - 12) % 16 & 3, green = ((v - 12) / 16) & 3;
+                if (red == 0 && green == 0)
+                    return juce::Colour (0xff2c2c30);
+                return juce::Colour ((uint8_t) (70 + 61 * red), (uint8_t) (70 + 61 * green), (uint8_t) 40);
+            };
+            a.lightsBlackout.store (false);
+            a.selectLook (1);
+            leds = lp.computeLeds();
+            auto drawButton = [&] (juce::Rectangle<float> r, uint8_t v, const juce::String& text, bool round)
+            {
+                g.setColour (toColour (v));
+                if (round)
+                    g.fillEllipse (r.reduced (14.0f));
+                else
+                    g.fillRoundedRectangle (r, 8.0f);
+                g.setColour (juce::Colours::white);
+                g.setFont (juce::FontOptions (13.0f, juce::Font::bold));
+                g.drawFittedText (text, r.reduced (4.0f).toNearestInt(), juce::Justification::centred, 2, 0.7f);
+            };
+            for (int c = 0; c < 8; ++c)
+                drawButton ({ (float) (margin + c * (cell + gap)), (float) margin, (float) cell, (float) cell }, leds[(size_t) (LaunchpadS::top + c)], topLabels[c], true);
+            for (int r = 0; r < 8; ++r)
+            {
+                const float y = (float) (margin + (r + 1) * (cell + gap));
+                for (int c = 0; c < 8; ++c)
+                    drawButton ({ (float) (margin + c * (cell + gap)), y, (float) cell, (float) cell }, leds[(size_t) LaunchpadS::pad (r, c)], labels[r][c], false);
+                drawButton ({ (float) (margin + 8 * (cell + gap)), y, (float) cell, (float) cell }, leds[(size_t) (LaunchpadS::right + r)],
+                            "INT " + juce::String (juce::roundToInt (LaunchpadS::intensityForRow (r) * 100.0f)) + "%", true);
+            }
+            auto file = outDir.getChildFile ("prism-launchpad-plan.png");
+            file.deleteFile();
+            juce::FileOutputStream os (file);
+            juce::PNGImageFormat().writeImageToStream (img, os);
+        }
+        check (ok, "mode Launchpad S : MIDI des boutons, couleurs, looks, scenes, palettes, transitions, strobe / fumee tenus, intensity");
+    }
+
+    // Machine à fumée / hazer : bouffées régulières, grosse bouffée pendant le break, à la main, coupée au blackout
+    {
+        using namespace prism::lights;
+        Rig rig;
+        rig.fixtures.push_back ({ "HAZER", "HAZER 2 CH", 1 });
+        rig.fixtures.push_back ({ "PAR", "PAR LED RGB 3 CH", 3 });
+        rig.fog.mode = FogSettings::autoMode;
+        rig.fog.every = 10.0f;
+        rig.fog.puff = 2.0f;
+        rig.fog.level = 0.5f;
+        rig.fog.dropPuff = 6.0f;
+        Engine e;
+        Inputs in;
+        std::array<uint8_t, 512> u {};
+        std::vector<FixtureView> views;
+        double onSeconds = 0.0;
+        bool fanOk = true;
+        auto run = [&] (double from, double to)
+        {
+            for (double t = from; t < to; t += 0.025)
+            {
+                in.beats = t * 2.0;
+                e.render (rig, in, t, 0.025, u, views);
+                onSeconds += u[0] > 0 ? 0.025 : 0.0;
+                fanOk = fanOk && (u[0] > 0 ? u[1] == 160 : u[1] == 0);
+            }
+        };
+        run (0.0, 25.0); // bouffées à 0, 10, 20 s
+        const int puffs = e.fogPuffs();
+        const bool regular = puffs == 3 && std::abs (onSeconds - 6.0) < 0.2 && fanOk;
+        // Break : la bouffée part tout de suite, et s'arrête quand le drop tombe
+        in.breakNow = true;
+        run (25.0, 26.0);
+        const bool breakOn = u[0] == 128 || u[0] == 127;
+        in.breakNow = false;
+        run (26.0, 26.1);
+        const bool dropOff = u[0] == 0;
+        // À la main, même en MANUEL SEULEMENT ; jamais pendant le blackout
+        rig.fog.mode = FogSettings::manualOnly;
+        in.fog = true;
+        run (26.1, 26.5);
+        const bool manual = u[0] > 0;
+        in.blackout = true;
+        run (26.5, 26.6);
+        const bool blackout = u[0] == 0;
+        in.blackout = in.fog = false;
+        const auto back = Rig::fromTree (rig.toTree());
+        check (regular && breakOn && dropOff && manual && blackout && back.fog.mode == FogSettings::manualOnly && std::abs (back.fog.every - 10.0f) < 1e-4f
+                   && views.size() == 2 && views[0].kind == Kind::fog,
+               "fumee : " + juce::String (puffs) + " bouffees en 25 s (" + juce::String (onSeconds, 1) + " s de fumee), break " + (breakOn ? "oui" : "non")
+                   + ", coupee au drop, a la main, blackout, sauvegarde");
     }
 
     // Version live (appli autonome) : horloge interne au tempo réglé, sortie muette, crête d'entrée, tempo sauvegardé
@@ -1649,7 +1914,7 @@ int main (int argc, char* argv[])
     }
 
     // Captures de chaque scène
-    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text", "fractal" };
+    const char* names[] = { "tunnel", "particles", "kaleido", "scope", "terrain", "lasers", "glitch", "image", "retro", "text", "fractal", "bounce", "rubans", "faisceaux" };
     proc.setText ("HARDCORE 200");
     for (int s = 0; s < prism::numScenes; ++s)
     {
@@ -1661,6 +1926,80 @@ int main (int argc, char* argv[])
             pump (50);
         check (file.existsAsFile() && view.shownScene.load() == s, juce::String ("capture ") + names[s]);
     }
+    // Transitions entre scènes / looks : fondu calé sur le tempo, coupe nette en CUT
+    {
+        auto shot = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (20);
+            return file.existsAsFile();
+        };
+        setP (proc, "transition", 1.0f); // FADE BEAT
+        setP (proc, "scene", 0.0f);
+        pump (800);
+        const int t0 = view.transitionsStarted.load();
+        setP (proc, "scene", 2.0f);
+        pump (60);
+        const float mid = view.transitionShown.load();
+        const int mode = view.transitionModeShown.load();
+        bool shots = shot ("prism-transition-fade.png");
+        pump (1500); // un temps à 170 BPM = 0,35 s
+        const float after = view.transitionShown.load();
+        setP (proc, "transition", 4.0f); // IRIS
+        setP (proc, "scene", 5.0f);
+        pump (100);
+        shots = shot ("prism-transition-iris.png") && shots;
+        pump (1500);
+        setP (proc, "transition", 0.0f); // CUT
+        const int t1 = view.transitionsStarted.load();
+        setP (proc, "scene", 0.0f);
+        pump (300);
+        const bool cut = view.transitionsStarted.load() == t1 && view.transitionShown.load() == 0.0f;
+        setP (proc, "transition", 1.0f);
+        check (view.transitionsStarted.load() - t0 == 2 && mid > 0.05f && mode == 1 && after == 0.0f && cut && shots,
+               "transitions : FADE BEAT " + juce::String (mid, 2) + " juste apres le changement, fini en un temps ; IRIS ; CUT net");
+    }
+
+    // FAISCEAUX : les faisceaux suivent les vraies lumières quand il y en a, sinon 6 faisceaux inventés
+    {
+        setP (proc, "scene", (float) PrismAudioProcessor::beamsScene);
+        pump (600);
+        const bool own = view.beamsShown.load() == 6 && ! view.beamsFromLights.load();
+        std::array<PrismAudioProcessor::Beam, 3> beams;
+        const juce::uint32 cols[] = { 0xffff2020, 0xff20ff40, 0xff3070ff };
+        for (int i = 0; i < 3; ++i)
+            beams[(size_t) i] = { 0.3f + 0.2f * (float) i, (float) (i - 1) * 0.35f, 0.08f, 1.0f, cols[i] };
+        for (int k = 0; k < 10; ++k)
+        {
+            proc.setBeams (beams.data(), 3);
+            pump (50);
+        }
+        const bool fromLights = view.beamsShown.load() == 3 && view.beamsFromLights.load();
+        const auto file = outDir.getChildFile ("prism-faisceaux-lyres.png");
+        proc.setBeams (beams.data(), 3);
+        view.requestCapture (file);
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (20);
+        check (own && fromLights && file.existsAsFile(), "FAISCEAUX : 6 faisceaux sans lumieres, 3 faisceaux qui suivent les lyres");
+    }
+
+    // Message du téléphone par-dessus l'image
+    {
+        setP (proc, "scene", 0.0f);
+        proc.showMessage ("Joyeux anniversaire Julie", 0.0);
+        pump (500);
+        const bool shown = view.messageShown.load();
+        const auto file = outDir.getChildFile ("prism-message.png");
+        view.requestCapture (file);
+        for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+            pump (20);
+        proc.showMessage ({}, 0.0);
+        pump (300);
+        check (shown && ! view.messageShown.load() && file.existsAsFile(), "message du telephone affiche puis efface");
+    }
+
     // FRACTAL : le zoom avance sans fin (il ne s'arrête jamais sur une limite de précision) et la forme change au drop
     {
         setP (proc, "scene", (float) PrismAudioProcessor::fractalScene);
@@ -1671,6 +2010,77 @@ int main (int argc, char* argv[])
         const double depth1 = view.fractalDepth.load();
         check (view.shownScene.load() == prism::fractal && shape0 >= 0 && shape0 < prism::numFractals && depth1 - depth0 > 0.5,
                "FRACTAL : zoom x" + juce::String (std::exp (depth1 - depth0), 1) + " en 3 s, forme " + juce::String (shape0));
+    }
+    // BOUNCE : l'objet rebondit (couleur nouvelle à chaque rebond, jamais hors de l'écran), vise un coin après un drop
+    {
+        auto shot = [&] (const juce::String& name)
+        {
+            const auto file = outDir.getChildFile (name);
+            view.requestCapture (file);
+            for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                pump (50);
+            return file.existsAsFile();
+        };
+        {
+            const auto logo = prism::VisualView::renderBounceLogo();
+            auto logoFile = outDir.getChildFile ("prism-bounce-logo.png");
+            logoFile.deleteFile();
+            juce::FileOutputStream os (logoFile);
+            juce::PNGImageFormat().writeImageToStream (logo, os);
+        }
+        setP (proc, "scene", (float) PrismAudioProcessor::bounceScene);
+        setP (proc, "speed", 1.0f);
+        setP (proc, "bouncesrc", 0.0f);
+        pump (300);
+        const int hits0 = view.bounceHits.load();
+        juce::Array<int> colours;
+        float maxX = 0.0f, maxY = 0.0f;
+        for (int k = 0; k < 120; ++k)
+        {
+            pump (50);
+            colours.addIfNotAlreadyThere (view.bounceColourShown.load());
+            maxX = juce::jmax (maxX, std::abs (view.bounceXShown.load()));
+            maxY = juce::jmax (maxY, std::abs (view.bounceYShown.load()));
+        }
+        const int hits = view.bounceHits.load() - hits0;
+        check (view.shownScene.load() == prism::bounce && hits >= 2 && colours.size() >= 3 && maxY <= 1.0f && maxX <= (float) view.getWidth() / (float) juce::jmax (1, view.getHeight()),
+               "BOUNCE : " + juce::String (hits) + " rebonds en 6 s, " + juce::String (colours.size()) + " couleurs, x max "
+                   + juce::String (maxX, 2) + ", y max " + juce::String (maxY, 2));
+        // Tout l'écran est parcouru : 4 x 3 zones, en 20 s
+        {
+            std::array<bool, 12> zones {};
+            for (int k = 0; k < 400; ++k)
+            {
+                pump (50);
+                const float zx = view.bounceXShown.load() / juce::jmax (0.1f, maxX), zy = view.bounceYShown.load() / juce::jmax (0.1f, maxY);
+                zones[(size_t) (juce::jlimit (0, 3, (int) ((zx + 1.0f) * 2.0f)) + 4 * juce::jlimit (0, 2, (int) ((zy + 1.0f) * 1.5f)))] = true;
+            }
+            const int seen = (int) std::count (zones.begin(), zones.end(), true);
+            check (seen >= 11, "BOUNCE : " + juce::String (seen) + " zones de l'ecran sur 12 parcourues en 20 s");
+        }
+        // Drop : la trajectoire suivante vise un coin -> bonus
+        const int corners0 = view.cornerHits.load();
+        proc.dropCount.fetch_add (1);
+        bool cornerShot = false;
+        for (int k = 0; k < 400 && view.cornerHits.load() == corners0; ++k)
+            pump (50);
+        if (view.cornerHits.load() > corners0)
+        {
+            pump (350);
+            cornerShot = shot ("prism-bounce-corner.png");
+        }
+        check (view.cornerHits.load() > corners0 && cornerShot, "BOUNCE : coin touche apres le drop (bonus), " + juce::String (view.cornerHits.load() - corners0) + " coin(s)");
+        // Les trois sources : le logo, le texte en cours, l'image en cours
+        setP (proc, "bouncesrc", 1.0f);
+        pump (1500);
+        bool sources = shot ("prism-bounce-text.png");
+        setP (proc, "bouncesrc", 2.0f);
+        proc.jumpToImage.store (0);
+        pump (1500);
+        sources = shot ("prism-bounce-image.png") && sources;
+        check (sources, "BOUNCE : captures TEXT et IMAGE");
+        setP (proc, "bouncesrc", 0.0f);
+        setP (proc, "speed", 0.5f);
     }
     // Effets d'image (sur la photo) puis le calque (le logo PNG transparent) sur le tunnel
     {
@@ -1869,6 +2279,116 @@ int main (int argc, char* argv[])
         shots = capture ("prism-clip-mask-fractal.png") && shots;
         check (shots, "captures des clips (KALEIDO, GLITCH + TINT, calque SCREEN sur LASERS, MASK sur FRACTAL)");
         setP (proc, "overlay", 0.0f);
+        // COULEUR : N&B, SEPIA, NEGATIF, DUOTONE, saturation et contraste sur le clip
+        {
+            setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+            setP (proc, "imgfx", 0.0f); // PULSE
+            // Écart moyen entre canaux (0 = gris) et luminosité moyenne d'une capture
+            auto measure = [&] (const juce::String& name, double& chroma, double& light)
+            {
+                chroma = light = -1.0;
+                if (! capture (name))
+                    return;
+                const auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                if (! img.isValid())
+                    return;
+                double c = 0.0, l = 0.0;
+                int n = 0;
+                for (int y = 0; y < img.getHeight(); y += 4)
+                    for (int x = 0; x < img.getWidth(); x += 4)
+                    {
+                        const auto px = img.getPixelAt (x, y);
+                        const int r = px.getRed(), g = px.getGreen(), b = px.getBlue();
+                        c += std::abs (r - g) + std::abs (g - b) + std::abs (b - r);
+                        l += (r + g + b) / 3.0;
+                        ++n;
+                    }
+                chroma = c / juce::jmax (1, n);
+                light = l / juce::jmax (1, n);
+            };
+            double c0, l0, cBw, lBw, cSat0, lSat0, cNeg, lNeg, cHi, lHi;
+            setP (proc, "clipspeed", 0.0f);
+            setP (proc, "image", 2.0f); // la photo : une image fixe, mesures comparables
+            pump (900);
+            measure ("prism-colour-off.png", c0, l0);
+            setP (proc, "cfx", 1.0f); // N&B
+            pump (900);
+            measure ("prism-colour-nb.png", cBw, lBw);
+            setP (proc, "cfx", 2.0f); // SEPIA
+            pump (900);
+            bool shots2 = capture ("prism-colour-sepia.png");
+            setP (proc, "cfx", 3.0f); // NEGATIF
+            pump (900);
+            measure ("prism-colour-negatif.png", cNeg, lNeg);
+            // NEGATIF : écart moyen pixel à pixel avec la capture sans effet (la lumière moyenne peut rester proche)
+            {
+                const auto a = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-colour-off.png"));
+                const auto b = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-colour-negatif.png"));
+                double d = 0.0;
+                int n = 0;
+                if (a.isValid() && b.isValid() && a.getBounds() == b.getBounds())
+                    for (int y = 0; y < a.getHeight(); y += 4)
+                        for (int x = 0; x < a.getWidth(); x += 4)
+                        {
+                            const auto p = a.getPixelAt (x, y), q = b.getPixelAt (x, y);
+                            d += (std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue())) / 3.0;
+                            ++n;
+                        }
+                lNeg = n > 0 ? d / n : -1.0;
+            }
+            setP (proc, "cfx", 4.0f); // DUOTONE
+            pump (900);
+            shots2 = capture ("prism-colour-duotone.png") && shots2;
+            setP (proc, "cfx", 0.0f);
+            setP (proc, "csat", 0.0f);
+            pump (900);
+            measure ("prism-colour-sat0.png", cSat0, lSat0);
+            setP (proc, "csat", 0.5f);
+            setP (proc, "ccontrast", 1.0f);
+            pump (900);
+            measure ("prism-colour-contrast.png", cHi, lHi);
+            setP (proc, "ccontrast", 0.5f);
+            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes
+            auto sharpness = [&] (const juce::String& name)
+            {
+                if (! capture (name))
+                    return -1.0;
+                // réduite au tiers : le grain et les lignes d'écran ne comptent plus
+                auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
+                double d = 0.0;
+                int n = 0;
+                for (int y = 0; y < img.getHeight(); ++y)
+                    for (int x = 0; x + 1 < img.getWidth(); ++x)
+                    {
+                        d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
+                        ++n;
+                    }
+                return n > 0 ? d / n : -1.0;
+            };
+            const double sharp0 = sharpness ("prism-blur-off.png");
+            double blurred[3];
+            const char* blurNames[] = { "motion", "kick", "bass" };
+            setP (proc, "blur", 1.0f);
+            for (int m = 0; m < 3; ++m)
+            {
+                setP (proc, "blurmode", (float) m);
+                pump (900);
+                blurred[m] = sharpness (juce::String ("prism-blur-") + blurNames[m] + ".png");
+            }
+            setP (proc, "blur", 0.0f);
+            setP (proc, "blurmode", 0.0f);
+            std::printf ("  flou : net %.4f | MOTION %.4f | KICK %.4f | BASS %.4f\n", sharp0, blurred[0], blurred[1], blurred[2]);
+            check (sharp0 > 0.0 && blurred[0] >= 0.0 && blurred[0] < sharp0 * 0.92 && blurred[1] >= 0.0 && blurred[1] < sharp0 * 0.95
+                       && blurred[2] >= 0.0 && blurred[2] < sharp0 * 0.92,
+                   "BLUR : l'image est plus floue en MOTION, KICK et BASS");
+            setP (proc, "image", 1.0f);
+            std::printf ("  couleur : OFF chroma %.1f lum %.1f | N&B %.1f | SAT 0 %.1f | NEGATIF ecart %.1f | CONTRAST+ chroma %.1f\n",
+                         c0, l0, cBw, cSat0, lNeg, cHi);
+            check (shots2 && c0 > 0.0 && cBw >= 0.0 && cBw < c0 * 0.5 && cSat0 >= 0.0 && cSat0 < c0 * 0.5
+                       && lNeg > 30.0 && cHi > c0 * 1.05,
+                   "COULEUR : N&B et SAT 0 retirent les couleurs, NEGATIF change la lumiere, CONTRAST les pousse");
+        }
         // Interface avec des clips (PRISM_DEMO_CLIPS : un autre dossier de clips pour la capture)
         {
             const auto demoClips = juce::SystemStats::getEnvironmentVariable ("PRISM_DEMO_CLIPS", {});

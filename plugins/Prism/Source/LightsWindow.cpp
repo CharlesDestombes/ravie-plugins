@@ -107,6 +107,31 @@ public:
                 g.setColour (colours::panelLight);
                 g.fillRect (juce::Rectangle<float> (16.0f, 10.0f).withCentre (head));
             }
+            else if (v.kind == Kind::fog)
+            {
+                // Machine à fumée : nuage qui sort au sol quand elle fume
+                const float f = juce::jlimit (0.0f, 1.0f, v.fog);
+                const float t = (float) std::fmod (juce::Time::getMillisecondCounterHiRes() / 1000.0, 100.0);
+                for (int k = 0; f > 0.0f && k < 7; ++k)
+                {
+                    const float drift = std::fmod (t * 0.35f + (float) k * 0.143f, 1.0f);
+                    const float rx = x + (float) (k - 3) * step * 0.1f + std::sin (t + (float) k) * 6.0f;
+                    const float ry = floorY - 10.0f - drift * (floorY - trussY) * 0.6f;
+                    const float rad = 10.0f + 30.0f * drift;
+                    g.setColour (juce::Colours::white.withAlpha (0.25f * f * (1.0f - drift)));
+                    g.fillEllipse (juce::Rectangle<float> (rad * 2.0f, rad * 1.3f).withCentre ({ rx, ry }));
+                }
+                const juce::Point<float> box (x, floorY - 8.0f);
+                g.setColour (colours::panelLight);
+                g.fillRoundedRectangle (juce::Rectangle<float> (26.0f, 14.0f).withCentre (box), 2.0f);
+                g.setColour (f > 0.0f ? juce::Colour (0xff3ce08a) : colours::outline);
+                g.fillEllipse (juce::Rectangle<float> (5.0f, 5.0f).withCentre (box.translated (8.0f, 0.0f)));
+                g.setColour (v.overlaps ? juce::Colour (0xffff3b5c) : colours::textDim);
+                g.setFont (monoFont (9.5f, true));
+                g.drawText (names[i].toUpperCase() + "  @" + juce::String (v.address),
+                            juce::Rectangle<float> (step, 14.0f).withCentre ({ x, floorY + 12.0f }), juce::Justification::centred, true);
+                continue;
+            }
             else if (v.kind == Kind::movingHead)
             {
                 // Faisceau orienté par pan / tilt (vue de face : pan = gauche/droite, tilt = longueur)
@@ -223,7 +248,7 @@ public:
                       juce::dontSendNotification);
         help.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (help);
-        for (int k = 0; k < 4; ++k)
+        for (int k = 0; k <= (int) Kind::fog; ++k)
             kindBox.addItem (kindName ((Kind) k), k + 1);
         addAndMakeVisible (kindBox);
         addAndMakeVisible (profileBox);
@@ -356,7 +381,7 @@ private:
     {
         Profile p;
         p.name = nameBox.getText().trim().toUpperCase().substring (0, 40);
-        p.kind = (Kind) juce::jlimit (0, 3, kindBox.getSelectedId() - 1);
+        p.kind = (Kind) juce::jlimit (0, (int) Kind::fog, kindBox.getSelectedId() - 1);
         int lineNo = 0;
         for (auto line : juce::StringArray::fromLines (channelsBox.getText()))
         {
@@ -457,15 +482,61 @@ public:
         styleBox.onChange = [this] { rig.style = (Style) (styleBox.getSelectedId() - 1); commit(); };
         styleBox.setTooltip ("AUTO : PULSE et CHASE en alternance toutes les 8 mesures, STROBE sur les drops, CALME sans kick");
         addAndMakeVisible (styleBox);
+        // Ambiance par LOOK : 8 cases, pour la banque A (looks 1 à 8) ou B (9 à 16)
         for (int i = 0; i < 8; ++i)
         {
             auto* box = lookBoxes.add (new juce::ComboBox());
             box->addItem ("=", 1);
             box->addItemList (styleNames(), 2);
-            box->setTooltip ("Ambiance des lumieres quand le LOOK " + juce::String (i + 1) + " est actif (= : l'ambiance generale)");
-            box->onChange = [this, i, box] { rig.lookStyle[(size_t) i] = box->getSelectedId() - 1; commit(); };
+            box->onChange = [this, i, box] { rig.lookStyle[(size_t) (shownBank * 8 + i)] = box->getSelectedId() - 1; commit(); };
             addAndMakeVisible (box);
         }
+        for (int b = 0; b < 2; ++b)
+        {
+            auto* button = bankButtons.add (new juce::TextButton (b == 0 ? "1-8" : "9-16"));
+            styleButton (*button);
+            button->setClickingTogglesState (false);
+            button->setTooltip ("Ambiances des looks " + juce::String (b == 0 ? "1 a 8 (banque A)" : "9 a 16 (banque B)"));
+            button->onClick = [this, b] { shownBank = b; refreshControls(); };
+            addAndMakeVisible (button);
+        }
+
+        // Fumée : machine à fumée ou hazer (profil MACHINE A FUMEE / HAZER)
+        for (int m = 0; m < (int) FogSettings::numModes; ++m)
+            fogModeBox.addItem (fogModeName (m), m + 1);
+        fogModeBox.setTooltip ("FUMEE. AUTO : une bouffee reguliere (les faisceaux restent visibles) et une grosse pendant le break, "
+                               "pour que le drop tombe dans la fumee. A LA MAIN : seulement le bouton, le pad MIDI FUMEE, le telephone ou la touche H. "
+                               "OFF : jamais (detecteurs de fumee de la salle !)");
+        fogModeBox.onChange = [this] { rig.fog.mode = fogModeBox.getSelectedId() - 1; commit(); };
+        addAndMakeVisible (fogModeBox);
+        for (auto* sl : { &fogLevelSlider, &fogPuffSlider, &fogEverySlider })
+        {
+            styleSlider (*sl);
+            addAndMakeVisible (*sl);
+        }
+        fogLevelSlider.setRange (5.0, 100.0, 1.0);
+        fogLevelSlider.setTextValueSuffix (" % DEBIT");
+        fogLevelSlider.setTooltip ("Debit de la machine pendant une bouffee");
+        fogLevelSlider.onValueChange = [this] { rig.fog.level = (float) fogLevelSlider.getValue() / 100.0f; commit(); };
+        fogPuffSlider.setRange (1.0, 15.0, 0.5);
+        fogPuffSlider.setTextValueSuffix (" S / BOUFFEE");
+        fogPuffSlider.setTooltip ("Duree d'une bouffee reguliere (AUTO)");
+        fogPuffSlider.onValueChange = [this] { rig.fog.puff = (float) fogPuffSlider.getValue(); commit(); };
+        fogEverySlider.setRange (15.0, 300.0, 5.0);
+        fogEverySlider.textFromValueFunction = [] (double v) { return "TOUTES LES " + juce::String (juce::roundToInt (v)) + " S"; };
+        fogEverySlider.setTooltip ("Temps entre deux bouffees regulieres (AUTO). Un hazer : souvent 30 a 60 s ; une machine a fumee : plus espace.");
+        fogEverySlider.onValueChange = [this] { rig.fog.every = (float) fogEverySlider.getValue(); commit(); };
+        fogDropButton.setClickingTogglesState (true);
+        fogDropButton.setTooltip ("AUTO : grosse bouffee pendant le break (DROP PRET), arretee au drop");
+        fogDropButton.onClick = [this] { rig.fog.beforeDrop = fogDropButton.getToggleState(); commit(); };
+        fogNowButton.setTooltip ("Fumee tant que le bouton est enfonce");
+        fogNowButton.onStateChange = [this] { processor.fogHeld.store (fogNowButton.isDown()); };
+        for (auto* b : { &fogDropButton, &fogNowButton })
+        {
+            styleButton (*b);
+            addAndMakeVisible (*b);
+        }
+        fogLabel.setText ("FUMEE", juce::dontSendNotification);
 
         for (auto* s : { &masterSlider, &moveSlider })
         {
@@ -479,7 +550,7 @@ public:
 
         // Lyres : trajectoire générale ou par LOOK
         motionTarget.addItem ("GENERAL", 1);
-        for (int i = 1; i <= 8; ++i)
+        for (int i = 1; i <= Rig::numLooks; ++i)
             motionTarget.addItem ("LOOK " + juce::String (i), i + 1);
         motionTarget.setSelectedId (1, juce::dontSendNotification);
         motionTarget.setTooltip ("Reglage general, ou propre a un LOOK (suit le look actif). Un look reste sur = tant qu'on ne change rien.");
@@ -533,7 +604,7 @@ public:
             addAndMakeVisible (c);
 
         for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
-                         &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow })
+                         &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow })
         {
             styleLabel (*l);
             addAndMakeVisible (*l);
@@ -616,7 +687,7 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         // Haut : boîtier, état, blackout ; ambiance, master, mouvement, lasers, strobe ; ambiance par look
-        settingsArea = r.removeFromTop (148);
+        settingsArea = r.removeFromTop (184);
         auto s = settingsArea.reduced (10, 8);
         auto row = s.removeFromTop (28);
         portLabel.setBounds (row.removeFromLeft (70));
@@ -643,12 +714,34 @@ public:
         s.removeFromTop (8);
         row = s.removeFromTop (28);
         looksLabel.setBounds (row.removeFromLeft (70));
+        for (auto* b : bankButtons)
+        {
+            b->setBounds (row.removeFromLeft (48));
+            row.removeFromLeft (4);
+        }
+        row.removeFromLeft (6);
         const int w = juce::jmin (130, row.getWidth() / 8);
         for (auto* box : lookBoxes)
         {
             box->setBounds (row.removeFromLeft (w - 6));
             row.removeFromLeft (6);
         }
+        s.removeFromTop (8);
+        row = s.removeFromTop (28);
+        fogLabel.setBounds (row.removeFromLeft (70));
+        fogModeBox.setBounds (row.removeFromLeft (120));
+        row.removeFromLeft (8);
+        fogLevelSlider.setBounds (row.removeFromLeft (140));
+        row.removeFromLeft (8);
+        fogPuffSlider.setBounds (row.removeFromLeft (150));
+        row.removeFromLeft (8);
+        fogEverySlider.setBounds (row.removeFromLeft (160));
+        row.removeFromLeft (8);
+        fogDropButton.setBounds (row.removeFromLeft (150));
+        row.removeFromLeft (8);
+        fogNowButton.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (10);
+        fogNow.setBounds (row);
         s.removeFromTop (8);
         row = s.removeFromTop (28);
         headsLabel.setBounds (row.removeFromLeft (70));
@@ -745,7 +838,18 @@ private:
     {
         styleBox.setSelectedId ((int) rig.style + 1, juce::dontSendNotification);
         for (int i = 0; i < 8; ++i)
-            lookBoxes[i]->setSelectedId (rig.lookStyle[(size_t) i] + 1, juce::dontSendNotification);
+        {
+            const int look = shownBank * 8 + i + 1;
+            lookBoxes[i]->setSelectedId (rig.lookStyle[(size_t) look - 1] + 1, juce::dontSendNotification);
+            lookBoxes[i]->setTooltip ("Ambiance des lumieres quand le LOOK " + juce::String (look) + " est actif (= : l'ambiance generale)");
+        }
+        for (int b = 0; b < bankButtons.size(); ++b)
+            bankButtons[b]->setToggleState (b == shownBank, juce::dontSendNotification);
+        fogModeBox.setSelectedId (rig.fog.mode + 1, juce::dontSendNotification);
+        fogLevelSlider.setValue (rig.fog.level * 100.0, juce::dontSendNotification);
+        fogPuffSlider.setValue (rig.fog.puff, juce::dontSendNotification);
+        fogEverySlider.setValue (rig.fog.every, juce::dontSendNotification);
+        fogDropButton.setToggleState (rig.fog.beforeDrop, juce::dontSendNotification);
         masterSlider.setValue (rig.master * 100.0, juce::dontSendNotification);
         refreshMotion();
         lasersButton.setToggleState (rig.lasers, juce::dontSendNotification);
@@ -858,7 +962,8 @@ private:
             for (const auto& other : rig.fixtures)
                 if (const auto* op = rig.findProfile (other.profile); op != nullptr && op->kind == p.kind)
                     ++sameKind;
-            f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : "PAR ") + juce::String (sameKind);
+            f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : p.kind == Kind::fog ? "FUMEE " : "PAR ")
+                     + juce::String (sameKind);
             rig.fixtures.push_back (f);
             commit();
             list.updateContent();
@@ -934,6 +1039,11 @@ private:
         if (const int look = processor.activeLook(); look != seenLook)
         {
             seenLook = look;
+            if (look >= 1 && (look - 1) / 8 != shownBank)
+            {
+                shownBank = (look - 1) / 8;
+                refreshControls();
+            }
             if (look >= 1 && motionTarget.getSelectedId() != 1)
             {
                 motionTarget.setSelectedId (look + 1, juce::dontSendNotification);
@@ -971,6 +1081,12 @@ private:
         const juce::String now = juce::String ("EN COURS : ") + styleName (snap.style);
         if (now != styleNow.getText())
             styleNow.setText (now, juce::dontSendNotification);
+        const juce::String fogText = snap.fog > 0.0f ? "FUME " + juce::String (juce::roundToInt (snap.fog * 100.0f)) + " %" : juce::String();
+        if (fogText != fogNow.getText())
+        {
+            fogNow.setText (fogText, juce::dontSendNotification);
+            fogNow.setColour (juce::Label::textColourId, juce::Colour (0xff3ce08a));
+        }
     }
 
     DmxOutput& output;
@@ -981,6 +1097,13 @@ private:
 
     juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox;
     juce::OwnedArray<juce::ComboBox> lookBoxes;
+    juce::OwnedArray<juce::TextButton> bankButtons;
+    int shownBank = 0;
+    juce::ComboBox fogModeBox;
+    juce::Slider fogLevelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, fogPuffSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
+        fogEverySlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    juce::TextButton fogDropButton { "AVANT LE DROP" }, fogNowButton { "FUMEE !" };
+    juce::Label fogLabel, fogNow;
     juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE" },
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
         profilesButton { "PROFILS..." }, spreadButton { "DECALEES" };

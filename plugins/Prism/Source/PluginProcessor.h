@@ -138,6 +138,12 @@ public:
         remoteStrobeUntilMs.store (on ? juce::Time::getMillisecondCounterHiRes() + 1000.0 : 0.0);
         lightsStrobe.store (on);
     }
+    /** FUMEE (machine à fumée / hazer en DMX) : tenue au pad MIDI, ou bouffée de quelques secondes
+        (téléphone, touche H, mode SCENE). */
+    std::atomic<bool> fogHeld { false };
+    std::atomic<double> fogUntilMs { 0.0 };
+    void fogPuff (double seconds) noexcept { fogUntilMs.store (juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds); }
+    bool fogManual() const noexcept { return fogHeld.load() || juce::Time::getMillisecondCounterHiRes() < fogUntilMs.load(); }
     /** Le STROBE est-il tenu maintenant ? (éteint celui du téléphone s'il n'est plus confirmé) */
     bool strobeHeld() noexcept
     {
@@ -150,14 +156,57 @@ public:
         return lightsStrobe.load();
     }
 
+    /** Faisceaux des vraies lumières (Prism Live, page Lumières) pour la scène FAISCEAUX : écrits par la sortie DMX,
+        lus par les visuels. x = position sur le pont (0..1), angle (radians, 0 = vers le bas), ouverture, niveau 0..1. */
+    struct Beam
+    {
+        float x = 0.5f, angle = 0.0f, spread = 0.1f, level = 0.0f;
+        juce::uint32 argb = 0xffffffff;
+    };
+    static constexpr int maxBeams = 12;
+    void setBeams (const Beam* b, int n) noexcept
+    {
+        const juce::SpinLock::ScopedLockType sl (beamLock);
+        numBeams = juce::jlimit (0, maxBeams, n);
+        for (int i = 0; i < numBeams; ++i)
+            beams[(size_t) i] = b[i];
+        beamsStampMs = juce::Time::getMillisecondCounterHiRes();
+    }
+    /** Faisceaux reçus il y a moins d'une seconde (0 : pas de lumières, la scène invente les siens). */
+    int getBeams (std::array<Beam, maxBeams>& out) const noexcept
+    {
+        const juce::SpinLock::ScopedLockType sl (beamLock);
+        if (juce::Time::getMillisecondCounterHiRes() - beamsStampMs > 1000.0)
+            return 0;
+        out = beams;
+        return numBeams;
+    }
+
     // --- Contrôleur MIDI (appli autonome) : chaque action peut être apprise sur un pad / bouton ---
     enum MidiAction
     {
         midiLook1 = 0, // .. midiLook1 + 7
         midiLookOff = 8, midiLookNext, midiLookPrev, midiStrobe, midiBlackout, midiDownbeat, midiDrop, midiSetNext, midiSetPrev,
+        // ajoutées ensuite (l'ordre est celui de la sauvegarde « midimap » : toujours ajouter à la fin)
+        midiLook9,              // .. midiLook9 + 7 : LOOKS 9 à 16 (banque B)
+        midiFog = midiLook9 + 8, // FUMEE tant que le pad est tenu
+        midiBankToggle,         // passe de la banque A à la B (et retour)
         numMidiActions
     };
     static juce::String midiActionName (int action);
+    /** Joue une action comme un pad appris (Launchpad, fil des messages). */
+    void runAction (int action, bool pressed) { runMidiAction (action, pressed); }
+    /** Look (1..16) lancé par une action MIDI, 0 si l'action n'est pas un look. */
+    static int lookForAction (int action) noexcept
+    {
+        if (action >= midiLook1 && action < midiLook1 + 8)
+            return action - midiLook1 + 1;
+        if (action >= midiLook9 && action < midiLook9 + 8)
+            return action - midiLook9 + 9;
+        return 0;
+    }
+    /** Action MIDI qui lance le look (1..16). */
+    static int actionForLook (int look) noexcept { return look <= 8 ? midiLook1 + look - 1 : midiLook9 + look - 9; }
     /** Pad de chaque action : 0 = aucun, 0x100 + note, 0x200 + numéro de CC (le TAP a son propre pad : tapMidi). */
     std::array<std::atomic<int>, numMidiActions> midiActions {};
     /** Action en apprentissage (-1 = aucune) : le prochain pad frappé lui est assigné. */
@@ -230,7 +279,8 @@ public:
     /** Copie les n derniers échantillons (n <= ringSize), du plus ancien au plus récent. */
     void copyRecent (float* left, float* right, int n) const noexcept;
 
-    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, fractalScene = 10, autoScene = 11; // index dans le paramètre "scene"
+    static constexpr int imageScene = 7, retroScene = 8, textScene = 9, fractalScene = 10, bounceScene = 11, ribbonsScene = 12, beamsScene = 13,
+                         autoScene = 14; // index dans le paramètre "scene"
     static constexpr int numPalettes = 7;
     /** Scène imposée par une note MIDI (C = TUNNEL ... G = IMAGE, G# = retour au réglage, A = RETRO, A# = TEXT, B = FRACTAL) ; -1 = aucune. */
     std::atomic<int> midiScene { -1 };
@@ -267,6 +317,15 @@ public:
     juce::StringArray getTextLines() const;
     std::atomic<int> textVersion { 0 }; // change à chaque nouveau texte (la vue redessine sa texture)
 
+    // --- Message en direct (télécommande du téléphone) : affiché par-dessus tout, sans toucher aux textes préparés ---
+    static constexpr int maxMessageLength = 60;
+    /** Affiche un message pendant « seconds » secondes (0 = jusqu'à ce qu'on l'enlève) ; texte vide = l'enlever. */
+    void showMessage (const juce::String& text, double seconds);
+    juce::String getMessage() const;
+    /** Message à afficher maintenant (vide s'il n'y en a pas, ou s'il a expiré). */
+    bool messageActive() const noexcept;
+    std::atomic<int> messageVersion { 0 };
+
     // --- Caméra en direct (webcam, carte d'acquisition) : remplace les images du dossier quand CAMERA est
     //     allumé (scène IMAGE, calque). Prism Live (Windows et Mac) et le VST3 sous Windows. ---
     /** La caméra peut-elle servir ici ? (pas dans le VST3 Mac : Ableton n'a pas l'autorisation caméra ; pas à l'export) */
@@ -291,26 +350,40 @@ public:
     /** Clic sur une vignette : l'image tout de suite (et notée dans la prise vidéo). */
     void showImageNow (int index) { jumpToImage.store (index); jumpEvent.store (index); }
 
-    // --- LOOKS : 8 mises en scène mémorisées (scène, palette, effets, texte...) ---
-    // Quand le paramètre LOOK vaut 1..8, les réglages couverts viennent du look (les potards
-    // restent sur leurs valeurs « manuelles », qui reprennent la main avec LOOK = OFF).
+    // --- LOOKS : 16 mises en scène mémorisées (scène, palette, effets, texte...), en 2 banques de 8 ---
+    // Le paramètre LOOK (OFF, 1..8) choisit dans la banque du paramètre BANK (A = 1 à 8, B = 9 à 16) : les
+    // automations d'Ableton faites avec 8 looks restent valables. Quand un look est actif, les réglages
+    // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
-    static constexpr int numLooks = 8;
-    static constexpr int numLookParams = 24;
+    static constexpr int numLooks = 16, looksPerBank = 8;
+    static constexpr int numLookParams = 31;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
     /** Valeur à utiliser pour les visuels (celle du look actif si le réglage en fait partie). */
     float value (const char* id) const noexcept;
-    /** Look actif (1..8) ou 0 (OFF, ou emplacement vide). */
+    /** Valeur du réglage pour un look donné (1..16, celui-ci même s'il n'est pas actif) ; 0 = réglages manuels.
+        Sert à l'aperçu du look suivant. */
+    float valueForLook (const char* id, int look) const noexcept;
+    /** Look actif (1..16) ou 0 (OFF, ou emplacement vide). */
     int activeLook() const noexcept;
+    /** Look choisi par les paramètres BANK + LOOK (1..16, même vide) ou 0. */
+    int selectedSlot() const noexcept;
+    /** Banque affichée / jouée (0 = A, 1 = B). */
+    int currentBank() const noexcept;
+    /** Look suivant pour l'aperçu : l'étape suivante de la setlist, sinon le look rempli suivant ; 0 = aucun. */
+    int nextLook() const noexcept;
+    /** Look survolé dans l'interface (aperçu), 0 = aucun. */
+    std::atomic<int> hoverLook { 0 };
     bool hasLook (int slot) const noexcept { return slot >= 1 && slot <= numLooks && lookUsed[(size_t) slot - 1].load(); }
     float lookValue (int slot, int index) const noexcept { return looks[(size_t) slot - 1][(size_t) index].load(); }
-    /** Mémorise ce qu'on voit maintenant dans l'emplacement 1..8. */
+    /** Mémorise ce qu'on voit maintenant dans l'emplacement 1..16. */
     void storeLook (int slot);
     void clearLook (int slot);
-    /** Choisit le look (0 = OFF) comme un geste sur le paramètre : Ableton peut l'enregistrer en automation. */
+    /** Choisit le look (0 = OFF, 1..16) comme un geste sur les paramètres BANK et LOOK : Ableton peut l'enregistrer en automation. */
     void selectLook (int slot);
+    /** Change de banque (0 = A, 1 = B) ; un look actif passe au même numéro dans l'autre banque. */
+    void selectBank (int bank);
     /** Reprend la main : les réglages manuels prennent les valeurs du look actif, puis LOOK = OFF. */
     void leaveLook();
     /** Copie les looks d'un autre PRISM (export vidéo). */
@@ -334,6 +407,13 @@ private:
     void runDropCues (double ppq, int numSamples) noexcept;
     prism::DropDetector dropDetector;
     juce::CriticalSection setlistLock;
+    mutable juce::CriticalSection messageLock;
+    mutable juce::SpinLock beamLock;
+    std::array<Beam, maxBeams> beams {};
+    int numBeams = 0;
+    double beamsStampMs = -1.0e9;
+    juce::String message;
+    std::atomic<double> messageUntilMs { 0.0 }; // -1 : sans limite
     std::atomic<bool> dropRequest { false };
     std::atomic<double> remoteStrobeUntilMs { 0.0 };
     int lookBeforeDrop = -1, dropLookShown = 0;
@@ -351,6 +431,7 @@ private:
     std::array<std::atomic<bool>, numLooks> lookUsed {};
     std::array<std::atomic<float>*, numLookParams> lookRaw {};
     std::atomic<float>* lookParam = nullptr;
+    std::atomic<float>* bankParam = nullptr;
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
     std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);

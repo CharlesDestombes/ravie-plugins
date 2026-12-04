@@ -29,23 +29,35 @@ button{background:var(--tile);color:var(--fg);border:1.5px solid var(--edge);bor
 button.on{background:var(--acc);border-color:#c070ff}button.empty{color:#55555f;border-color:#24242a}
 button:active{filter:brightness(1.6)}
 #next-b{background:#1f5c3c;border-color:var(--green)}#bo.on{background:var(--red);border-color:#ff7090}
-#st.on{background:#ddd;color:#000}#drop.on{background:var(--amber);color:#000}
+#st.on{background:#ddd;color:#000}#drop.on{background:var(--amber);color:#000}#fog.on{background:#9fb6c8;color:#000}
+.bank{color:var(--dim);font-size:12px;margin:10px 0 4px}
+.msg{display:flex;gap:8px;margin-top:14px}.msg input{flex:1;min-width:0;background:var(--tile);color:var(--fg);border:1.5px solid var(--edge);border-radius:10px;font:inherit;font-size:18px;padding:0 10px;min-height:52px;text-transform:uppercase}
+.msg button{min-height:52px;font-size:16px;padding:0 12px}#msgst{color:var(--dim);font-size:12px;margin-top:4px;min-height:16px}
 .row{margin-top:8px}#err{color:var(--red);text-align:center;margin-top:10px;min-height:18px}
 </style></head><body>
 <header><div><div class="small">EN COURS</div><div id="look">-</div></div>
 <div><div class="small" id="src"></div><div id="bpm">-</div><div class="dots"><i></i><i></i><i></i><i></i></div></div></header>
 <div class="set"><div class="small" id="sett">SETLIST</div><div id="now"></div><div id="next"></div></div>
 <div class="grid g2"><button id="prev-b">&lt; PREC</button><button id="next-b">SUIVANT &gt;</button></div>
-<div class="grid g4 row" id="looks"></div>
+<div class="bank">LOOKS 1-8 (BANQUE A)</div><div class="grid g4" id="looks"></div>
+<div class="bank">LOOKS 9-16 (BANQUE B)</div><div class="grid g4" id="looksb"></div>
 <div class="grid g3 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button></div>
-<div class="grid g3 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="drop">DROP</button></div>
+<div class="grid g4 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="fog">FUMEE</button><button id="drop">DROP</button></div>
+<div class="bank">MESSAGE A L'ECRAN (ANNIVERSAIRE, DJ SUIVANT...)</div>
+<div class="msg"><input id="msg" maxlength="60" placeholder="TON MESSAGE" autocomplete="off"><button id="msg10">10 S</button><button id="msg30">30 S</button><button id="msgon">FIXE</button><button id="msgoff">X</button></div>
+<div id="msgst"></div>
 <div id="err"></div>
 <script>
 const code=new URLSearchParams(location.search).get('code')||'';
 const $=id=>document.getElementById(id);
 function act(a,n){fetch('/api/action?code='+code+'&do='+a+(n!==undefined?'&n='+n:''),{cache:'no-store'}).then(r=>{if(!r.ok)$('err').textContent='CODE REFUSE';}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE';});}
-const looks=$('looks');
-for(let i=1;i<=8;i++){const b=document.createElement('button');b.textContent=i;b.onclick=()=>act('look',i);looks.appendChild(b);}
+const looks=$('looks'),looksb=$('looksb');const lookButtons=[];
+for(let i=1;i<=16;i++){const b=document.createElement('button');b.textContent=i;b.onclick=()=>act('look',i);(i<=8?looks:looksb).appendChild(b);lookButtons.push(b);}
+$('fog').onclick=()=>act('fog');
+function say(sec){const t=$('msg').value.trim();if(!t)return;fetch('/api/message?code='+code+'&s='+sec+'&text='+encodeURIComponent(t),{cache:'no-store'}).then(r=>{$('msgst').textContent=r.ok?'AFFICHE':'CODE REFUSE';}).catch(()=>{$('msgst').textContent='PRISM INJOIGNABLE';});}
+$('msg10').onclick=()=>say(10);$('msg30').onclick=()=>say(30);$('msgon').onclick=()=>say(0);
+$('msgoff').onclick=()=>{fetch('/api/message?code='+code+'&s=0&text=',{cache:'no-store'});$('msgst').textContent='';};
+$('msg').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();say(10);$('msg').blur();}});
 $('off').onclick=()=>act('look',0);$('tap').onclick=()=>act('tap');$('down').onclick=()=>act('downbeat');
 $('bo').onclick=()=>act('blackout');$('drop').onclick=()=>act('drop');
 $('prev-b').onclick=()=>act('prev');$('next-b').onclick=()=>act('next');
@@ -59,7 +71,8 @@ function step(s){return s?('LOOK '+s.look+(s.name?'  '+s.name:'')):'';}
 function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(s=>{
 $('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF';$('bpm').textContent=s.bpm.toFixed(1);$('src').textContent=s.source;
 document.querySelectorAll('.dots i').forEach((d,i)=>{d.className=i==s.beat?(i==0?'one':'on'):'';});
-[...looks.children].forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});
+lookButtons.forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});$('fog').className=s.fog?'on':'';
+$('msgst').textContent=s.message?('A L\'ECRAN : '+s.message):($('msgst').textContent=='AFFICHE'?'':$('msgst').textContent);
 $('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('drop').className=s.drop?'on':'';
 const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
 $('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCEE'):'';
@@ -154,6 +167,8 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
             processor.holdStrobeFromRemote (n != 0);
         else if (what == "drop")
             processor.triggerDrop();
+        else if (what == "fog")
+            processor.fogPuff (5.0); // une bouffée de 5 s par appui
         else if (what == "tap")
             processor.tap();
         else if (what == "downbeat")
@@ -163,6 +178,13 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
             status = 400;
             return "{\"error\":\"action\"}";
         }
+        return "{\"ok\":true}";
+    }
+    if (path == "/api/message")
+    {
+        // Message à l'écran : s = secondes (0 = jusqu'à ce qu'on l'enlève) ; texte vide = l'enlever
+        const auto text = queryValue (query, "text").replaceCharacters ("\r\n\t", "   ");
+        processor.showMessage (text, juce::jlimit (0.0, 600.0, queryValue (query, "s").getDoubleValue()));
         return "{\"ok\":true}";
     }
     if (path == "/api/state")
@@ -185,7 +207,9 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
         json << "{\"look\":" << processor.activeLook() << ",\"used\":[" << used << "],\"bpm\":" << juce::String (processor.liveBpm.load(), 2)
              << ",\"beat\":" << (int) std::floor (std::fmod (juce::jmax (0.0, processor.livePpq.load()), 4.0)) << ",\"source\":\"" << source
              << "\",\"blackout\":" << (processor.lightsBlackout.load() ? "true" : "false") << ",\"drop\":" << (drop ? "true" : "false")
-             << ",\"pos\":" << processor.setlistPos.load() << ",\"setlist\":[" << steps << "]}";
+             << ",\"pos\":" << processor.setlistPos.load() << ",\"setlist\":[" << steps << "]"
+             << ",\"fog\":" << (processor.fogManual() ? "true" : "false")
+             << ",\"message\":\"" << jsonEscape (processor.messageActive() ? processor.getMessage() : juce::String()) << "\"}";
         return json;
     }
     status = 404;

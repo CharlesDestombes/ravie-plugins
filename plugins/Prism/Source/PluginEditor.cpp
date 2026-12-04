@@ -7,7 +7,8 @@ using namespace ravie::ui;
 namespace
 {
 constexpr int kw = 70;
-const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "AUTO" };
+const char* sceneNames[] = { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE",
+                             "RUBANS", "FAISCEAUX", "AUTO" };
 
 juce::String formatTime (double seconds)
 {
@@ -16,8 +17,8 @@ juce::String formatTime (double seconds)
 }
 } // namespace
 
-const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  A AUTO  P PALETTE  <- -> SPEED (MAJ SENS)  HAUT/BAS INTENSITY (MAJ TRAILS)  "
-                                "T TEXTE  O CALQUE  F ECRAN  M MAPPING";
+const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  X BOUNCE  R RUBANS  V FAISCEAUX  A AUTO  P PALETTE  <-> SPEED (MAJ SENS)  HAUT/BAS INTENS. (MAJ TRAILS)  "
+                                "T TEXTE  O CALQUE  F ECRAN  M MAP";
 
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
 {
@@ -72,6 +73,13 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         feedback = "TAP";
         return true;
     }
+    // Appli : H = une bouffée de FUMEE (5 s)
+    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'H')
+    {
+        p.fogPuff (5.0);
+        feedback = "FUMEE : 5 S";
+        return true;
+    }
     if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'B')
     {
         const bool on = ! p.lightsBlackout.load();
@@ -104,6 +112,9 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
     {
         case 'A': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::autoScene);
         case 'Z': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::fractalScene);
+        case 'X': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::bounceScene);
+        case 'R': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::ribbonsScene);
+        case 'V': p.midiScene.store (-1); return setIndex ("scene", PrismAudioProcessor::beamsScene);
         case 'P':
         {
             takeControl ("palette");
@@ -249,16 +260,41 @@ void ImageStrip::mouseUp (const juce::MouseEvent& e)
 }
 
 //==============================================================================
-juce::Rectangle<float> LookStrip::cellBounds (int slot) const
+juce::Rectangle<float> LookStrip::cellBounds (int cell) const
 {
-    const float gap = 6.0f, w = ((float) getWidth() - gap * (PrismAudioProcessor::numLooks - 1)) / PrismAudioProcessor::numLooks;
-    return { (float) (slot - 1) * (w + gap), 0.0f, w, (float) getHeight() };
+    constexpr int n = PrismAudioProcessor::looksPerBank;
+    const float gap = 6.0f, w = ((float) getWidth() - gap * (n - 1)) / n;
+    return { (float) (cell - 1) * (w + gap), 0.0f, w, (float) getHeight() };
 }
+
+int LookStrip::slotAt (juce::Point<float> p) const
+{
+    for (int c = 1; c <= PrismAudioProcessor::looksPerBank; ++c)
+        if (cellBounds (c).contains (p))
+            return shownBank * PrismAudioProcessor::looksPerBank + c;
+    return 0;
+}
+
+void LookStrip::mouseMove (const juce::MouseEvent& e)
+{
+    const int slot = slotAt (e.position);
+    processor.hoverLook.store (processor.hasLook (slot) ? slot : 0);
+}
+
+void LookStrip::mouseExit (const juce::MouseEvent&) { processor.hoverLook.store (0); }
 
 void LookStrip::timerCallback()
 {
+    // La banque affichée suit le look actif quand il change (pad MIDI, setlist, drop...)
+    if (const int active = processor.activeLook(); active != seenActive)
+    {
+        seenActive = active;
+        if (active > 0)
+            shownBank = (active - 1) / PrismAudioProcessor::looksPerBank;
+    }
     // On ne redessine que si quelque chose a changé (look actif, emplacements remplis, leur contenu)
     juce::String sig (processor.activeLook());
+    sig << "/" << shownBank << "/";
     for (int slot = 1; slot <= PrismAudioProcessor::numLooks; ++slot)
     {
         sig << (processor.hasLook (slot) ? "|" : "-");
@@ -279,9 +315,10 @@ void LookStrip::paint (juce::Graphics& g)
     const int active = processor.activeLook();
     const int sceneIdx = PrismAudioProcessor::lookIndex ("scene"), paletteIdx = PrismAudioProcessor::lookIndex ("palette"),
               hueIdx = PrismAudioProcessor::lookIndex ("hue");
-    for (int slot = 1; slot <= PrismAudioProcessor::numLooks; ++slot)
+    for (int c = 1; c <= PrismAudioProcessor::looksPerBank; ++c)
     {
-        auto cell = cellBounds (slot);
+        const int slot = shownBank * PrismAudioProcessor::looksPerBank + c;
+        auto cell = cellBounds (c);
         const bool used = processor.hasLook (slot), on = slot == active;
         g.setColour (on ? accentDim : panelLight);
         g.fillRect (cell);
@@ -321,10 +358,7 @@ void LookStrip::paint (juce::Graphics& g)
 
 void LookStrip::mouseUp (const juce::MouseEvent& e)
 {
-    int slot = 0;
-    for (int s = 1; s <= PrismAudioProcessor::numLooks; ++s)
-        if (cellBounds (s).contains (e.position))
-            slot = s;
+    const int slot = slotAt (e.position);
     if (slot == 0)
         return;
     if (e.mods.isPopupMenu())
@@ -497,7 +531,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
 
     autoChoice.attach (*this, s, "autobars", "AUTO EVERY");
     autoChoice.box.setTooltip ("En AUTO : changer de scene toutes les 4 a 32 mesures, ou a chaque drop (le kick revient apres un break). "
-                               "Notes MIDI : C a G = une scene, G# = retour au reglage, A = RETRO, A# = TEXT, B = FRACTAL.");
+                               "Notes MIDI : C a G = une scene, G# = retour au reglage, A = RETRO, A# = TEXT, B = FRACTAL (BOUNCE : touche X ou un LOOK).");
     paletteChoice.attach (*this, s, "palette", "PALETTE");
     sensKnob.attach (*this, s, "sens", "SENS");
     speedKnob.attach (*this, s, "speed", "SPEED");
@@ -588,6 +622,22 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     clipCutChoice.box.setTooltip ("Coupes dans le clip au rythme : saut a un autre moment du clip sur chaque KICK, chaque temps (BEAT), "
                                   "chaque mesure (BAR) ou toutes les 4 mesures. Au drop, le clip repart du debut en negatif pendant un temps.");
     tintBar.setTooltip ("Teinte : les images et les clips repeints aux couleurs de la palette (les memes que les lumieres)");
+    // COULEUR : filtres des images et clips (aussi sur le calque, jamais sur le logo)
+    styleLabel (colourLabel, "COULEUR", juce::Justification::centredLeft);
+    addAndMakeVisible (colourLabel);
+    colourFxChoice.attach (*this, s, "cfx", "FX");
+    colourFxChoice.label.setVisible (false);
+    colourFxChoice.box.setTooltip ("Filtre des images et clips. N&B : noir et blanc. SEPIA : vieux film. NEGATIF : couleurs inversees. "
+                                   "DUOTONE : ombres et clairs aux deux couleurs de la palette");
+    satBar.setTooltip ("Saturation des images et clips (0 % = gris, 100 % = normal, 200 % = couleurs poussees)");
+    contrastBar.setTooltip ("Contraste des images et clips (100 % = normal)");
+    styleLabel (blurLabel, "FLOU", juce::Justification::centredLeft);
+    addAndMakeVisible (blurLabel);
+    blurModeChoice.attach (*this, s, "blurmode", "BLUR");
+    blurModeChoice.label.setVisible (false);
+    blurModeChoice.box.setTooltip ("Flou des images et clips. MOTION : trainee de mouvement, plus longue quand la musique pousse. "
+                                   "KICK : flou radial qui aspire vers le centre sur chaque kick. BASS : flou doux qui respire avec les basses");
+    blurBar.setTooltip ("Force du flou (0 % = net)");
     blendChoice.attach (*this, s, "ovblend", "BLEND");
     blendChoice.label.setVisible (false);
     blendChoice.box.setTooltip ("Melange du calque avec la scene. BOX : dans un cadre au centre (SIZE). SCREEN : plein ecran, "
@@ -596,7 +646,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
     overlayToggle.attach (*this, s, "overlay", "OVERLAY");
     overlayToggle.button.setTooltip ("Calque : l'image en cours (ou le logo RAVIE s'il n'y a pas d'images) par-dessus les autres scenes");
-    for (auto* sl : { &overlaySize, &overlayOpacity, &tintBar })
+    for (auto* sl : { &overlaySize, &overlayOpacity, &tintBar, &satBar, &contrastBar, &blurBar })
     {
         sl->setSliderSnapsToMousePosition (false);
         sl->setMouseDragSensitivity (180);
@@ -613,6 +663,15 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     overlaySize.updateText();
     overlayOpacity.updateText();
     tintBar.updateText();
+    satAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "csat", satBar);
+    contrastAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "ccontrast", contrastBar);
+    satBar.textFromValueFunction = [] (double v) { return "SAT " + juce::String (juce::roundToInt (v * 200.0)) + " %"; };
+    contrastBar.textFromValueFunction = [] (double v) { return "CONTRAST " + juce::String (juce::roundToInt (40.0 + v * 120.0)) + " %"; };
+    satBar.updateText();
+    contrastBar.updateText();
+    blurAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "blur", blurBar);
+    blurBar.textFromValueFunction = [] (double v) { return "BLUR " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    blurBar.updateText();
     fadeBar.setSliderSnapsToMousePosition (false);
     fadeBar.setMouseDragSensitivity (180);
     fadeBar.setTextBoxIsEditable (false);
@@ -651,12 +710,43 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     lineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, "textline", lineBox);
     lineBox.setTooltip ("Quel texte afficher (textes separes par ; ). A automatiser dans Ableton pour changer de texte en cours de morceau.");
     addAndMakeVisible (lineBox);
+    bounceChoice.attach (*this, s, "bouncesrc", "BOUNCE");
+    bounceChoice.box.setTooltip ("Scene BOUNCE (touche X) : ce qui rebondit sur les bords de l'ecran. LOGO : le logo RAVIE ; "
+                                 "TEXT : le texte en cours (LIGNE) ; IMAGE : l'image, le clip ou la camera en cours (TINT la teinte). "
+                                 "Nouvelle couleur a chaque rebond, bonus quand il touche un coin, vise un coin au drop.");
 
     // Looks
     addAndMakeVisible (looks);
-    looks.setTooltip ("8 looks : une mise en scene complete (scene, palette, teinte, vitesse, trainees, image, calque, texte). "
-                      "Clic = rappeler (sur un emplacement vide : memoriser ce qu'on voit). Clic droit = memoriser, reprendre la main, effacer. "
-                      "Le parametre LOOK s'automatise dans Ableton. INTENSITY, FADE et SENS restent libres par-dessus.");
+    looks.setTooltip ("16 looks en 2 banques (A : 1 a 8, B : 9 a 16) : une mise en scene complete (scene, palette, teinte, vitesse, trainees, "
+                      "image, calque, texte, transition). Clic = rappeler (sur un emplacement vide : memoriser ce qu'on voit). "
+                      "Clic droit = memoriser, reprendre la main, effacer. Les parametres LOOK et LOOK BANK s'automatisent dans Ableton. "
+                      "INTENSITY, FADE et SENS restent libres par-dessus.");
+    for (int b = 0; b < 2; ++b)
+    {
+        auto& button = b == 0 ? bankA : bankB;
+        button.setClickingTogglesState (false);
+        button.setTooltip (b == 0 ? "Banque A : looks 1 a 8" : "Banque B : looks 9 a 16");
+        button.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        button.onClick = [this, b] { looks.showBank (b); };
+        addAndMakeVisible (button);
+    }
+    transitionChoice.attach (*this, s, "transition", "TRANSITION");
+    transitionChoice.box.setTooltip ("Passage d'un look ou d'une scene a l'autre. CUT : coupe nette. FADE BEAT / FADE BAR : fondu sur un temps / "
+                                     "une mesure, cale sur le tempo. WIPE : volet. IRIS : la nouvelle image s'ouvre depuis le centre. "
+                                     "FLASH : eclair blanc (adouci avec FLASH SAFE). Au drop, toujours une coupe nette. Memorise dans chaque look.");
+    if (processor.isLive())
+    {
+        // Aperçu du look suivant : on le voit avant de l'envoyer au projecteur
+        preview = std::make_unique<prism::VisualView> (processor, true);
+        addAndMakeVisible (*preview);
+        previewLabel.setTooltip ("Apercu : le look suivant de la setlist (sinon le look suivant), ou le look survole dans LOOKS. "
+                             "Rien n'est envoye au projecteur.");
+        previewLabel.setFont (monoFont (10.0f, true));
+        previewLabel.setColour (juce::Label::textColourId, colours::textDim);
+        previewLabel.setJustificationType (juce::Justification::centredLeft);
+        previewLabel.setMinimumHorizontalScale (0.7f);
+        addAndMakeVisible (previewLabel);
+    }
     lookOffButton.setTooltip ("Plus de look : les reglages manuels reprennent la main");
     lookEditButton.setTooltip ("Reprendre la main : les reglages prennent les valeurs du look actif, puis le look s'eteint "
                                "(pour le retoucher, puis le memoriser a nouveau par clic droit)");
@@ -664,7 +754,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     lookEditButton.onClick = [this] { processor.leaveLook(); };
     addAndMakeVisible (lookOffButton);
     addAndMakeVisible (lookEditButton);
-    lookHelp.setText ("CLIC : RAPPELER (VIDE : MEMORISER)  //  CLIC DROIT : MEMORISER, EFFACER  //  AUTOMATION : LOOK", juce::dontSendNotification);
+    lookHelp.setText ("CLIC : RAPPELER (VIDE : MEMORISER)  //  CLIC DROIT : MEMORISER, EFFACER  //  A / B : BANQUE  //  AUTOMATION : LOOK + BANK", juce::dontSendNotification);
     lookHelp.setFont (monoFont (10.0f, true));
     lookHelp.setColour (juce::Label::textColourId, colours::textDim);
     lookHelp.setMinimumHorizontalScale (0.7f);
@@ -972,8 +1062,22 @@ void PrismAudioProcessorEditor::timerCallback()
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
-                                                             &textOverToggle.button, &lineBox })
+                                                             &colourFxChoice.box, &satBar, &contrastBar, &blurModeChoice.box, &blurBar,
+                                                             &textOverToggle.button, &lineBox, &bounceChoice.box, &transitionChoice.box })
         dim (*c, manual);
+    bankA.setToggleState (looks.shownBank == 0, juce::dontSendNotification);
+    bankB.setToggleState (looks.shownBank == 1, juce::dontSendNotification);
+    if (preview != nullptr)
+    {
+        const int hover = processor.hoverLook.load(), next = preview->previewShown.load();
+        const bool fromSetlist = processor.setlistLength.load() > 0 && processor.setlistPos.load() + 1 < processor.setlistLength.load();
+        const juce::String text = hover > 0 ? "APERCU : LOOK " + juce::String (hover)
+                                  : next > 0 ? "ENSUITE : LOOK " + juce::String (next) + (fromSetlist ? " (SETLIST)" : "")
+                                             : juce::String ("ENSUITE : AUCUN LOOK");
+        if (previewLabel.getText() != text)
+            previewLabel.setText (text, juce::dontSendNotification);
+        previewLabel.setColour (juce::Label::textColourId, hover > 0 ? colours::accentBright : colours::textDim);
+    }
     lookOffButton.setEnabled (! manual);
     lookEditButton.setEnabled (! manual);
     const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
@@ -1029,6 +1133,9 @@ void PrismAudioProcessorEditor::timerCallback()
     overlaySize.setAlpha (1.0f); // la barre se grise toute seule
     overlayOpacity.setAlpha (1.0f);
     tintBar.setAlpha (1.0f);
+    satBar.setAlpha (1.0f);
+    contrastBar.setAlpha (1.0f);
+    blurBar.setAlpha (1.0f);
 }
 
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
@@ -1066,15 +1173,24 @@ void PrismAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (420);
+    viewPanel = area.removeFromTop (352); // aperçu réduit pour les lignes COULEUR et FLOU (fenêtre inchangée)
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
+        if (preview != nullptr)
+        {
+            // Aperçu du look suivant à droite (16:9), son nom dessous
+            auto side = r.removeFromRight (juce::jmin (320, r.getHeight() * 16 / 9));
+            r.removeFromRight (8);
+            previewLabel.setBounds (side.removeFromBottom (18));
+            side.removeFromBottom (2);
+            preview->setBounds (side.withSizeKeepingCentre (side.getWidth(), juce::jmin (side.getHeight(), side.getWidth() * 9 / 16)).withY (side.getY()));
+        }
         view.setBounds (r);
     }
     area.removeFromTop (10);
 
-    auto imagesRow = area.removeFromTop (186);
+    auto imagesRow = area.removeFromTop (254);
     imagesPanel = imagesRow.removeFromLeft (700);
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
@@ -1134,6 +1250,21 @@ void PrismAudioProcessorEditor::resized()
         labelled (clipSpeedChoice, 46, 96);
         labelled (clipCutChoice, 30, 96);
         tintBar.setBounds (line);
+        r.removeFromTop (8);
+        line = r.removeFromTop (26);
+        colourLabel.setBounds (line.removeFromLeft (64));
+        colourFxChoice.box.setBounds (line.removeFromLeft (110));
+        line.removeFromLeft (14);
+        const int cbw = (line.getWidth() - 10) / 2;
+        satBar.setBounds (line.removeFromLeft (cbw));
+        line.removeFromLeft (10);
+        contrastBar.setBounds (line);
+        r.removeFromTop (8);
+        line = r.removeFromTop (26);
+        blurLabel.setBounds (line.removeFromLeft (64));
+        blurModeChoice.box.setBounds (line.removeFromLeft (110));
+        line.removeFromLeft (14);
+        blurBar.setBounds (line);
     }
     area.removeFromTop (10);
 
@@ -1145,6 +1276,9 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromRight (8);
         lineBox.setBounds (r.removeFromRight (96));
         r.removeFromRight (8);
+        bounceChoice.box.setBounds (r.removeFromRight (84));
+        bounceChoice.label.setBounds (r.removeFromRight (56));
+        r.removeFromRight (6);
         textBox.setBounds (r);
     }
     textRow.removeFromLeft (10);
@@ -1164,6 +1298,11 @@ void PrismAudioProcessorEditor::resized()
         buttons.removeFromTop (4);
         lookEditButton.setBounds (buttons);
         r.removeFromRight (10);
+        auto banks = r.removeFromLeft (30);
+        bankA.setBounds (banks.removeFromTop (banks.getHeight() / 2 - 2));
+        banks.removeFromTop (4);
+        bankB.setBounds (banks);
+        r.removeFromLeft (6);
         looks.setBounds (r);
     }
     lookRow.removeFromLeft (10);
@@ -1189,9 +1328,12 @@ void PrismAudioProcessorEditor::resized()
         auto r = scenePanel.reduced (22, 8).withTrimmedTop (18);
         sceneSelector.setBounds (r.removeFromTop (72));
         r.removeFromTop (6);
-        autoChoice.setBounds (r.removeFromLeft (170));
-        r.removeFromLeft (16);
-        paletteChoice.setBounds (r.removeFromLeft (170));
+        const int cw = (r.getWidth() - 24) / 3;
+        autoChoice.setBounds (r.removeFromLeft (cw));
+        r.removeFromLeft (12);
+        paletteChoice.setBounds (r.removeFromLeft (cw));
+        r.removeFromLeft (12);
+        transitionChoice.setBounds (r);
     }
     area.removeFromLeft (10);
     constexpr int rkw = 62; // 6 potards dans REACT

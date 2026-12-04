@@ -27,6 +27,9 @@ enum Scene
     retro,
     text,
     fractal,
+    bounce,
+    ribbons,
+    beams,
     numScenes
 };
 
@@ -120,8 +123,23 @@ public:
     /** État de la sortie vidéo : 0 éteinte, 1 envoie, 2 erreur, 3 en pause (aucune vue affichée, ex. mode SCENE). */
     static std::atomic<int>& frameSinkStatus();
 
-    explicit VisualView (PrismAudioProcessor&);
+    /** preview : aperçu du look suivant (petite vue, 24 images/s, ni Spout ni mapping, ne prend pas les clics d'image). */
+    explicit VisualView (PrismAudioProcessor&, bool preview = false);
     ~VisualView() override;
+
+    /** Aperçu : le look montré (survolé, sinon le suivant ; 0 = aucun). */
+    std::atomic<int> previewShown { 0 };
+    const bool isPreview;
+
+    /** Transitions (tests) : nombre de transitions lancées, part de l'image d'avant encore visible, mode. */
+    std::atomic<int> transitionsStarted { 0 };
+    std::atomic<float> transitionShown { 0.0f };
+    std::atomic<int> transitionModeShown { 0 };
+    /** FAISCEAUX (tests) : nombre de faisceaux dessinés, et s'ils viennent des vraies lumières. */
+    std::atomic<int> beamsShown { 0 };
+    std::atomic<bool> beamsFromLights { false };
+    /** Message du téléphone affiché à la dernière image (tests). */
+    std::atomic<bool> messageShown { false };
 
     void paint (juce::Graphics&) override;
     void mouseDoubleClick (const juce::MouseEvent&) override;
@@ -178,6 +196,25 @@ private:
     void openGLContextClosing() override;
 
     void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    /** Réglage pour les visuels : celui du look actif, ou celui du look de l'aperçu. */
+    float param (const char* id) const noexcept;
+    int previewLookNow = 0;
+    // Transitions entre looks / scènes : l'image d'avant (transFbo) recouvre la nouvelle et s'efface
+    void updateTransition (int scene, int look, int w, int h, float dt);
+    void drawTransition (int w, int h);
+    juce::OpenGLFrameBuffer transFbo;
+    float transAmount = 0.0f, transBeats = 1.0f;
+    int transMode = 0, lastLookShown = -2, lastSceneShown = -1;
+    double transLastBeats = 0.0, frameBeats = 0.0;
+    // RUBANS
+    double ribbonPhase = 0.0;
+    float ribbonSwing = 0.0f;
+    // Message du téléphone (dessiné sur le fil des messages, envoyé à la carte graphique par le rendu)
+    juce::Image pendingMessageImage;
+    int pendingMessageVersion = -1, seenMessageVersion = -2, glMessageVersion = -1;
+    juce::OpenGLTexture messageTexture;
+    float messageAspect = 1.0f;
+    bool hasMessageTexture = false;
     void updateFrameSink (int w, int h);
     std::unique_ptr<FrameSink> frameSink;
     bool frameSinkFailed = false;
@@ -190,7 +227,8 @@ private:
     PrismAudioProcessor& processor;
     juce::OpenGLContext context;
     std::unique_ptr<juce::OpenGLShaderProgram> feedbackProg, postProg, tunnelProg, kaleidoProg, ringsProg, particleProg;
-    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg, fractalProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> lineProg, skyProg, lasersProg, glitchProg, imageProg, overlayProg, fractalProg, bounceProg;
+    std::unique_ptr<juce::OpenGLShaderProgram> transitionProg, ribbonsProg, beamsProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
     GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;
@@ -221,6 +259,7 @@ private:
     int numTexts = 0;          // 0 : la scène TEXT affiche le logo
     std::array<float, PrismAudioProcessor::maxTextLines> textAspects {};
     std::array<juce::OpenGLTexture, PrismAudioProcessor::maxTextLines> textTextures;
+    std::array<juce::Rectangle<float>, PrismAudioProcessor::maxTextLines> textCrops; // BOUNCE : partie non vide (coordonnées de texture)
     void drawTitle (juce::OpenGLTexture& tex, float texAspect, bool background, const std::function<void (juce::OpenGLShaderProgram&)>& common);
 
     // LASERS
@@ -249,7 +288,33 @@ private:
     void updateFractal (float dt, float speed);
     FractalState fractalState;
 
+    // BOUNCE : un logo, un texte ou une image qui rebondit sur les bords de l'écran (esprit des vieux
+    // économiseurs d'écran de lecteurs de salon), couleur nouvelle à chaque rebond, bonus dans les coins
+    struct BounceState
+    {
+        float x = 0.21f, y = -0.13f, vx = 1.0f, vy = 0.62f; // centre (hauteur d'écran = 2) ; direction (longueur sans importance)
+        float squashX = 0.0f, squashY = 0.0f;              // écrasement au rebond (dessin)
+        float cornerAge = 99.0f, cornerX = 1.0f, cornerY = 1.0f, rainbow = 0.0f, hitGlow = 0.0f;
+        int colour = 0, previousColour = 0, bouncesSinceCorner = 0;
+        bool aimCorner = false, aiming = false, aimAxisX = true; // coin à viser au prochain rebond ; trajectoire en cours vers un coin
+        double lastBeats = 0.0;
+    };
+    void updateBounce (float dt, float aspect, float halfW, float halfH, float speedParam);
+    BounceState bounceState;
+    ravie::dsp::FastRandom bounceRng { 0xB0B0CEu };
+    juce::Image bounceLogoImage;
+    juce::OpenGLTexture bounceLogoTexture;
+    juce::Rectangle<float> bounceLogoCrop;
+    /** Partie non transparente d'une image, en coordonnées de texture (0..1, y vers le haut). */
+    static juce::Rectangle<float> opaqueBounds (const juce::Image& img);
+
 public:
+    /** Le logo par défaut de BOUNCE (blanc sur fond transparent) : RΛVIE au-dessus d'un disque vinyle. */
+    static juce::Image renderBounceLogo();
+    /** BOUNCE (tests) : rebonds, coins touchés, couleur en cours (0..5), position du centre. */
+    std::atomic<int> bounceHits { 0 }, cornerHits { 0 }, bounceColourShown { 0 };
+    std::atomic<float> bounceXShown { 0.0f }, bounceYShown { 0.0f };
+
     /** FRACTAL : forme en cours (0..numFractals-1) et zoom total depuis le début, en facteurs e (tests). */
     std::atomic<int> fractalShown { -1 };
     std::atomic<double> fractalDepth { 0.0 };
