@@ -332,6 +332,113 @@ int runClipDemo (const juce::File& wavFile, const juce::File& folder, const juce
     tp.exportWindow.reset();
     return ok ? 0 : 2;
 }
+/**
+    Bande démo : PrismRender --showreel <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s]
+    Toutes les scènes deux mesures chacune, puis pause (couleur / flou), montée, drop avec un
+    changement par mesure, fond calme pour les captures et sortie sur BOUNCE.
+*/
+int runShowreel (const juce::File& wavFile, const juce::File& output, double bpm, int w, int h, int fps)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (wavFile), true));
+    if (reader == nullptr)
+    {
+        std::cout << "WAV illisible\n";
+        return 1;
+    }
+    const double rate = reader->sampleRate;
+    const auto total = reader->lengthInSamples;
+    PrismAudioProcessor tp;
+    FakePlayHead th;
+    th.bpm.store (bpm);
+    tp.setPlayHead (&th);
+    tp.setPlayConfigDetails (2, 2, rate, block);
+    tp.prepareToPlay (rate, block);
+    tp.setNonRealtime (true);
+    tp.setText ("RAVIE;PRISM;BONNE SOIREE");
+    struct Step { int bar, scene, palette, transition; float speed, trails; int textover = 0, cfx = 0; float blur = 0.0f; int blurmode = 0, bouncesrc = 0; };
+    using namespace prism;
+    // transition : 0 CUT, 1 FADE BEAT, 2 FADE BAR, 3 WIPE, 4 IRIS, 5 FLASH ; palette : RAVIE ACID ICE FIRE TOXIC MONO MULTI
+    const Step steps[] = {
+        { 0, tunnel, 0, 1, 0.35f, 0.6f },
+        { 4, tunnel, 6, 0, 0.6f, 0.6f },
+        { 6, particles, 1, 1, 0.6f, 0.6f },
+        { 8, kaleido, 6, 3, 0.6f, 0.6f },
+        { 10, scope, 4, 4, 0.6f, 0.5f },
+        { 12, terrain, 0, 1, 0.6f, 0.5f },
+        { 14, lasers, 3, 5, 0.7f, 0.5f },
+        { 16, glitch, 2, 0, 0.6f, 0.5f },
+        { 18, retro, 0, 3, 0.6f, 0.6f },
+        { 20, text, 6, 4, 0.6f, 0.5f },
+        { 22, fractal, 6, 1, 0.6f, 0.5f },
+        { 24, bounce, 0, 5, 0.6f, 0.4f },
+        { 26, ribbons, 4, 3, 0.6f, 0.6f },
+        { 28, beams, 3, 4, 0.6f, 0.5f },
+        { 30, fractal, 2, 2, 0.35f, 0.6f },
+        { 32, kaleido, 6, 1, 0.7f, 0.6f, 0, 4, 0.6f, 1 },
+        { 34, lasers, 3, 0, 0.8f, 0.5f },
+        { 35, beams, 1, 5, 0.8f, 0.5f },
+        { 36, kaleido, 6, 5, 0.8f, 0.6f },
+        { 37, glitch, 4, 0, 0.8f, 0.5f },
+        { 38, ribbons, 0, 5, 0.8f, 0.6f },
+        { 39, fractal, 3, 5, 0.8f, 0.5f },
+        { 40, tunnel, 6, 0, 0.8f, 0.6f, 1 },
+        { 41, lasers, 1, 5, 0.8f, 0.5f },
+        { 42, particles, 2, 2, 0.5f, 0.7f },
+        { 46, ribbons, 6, 2, 0.5f, 0.6f },
+        { 50, terrain, 1, 2, 0.5f, 0.6f },
+        { 54, beams, 0, 2, 0.5f, 0.6f },
+        { 58, bounce, 6, 2, 0.5f, 0.4f },
+    };
+    auto apply = [&] (const Step& s)
+    {
+        setP (tp, "transition", (float) s.transition);
+        setP (tp, "palette", (float) s.palette);
+        setP (tp, "speed", s.speed);
+        setP (tp, "trails", s.trails);
+        setP (tp, "textover", (float) s.textover);
+        setP (tp, "textline", s.scene == text ? 1.0f : (s.bar >= 40 ? 2.0f : 0.0f));
+        setP (tp, "cfx", (float) s.cfx);
+        setP (tp, "blur", s.blur);
+        setP (tp, "blurmode", (float) s.blurmode);
+        setP (tp, "bouncesrc", (float) s.bouncesrc);
+        setP (tp, "scene", (float) s.scene);
+    };
+    apply (steps[0]);
+    tp.recorder.arm (tp.getParameterIds());
+    th.playing = true;
+    const double bar = 4.0 * 60.0 / bpm;
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    size_t next = 1;
+    for (juce::int64 pos = 0; pos < total; pos += block)
+    {
+        const double t = (double) pos / rate, end = (double) total / rate;
+        while (next < std::size (steps) && t >= steps[next].bar * bar)
+            apply (steps[next++]);
+        setP (tp, "fade", (float) juce::jlimit (0.0, 1.0, juce::jmin (t / (2.0 * bar), (end - t) / (3.0 * bar))));
+        reader->read (&buf, 0, block, pos, true, true);
+        th.ppq.store (t * bpm / 60.0);
+        tp.processBlock (buf, midi);
+    }
+    th.playing = false;
+    tp.processBlock (buf, midi);
+    for (int k = 0; k < 500 && ! tp.recorder.hasTake(); ++k)
+        pump (10);
+    prism::video::openExportWindow (tp, { w, h, fps, output });
+    auto* panel = prism::video::findExportPanel (tp);
+    while (panel != nullptr && panel->getJob() != nullptr)
+    {
+        const auto st = panel->getJob()->getStatus();
+        if (st != prism::video::ExportJob::Status::running && st != prism::video::ExportJob::Status::waiting)
+            break;
+        pump (200);
+        std::cout << "\r" << panel->getJob()->framesEncoded.load() << " / " << panel->getJob()->getTotalFrames() << std::flush;
+    }
+    const bool ok = panel != nullptr && panel->getJob()->getStatus() == prism::video::ExportJob::Status::done;
+    std::cout << (ok ? "\nvideo OK : " + output.getFullPathName() : "\nECHEC : " + panel->getJob()->getError()) << "\n";
+    tp.exportWindow.reset();
+    return ok ? 0 : 2;
+}
 } // namespace
 
 int main (int argc, char* argv[])
@@ -346,6 +453,13 @@ int main (int argc, char* argv[])
                         argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
                         : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers
                         : argc > 8 && juce::String (argv[8]) == "bounce" ? (int) prism::bounce : -1);
+    }
+    if (argc >= 4 && juce::String (argv[1]) == "--showreel")
+    {
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        return runShowreel (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 140.0,
+                            argc > 7 ? juce::String (argv[5]).getIntValue() : 1920, argc > 7 ? juce::String (argv[6]).getIntValue() : 1080,
+                            argc > 7 ? juce::String (argv[7]).getIntValue() : 30);
     }
     if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
     {
