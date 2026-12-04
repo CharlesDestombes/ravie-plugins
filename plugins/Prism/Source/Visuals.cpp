@@ -1159,8 +1159,8 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
         }
         else if (b.aiming && hitX == b.aimAxisX)
             b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaiera
-        // Viser un coin : au drop, et de temps en temps (après 6 rebonds sans coin)
-        if (! corner && ! b.aiming && (b.aimCorner || (b.bouncesSinceCorner >= 6 && bounceRng.chance (0.3f))))
+        // Viser un coin : seulement au drop (sinon la trajectoire, qui passe par les coins, se répète)
+        if (! corner && ! b.aiming && b.aimCorner)
         {
             // Après un rebond sur l'axe a, le prochain bord de a est à 2 La : on choisit la pente pour que
             // l'autre axe arrive pile sur un de ses bords à ce moment-là (après 0 à 4 rebonds sur lui)
@@ -1189,6 +1189,14 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
                 b.aimAxisX = axisX;
             }
             b.aimCorner = false;
+        }
+        // Hors visée : la pente varie un peu à chaque rebond (et repart au hasard après un coin), sinon
+        // l'objet refait toujours les mêmes lignes et laisse des zones de l'écran vides
+        if (! b.aiming)
+        {
+            const float ratio = corner ? 0.45f + 1.05f * bounceRng.next01()
+                                       : juce::jlimit (0.4f, 1.7f, std::abs (b.vy / b.vx) * std::exp (0.3f * bounceRng.nextBipolar()));
+            b.vy = (b.vy >= 0.0f ? 1.0f : -1.0f) * ratio * std::abs (b.vx);
         }
     }
     if (dropThisFrame)

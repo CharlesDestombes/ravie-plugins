@@ -1086,7 +1086,9 @@ son ─────────────────────────�
   exacte. À chaque rebond : nouvelle couleur de la palette (jamais deux fois la même), petit
   écrasement contre le bord, éclat. Le logo et le texte sont blancs sur fond transparent et
   prennent la couleur ; une image garde ses couleurs (TINT la repeint) dans un cadre lumineux.
-  **Coin** : au drop, et de temps en temps après 6 rebonds sans coin, la pente est choisie au
+  Hors drop, la pente varie un peu à chaque rebond (et repart au hasard après un coin) : une
+  trajectoire qui passe par un coin se répète à l'infini, l'objet ne parcourrait pas tout l'écran.
+  **Coin** : au drop, la pente est choisie au
   rebond pour que l'autre axe arrive pile sur son bord en même temps (on ne change que le
   rapport des vitesses, la vitesse reste la même) ; un coin touché lance trois ondes et des
   rayons arc-en-ciel depuis le coin, un éclair (limité par FLASH SAFE) et le logo passe en

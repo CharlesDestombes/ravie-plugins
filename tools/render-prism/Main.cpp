@@ -1735,6 +1735,18 @@ int main (int argc, char* argv[])
         check (view.shownScene.load() == prism::bounce && hits >= 2 && colours.size() >= 3 && maxY <= 1.0f && maxX < 3.0f,
                "BOUNCE : " + juce::String (hits) + " rebonds en 6 s, " + juce::String (colours.size()) + " couleurs, x max "
                    + juce::String (maxX, 2) + ", y max " + juce::String (maxY, 2));
+        // Tout l'écran est parcouru : 4 x 3 zones, en 20 s
+        {
+            std::array<bool, 12> zones {};
+            for (int k = 0; k < 400; ++k)
+            {
+                pump (50);
+                const float zx = view.bounceXShown.load() / juce::jmax (0.1f, maxX), zy = view.bounceYShown.load() / juce::jmax (0.1f, maxY);
+                zones[(size_t) (juce::jlimit (0, 3, (int) ((zx + 1.0f) * 2.0f)) + 4 * juce::jlimit (0, 2, (int) ((zy + 1.0f) * 1.5f)))] = true;
+            }
+            const int seen = (int) std::count (zones.begin(), zones.end(), true);
+            check (seen >= 11, "BOUNCE : " + juce::String (seen) + " zones de l'ecran sur 12 parcourues en 20 s");
+        }
         // Drop : la trajectoire suivante vise un coin -> bonus
         const int corners0 = view.cornerHits.load();
         proc.dropCount.fetch_add (1);

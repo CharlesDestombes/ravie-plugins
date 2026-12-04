@@ -76,9 +76,10 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - en plein écran 1080p, l'image reste fluide (c'est la scène la plus gourmande pour la carte graphique : si ça saccade sur le PC du set, dis-le moi).
   - une ancienne session réglée sur AUTO reste sur AUTO.
 - **BOUNCE** (nouvelle scène, touche **X**) : un logo qui rebondit sur les bords de l'écran, comme l'économiseur d'écran des vieux lecteurs DVD. Le réglage **BOUNCE** du panneau TEXT choisit ce qui rebondit : **LOGO** (logo RAVIE avec un disque vinyle), **TEXT** (le texte de la LIGNE en cours) ou **IMAGE** (l'image, le clip ou la caméra en cours). Ce qu'il faut vérifier :
+  - en quelques dizaines de secondes, il passe partout sur l'écran (il ne refait pas toujours la même diagonale) ;
   - l'objet ne sort jamais de l'écran et change de couleur à chaque rebond (couleurs de la palette ; essaie MULTI) ;
   - sa vitesse suit le tempo (plus rapide à 150 BPM qu'à 120), il fait un petit bond en avant et grossit sur chaque kick ; SPEED le rend plus lent ou plus rapide ; TRAILS laisse des échos derrière lui ;
-  - au drop, il change de couleur et sa trajectoire suivante vise un coin : quand il touche le coin, des ondes et des rayons arc-en-ciel partent du coin et le logo passe en arc-en-ciel ; ça arrive aussi tout seul de temps en temps ;
+  - au drop, il change de couleur et sa trajectoire suivante vise un coin : quand il touche le coin, des ondes et des rayons arc-en-ciel partent du coin et le logo passe en arc-en-ciel ;
   - en mode TEXT avec un texte long, le texte reste lisible et a la place de voyager ; en mode IMAGE, une photo prise en hauteur s'affiche droite ;
   - BOUNCE se range dans un look (avec son réglage LOGO / TEXT / IMAGE) et passe dans le tour d'AUTO ; une ancienne session en AUTO reste en AUTO.
   - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
