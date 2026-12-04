@@ -1659,6 +1659,8 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uSat", get ("csat") * 2.0f);
         f1 (*imageProg, "uContrast", 0.4f + 1.2f * get ("ccontrast"));
         f1 (*imageProg, "uColFx", (float) juce::roundToInt (get ("cfx")));
+        f1 (*imageProg, "uBlur", get ("blur"));
+        f1 (*imageProg, "uBlurMode", (float) juce::roundToInt (get ("blurmode")));
         // Négatif du drop : seulement sur les clips
         const float strobe = (cameraOn || isClip (imageIndex)) ? clipStrobe : 0.0f;
         f1 (*imageProg, "uStrobe", strobe);

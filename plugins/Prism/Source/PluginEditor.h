@@ -164,6 +164,11 @@ private:
     ravie::ui::Choice colourFxChoice;
     juce::Slider satBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, contrastBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> satAttachment, contrastAttachment;
+    // BLUR : flou des images et clips (MOTION, KICK, BASS)
+    juce::Label blurLabel;
+    ravie::ui::Choice blurModeChoice;
+    juce::Slider blurBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> blurAttachment;
     juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Slider fadeBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment, fadeAttachment;

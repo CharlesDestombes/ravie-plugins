@@ -77,6 +77,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     number ("ccontrast", "Colour Contrast", 0.5f);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "cfx", 1 }, "Colour FX",
                                                         StringArray { "OFF", "N&B", "SEPIA", "NEGATIF", "DUOTONE" }, 0));
+    number ("blur", "Blur", 0.0f);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "blurmode", 1 }, "Blur Mode",
+                                                        StringArray { "MOTION", "KICK", "BASS" }, 0));
     return layout;
 }
 
@@ -84,7 +87,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
-    "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx"
+    "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()

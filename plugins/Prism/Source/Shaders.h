@@ -608,6 +608,7 @@ uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRo
 uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
 uniform float uTint, uStrobe; // TINT : couleurs de la palette ; négatif du drop (clips)
 uniform float uSat, uContrast, uColFx; // COULEUR
+uniform float uBlur, uBlurMode; // BLUR : 0 MOTION, 1 KICK (radial), 2 BASS (doux)
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
 
@@ -757,6 +758,15 @@ vec3 effect (sampler2D tex, float asp, float fx, vec2 p, float screenAsp)
     return col;
 }
 
+// L'image (ou le clip) avec son effet, et la transition vers la suivante
+vec3 shade (vec2 p, float screenAsp)
+{
+    vec3 a = effect (uImgA, uAspA, uFx, p, screenAsp);
+    if (uMix < 0.999)
+        return mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    return a;
+}
+
 void main()
 {
     float screenAsp = uRes.x / uRes.y;
@@ -768,10 +778,40 @@ void main()
         float h = hash (vec2 (row, floor (uTime * 30.0)));
         p.x += (h - 0.5) * uTrans * 0.25 * step (0.4, h);
     }
-    vec3 a = effect (uImgA, uAspA, uFx, p, screenAsp);
-    vec3 col = a;
-    if (uMix < 0.999)
-        col = mix (effect (uImgB, uAspB, uFxB, p, screenAsp), a, uMix);
+    vec3 col = shade (p, screenAsp);
+    // BLUR : 10 prises de vue décalées, moyennées
+    if (uBlur > 0.001)
+    {
+        vec2 step2 = vec2 (0.0);
+        float radial = 0.0, disc = 0.0;
+        if (uBlurMode < 0.5)
+        {
+            // MOTION : traînée dans une direction qui tourne lentement, plus longue quand la musique pousse
+            float ang = uTime * 0.35;
+            step2 = vec2 (cos (ang), sin (ang)) * uBlur * (0.05 + 0.08 * uMove);
+        }
+        else if (uBlurMode < 1.5)
+            radial = uBlur * (0.05 + 0.22 * uFlash);   // KICK : flou radial qui « aspire » vers le centre sur le kick
+        else
+            disc = uBlur * (0.012 + 0.045 * uBass);      // BASS : flou doux qui respire avec les basses
+        vec3 acc = col;
+        for (int i = 1; i < 10; ++i)
+        {
+            float t = float (i) / 9.0;
+            vec2 q = p;
+            if (uBlurMode < 0.5)
+                q = p + step2 * (t - 0.5);
+            else if (uBlurMode < 1.5)
+                q = p * (1.0 - radial * t);
+            else
+            {
+                float a2 = float (i) * 2.39996;            // spirale dorée
+                q = p + vec2 (cos (a2), sin (a2)) * disc * sqrt (t);
+            }
+            acc += shade (q, screenAsp);
+        }
+        col = acc / 10.0;
+    }
     // TINT : la lumière de l'image (ou du clip) repeinte avec la palette, comme les lumières DMX
     if (uTint > 0.001)
         col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.25, uTint);

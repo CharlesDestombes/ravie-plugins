@@ -597,6 +597,13 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
                                    "DUOTONE : ombres et clairs aux deux couleurs de la palette");
     satBar.setTooltip ("Saturation des images et clips (0 % = gris, 100 % = normal, 200 % = couleurs poussees)");
     contrastBar.setTooltip ("Contraste des images et clips (100 % = normal)");
+    styleLabel (blurLabel, "FLOU", juce::Justification::centredLeft);
+    addAndMakeVisible (blurLabel);
+    blurModeChoice.attach (*this, s, "blurmode", "BLUR");
+    blurModeChoice.label.setVisible (false);
+    blurModeChoice.box.setTooltip ("Flou des images et clips. MOTION : trainee de mouvement, plus longue quand la musique pousse. "
+                                   "KICK : flou radial qui aspire vers le centre sur chaque kick. BASS : flou doux qui respire avec les basses");
+    blurBar.setTooltip ("Force du flou (0 % = net)");
     blendChoice.attach (*this, s, "ovblend", "BLEND");
     blendChoice.label.setVisible (false);
     blendChoice.box.setTooltip ("Melange du calque avec la scene. BOX : dans un cadre au centre (SIZE). SCREEN : plein ecran, "
@@ -605,7 +612,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fitChoice.box.setTooltip ("COVER : l'image remplit tout l'ecran (bords coupes). FIT : l'image entiere, avec des bandes noires");
     overlayToggle.attach (*this, s, "overlay", "OVERLAY");
     overlayToggle.button.setTooltip ("Calque : l'image en cours (ou le logo RAVIE s'il n'y a pas d'images) par-dessus les autres scenes");
-    for (auto* sl : { &overlaySize, &overlayOpacity, &tintBar, &satBar, &contrastBar })
+    for (auto* sl : { &overlaySize, &overlayOpacity, &tintBar, &satBar, &contrastBar, &blurBar })
     {
         sl->setSliderSnapsToMousePosition (false);
         sl->setMouseDragSensitivity (180);
@@ -628,6 +635,9 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     contrastBar.textFromValueFunction = [] (double v) { return "CONTRAST " + juce::String (juce::roundToInt (40.0 + v * 120.0)) + " %"; };
     satBar.updateText();
     contrastBar.updateText();
+    blurAttachment = std::make_unique<juce::AudioProcessorValueTreeState::SliderAttachment> (s, "blur", blurBar);
+    blurBar.textFromValueFunction = [] (double v) { return "BLUR " + juce::String (juce::roundToInt (v * 100.0)) + " %"; };
+    blurBar.updateText();
     fadeBar.setSliderSnapsToMousePosition (false);
     fadeBar.setMouseDragSensitivity (180);
     fadeBar.setTextBoxIsEditable (false);
@@ -721,7 +731,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     addAndMakeVisible (keysLabel);
 
     startTimerHz (8);
-    setSize (1280, 1112);
+    setSize (1280, 1078);
 }
 
 PrismAudioProcessorEditor::~PrismAudioProcessorEditor()
@@ -987,7 +997,7 @@ void PrismAudioProcessorEditor::timerCallback()
                                                              &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
-                                                             &colourFxChoice.box, &satBar, &contrastBar,
+                                                             &colourFxChoice.box, &satBar, &contrastBar, &blurModeChoice.box, &blurBar,
                                                              &textOverToggle.button, &lineBox })
         dim (*c, manual);
     lookOffButton.setEnabled (! manual);
@@ -1047,6 +1057,7 @@ void PrismAudioProcessorEditor::timerCallback()
     tintBar.setAlpha (1.0f);
     satBar.setAlpha (1.0f);
     contrastBar.setAlpha (1.0f);
+    blurBar.setAlpha (1.0f);
 }
 
 void PrismAudioProcessorEditor::paint (juce::Graphics& g)
@@ -1084,7 +1095,7 @@ void PrismAudioProcessorEditor::resized()
 {
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (420);
+    viewPanel = area.removeFromTop (352); // aperçu réduit pour les lignes COULEUR et FLOU (fenêtre inchangée)
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
@@ -1092,7 +1103,7 @@ void PrismAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
-    auto imagesRow = area.removeFromTop (220);
+    auto imagesRow = area.removeFromTop (254);
     imagesPanel = imagesRow.removeFromLeft (700);
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
@@ -1161,6 +1172,12 @@ void PrismAudioProcessorEditor::resized()
         satBar.setBounds (line.removeFromLeft (cbw));
         line.removeFromLeft (10);
         contrastBar.setBounds (line);
+        r.removeFromTop (8);
+        line = r.removeFromTop (26);
+        blurLabel.setBounds (line.removeFromLeft (64));
+        blurModeChoice.box.setBounds (line.removeFromLeft (110));
+        line.removeFromLeft (14);
+        blurBar.setBounds (line);
     }
     area.removeFromTop (10);
 
