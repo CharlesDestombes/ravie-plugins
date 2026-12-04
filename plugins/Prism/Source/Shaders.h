@@ -1132,7 +1132,8 @@ void main()
         float x = vUv.x * 0.85 + vUv.y * 0.15;
         float edge = (1.0 - a) * 1.1 - 0.05;
         alpha = smoothstep (edge - 0.015, edge + 0.015, x);
-        old += vec3 (1.0) * exp (-pow ((x - edge) * 70.0, 2.0)) * 0.5;
+        float e = (x - edge) * 70.0; // pow() d'une base négative : indéfini sur certaines cartes
+        old += vec3 (1.0) * exp (-e * e) * 0.5;
     }
     gl_FragColor = vec4 (old, alpha);
 }
@@ -1175,7 +1176,8 @@ void main()
         float w = (0.004 + 0.05 * abs (twist) * (1.0 + 0.8 * uMove)) * depth;
         float d = abs (p.y - y);
         float face = smoothstep (w, w * 0.55, d) * (0.25 + 0.75 * abs (twist));
-        float edge = exp (-pow ((d - w) / (0.0025 + 0.002 * uHigh), 2.0)) * 0.9;
+        float k = (d - w) / (0.0025 + 0.002 * uHigh);
+        float edge = exp (-k * k) * 0.9;
         float glow = 0.006 * depth / (d + 0.01);
         vec3 c = ribbonColour (i);
         float shimmer = 0.75 + 0.25 * sin (x * 18.0 - t * 4.0) * uHigh;
