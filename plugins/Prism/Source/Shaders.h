@@ -1242,7 +1242,7 @@ void main()
         float width = 0.012 + along * b.z;
         float core = exp (-pow (across / width, 2.0) * 2.2);
         float fall = 1.0 / (1.0 + along * 0.9);
-        col += uBeamCol[n] * b.w * core * fall * haze * 1.1;
+        col += uBeamCol[n] * b.w * core * fall * haze * 1.5;
         // tache au sol / sur le public
         vec2 hit = o + dir * ((o.y + 0.02) / max (0.05, -dir.y));
         float spot = exp (-pow (length ((p - hit) * vec2 (1.0, 3.0)) / (0.05 + 0.3 * b.z), 2.0));

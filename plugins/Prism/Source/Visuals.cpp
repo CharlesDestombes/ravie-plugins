@@ -2177,7 +2177,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     const bool clean = scene == lasers;
     f1 (*postProg, "uAberr", clean ? 0.0f : 0.004f + 0.012f * drive.move);
     f1 (*postProg, "uClean", clean ? 1.0f : 0.0f);
-    f1 (*postProg, "uVig", scene == bounce ? 0.2f : 1.0f); // BOUNCE : l'objet doit rester visible jusque dans les coins
+    // BOUNCE : l'objet doit rester visible jusque dans les coins ; FAISCEAUX : les appareils du bord de scène aussi ;
+    // message du téléphone : lisible jusqu'à la dernière lettre
+    f1 (*postProg, "uVig", scene == bounce ? 0.2f : (scene == beams ? 0.4f : (messageShown.load() ? 0.5f : 1.0f)));
     f1 (*postProg, "uFlash", clean ? 0.35f * drive.flash : drive.flash);
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
     f1 (*postProg, "uRainbow", paletteIndex >= multiPalette && ! clean ? 1.0f : 0.0f);

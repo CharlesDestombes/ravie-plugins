@@ -35,36 +35,6 @@ namespace prism::live
 using namespace ravie::ui;
 
 /** Réglages audio : entrée (1 ou 2 canaux), sortie facultative, MIDI (pads, contrôleurs). */
-class AudioSettings : public juce::Component
-{
-public:
-    explicit AudioSettings (juce::AudioDeviceManager& dm)
-        : selector (dm, 1, 2, 0, 2, true, false, true, false)
-    {
-        help.setText ("Choisis la carte son qui recoit la sortie de la table (REC OUT / BOOTH / sortie master), "
-                      "puis les canaux d'entree. La sortie peut rester sur <aucune> : PRISM n'envoie aucun son.",
-                      juce::dontSendNotification);
-        help.setFont (monoFont (11.0f));
-        help.setColour (juce::Label::textColourId, colours::textDim);
-        help.setJustificationType (juce::Justification::topLeft);
-        addAndMakeVisible (help);
-        addAndMakeVisible (selector);
-        setSize (560, 560);
-    }
-
-    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
-    void resized() override
-    {
-        auto r = getLocalBounds().reduced (12);
-        help.setBounds (r.removeFromTop (48));
-        selector.setBounds (r);
-    }
-
-private:
-    juce::Label help;
-    juce::AudioDeviceSelectorComponent selector;
-};
-
 /** Petit vu-mètre de l'entrée, avec « PAS DE SIGNAL » si rien n'arrive depuis 3 s. */
 class InputMeter : public juce::Component
 {
@@ -106,6 +76,466 @@ private:
     float level = 0.0f;
     double lastSignal = -100.0;
     bool silent = false;
+};
+
+/** Carte son, en français : pilote, appareil d'entrée, paire d'entrées, et le vu-mètre pour vérifier.
+    (La fenêtre de JUCE, en anglais, reste accessible derrière AVANCE.) */
+class SoundCardPanel : public juce::Component, private juce::ChangeListener, private juce::Timer
+{
+public:
+    SoundCardPanel (juce::AudioDeviceManager& dm, PrismAudioProcessor* p) : deviceManager (dm), processor (p)
+    {
+        for (auto* l : { &driverLabel, &inputLabel, &channelLabel })
+        {
+            l->setFont (monoFont (11.0f, true));
+            l->setColour (juce::Label::textColourId, colours::textDim);
+            addAndMakeVisible (*l);
+        }
+        status.setFont (monoFont (11.0f));
+        status.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (status);
+        for (auto* b : { &driverBox, &inputBox, &channelBox })
+            addAndMakeVisible (*b);
+        driverBox.setTooltip ("Windows : Windows Audio convient presque toujours ; ASIO pour une carte son pro. Mac : CoreAudio.");
+        inputBox.setTooltip ("La carte son qui recoit la sortie de la table de mixage (REC OUT, BOOTH ou sortie master).");
+        channelBox.setTooltip ("Les entrees ou arrive le cable de la table (souvent 1 + 2).");
+        driverBox.onChange = [this]
+        {
+            const auto name = driverBox.getText();
+            if (name.isNotEmpty() && name != deviceManager.getCurrentAudioDeviceType())
+                deviceManager.setCurrentAudioDeviceType (name, true);
+            scan();
+            refresh();
+        };
+        inputBox.onChange = [this] { chooseInput (inputBox.getText()); };
+        channelBox.onChange = [this] { chooseChannels (channelBox.getSelectedId() - 1); };
+        addAndMakeVisible (meter);
+        deviceManager.addChangeListener (this);
+        scan();
+        refresh();
+        if (processor != nullptr)
+            startTimerHz (30);
+    }
+    ~SoundCardPanel() override
+    {
+        stopTimer();
+        deviceManager.removeChangeListener (this);
+    }
+
+    /** Une entrée est ouverte et le son arrive. */
+    bool hasSignal() const noexcept { return processor != nullptr && ! meter.isSilent(); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        auto line = [&] (juce::Label& l, juce::Component& c)
+        {
+            auto row = r.removeFromTop (30);
+            l.setBounds (row.removeFromLeft (150));
+            c.setBounds (row.reduced (0, 2));
+            r.removeFromTop (4);
+        };
+        driverLabel.setVisible (driverBox.getNumItems() > 1);
+        driverBox.setVisible (driverBox.getNumItems() > 1);
+        if (driverBox.isVisible())
+            line (driverLabel, driverBox);
+        line (inputLabel, inputBox);
+        line (channelLabel, channelBox);
+        r.removeFromTop (4);
+        if (processor != nullptr)
+        {
+            auto row = r.removeFromTop (24);
+            row.removeFromLeft (150);
+            meter.setBounds (row);
+            r.removeFromTop (6);
+        }
+        meter.setVisible (processor != nullptr);
+        status.setBounds (r);
+    }
+
+private:
+    void changeListenerCallback (juce::ChangeBroadcaster*) override { refresh(); }
+    void timerCallback() override
+    {
+        // Le vu-mètre de la barre LIVE remet la crête à zéro : on lit sans l'effacer
+        meter.update (processor->inputPeak.load(), juce::Time::getMillisecondCounterHiRes() / 1000.0);
+    }
+
+    void scan()
+    {
+        if (auto* type = deviceManager.getCurrentDeviceTypeObject())
+            type->scanForDevices();
+    }
+
+    void refresh()
+    {
+        driverBox.clear (juce::dontSendNotification);
+        int id = 1;
+        for (auto* type : deviceManager.getAvailableDeviceTypes())
+        {
+            driverBox.addItem (type->getTypeName(), id);
+            if (type->getTypeName() == deviceManager.getCurrentAudioDeviceType())
+                driverBox.setSelectedId (id, juce::dontSendNotification);
+            ++id;
+        }
+
+        const auto setup = deviceManager.getAudioDeviceSetup();
+        auto* type = deviceManager.getCurrentDeviceTypeObject();
+        inputBox.clear (juce::dontSendNotification);
+        if (type != nullptr)
+        {
+            const bool separate = type->hasSeparateInputsAndOutputs();
+            const auto names = type->getDeviceNames (separate);
+            const auto current = separate ? setup.inputDeviceName : setup.outputDeviceName;
+            for (int i = 0; i < names.size(); ++i)
+            {
+                inputBox.addItem (names[i], i + 1);
+                if (names[i] == current)
+                    inputBox.setSelectedId (i + 1, juce::dontSendNotification);
+            }
+        }
+        inputBox.setTextWhenNothingSelected (inputBox.getNumItems() == 0 ? "AUCUNE CARTE SON TROUVEE" : "CHOISIS LA CARTE SON...");
+
+        channelBox.clear (juce::dontSendNotification);
+        auto* device = deviceManager.getCurrentAudioDevice();
+        juce::String text;
+        bool ok = false;
+        if (device != nullptr)
+        {
+            const auto names = device->getInputChannelNames();
+            const auto active = device->getActiveInputChannels();
+            for (int i = 0; i < names.size(); i += 2)
+            {
+                juce::String label = "ENTREE " + juce::String (i + 1);
+                if (i + 1 < names.size())
+                    label = "ENTREES " + juce::String (i + 1) + " + " + juce::String (i + 2);
+                if (names[i].isNotEmpty() && ! names[i].containsOnly ("0123456789 "))
+                    label << "  (" << names[i] << ")";
+                channelBox.addItem (label, i / 2 + 1);
+                if (active[i] || (i + 1 < names.size() && active[i + 1]))
+                    if (channelBox.getSelectedId() == 0)
+                        channelBox.setSelectedId (i / 2 + 1, juce::dontSendNotification);
+            }
+            ok = ! active.isZero();
+            if (names.isEmpty())
+                text = "Cette carte son n'a pas d'entree : choisis celle qui recoit la table de mixage.";
+            else if (! ok)
+                text = "Aucune entree ouverte : choisis les entrees ou arrive le cable de la table.";
+            else
+                text = "OK : " + device->getName() + ", " + juce::String (juce::roundToInt (device->getCurrentSampleRate())) + " Hz. "
+                       "Lance un morceau : la barre doit bouger. PRISM n'envoie aucun son vers les enceintes.";
+        }
+        else
+            text = error.isNotEmpty() ? "La carte son ne s'ouvre pas : " + error : juce::String ("Choisis la carte son qui recoit la table de mixage.");
+        channelBox.setTextWhenNothingSelected (device == nullptr ? "-" : "CHOISIS LES ENTREES...");
+        status.setText (text, juce::dontSendNotification);
+        status.setColour (juce::Label::textColourId, ok ? colours::text : juce::Colour (0xffffb020));
+        resized();
+    }
+
+    void chooseInput (const juce::String& name)
+    {
+        auto* type = deviceManager.getCurrentDeviceTypeObject();
+        if (type == nullptr || name.isEmpty())
+            return;
+        auto setup = deviceManager.getAudioDeviceSetup();
+        setup.inputDeviceName = name;
+        if (! type->hasSeparateInputsAndOutputs())
+            setup.outputDeviceName = name; // ASIO : entrée et sortie sur le même appareil
+        setup.useDefaultInputChannels = true;
+        error = deviceManager.setAudioDeviceSetup (setup, true);
+        refresh();
+    }
+
+    void chooseChannels (int pair)
+    {
+        auto* device = deviceManager.getCurrentAudioDevice();
+        if (device == nullptr || pair < 0)
+            return;
+        const int n = device->getInputChannelNames().size();
+        auto setup = deviceManager.getAudioDeviceSetup();
+        setup.useDefaultInputChannels = false;
+        setup.inputChannels.clear();
+        setup.inputChannels.setRange (pair * 2, juce::jmin (2, n - pair * 2), true);
+        error = deviceManager.setAudioDeviceSetup (setup, true);
+        refresh();
+    }
+
+    juce::AudioDeviceManager& deviceManager;
+    PrismAudioProcessor* processor;
+    juce::Label driverLabel { {}, "PILOTE" }, inputLabel { {}, "CARTE SON" }, channelLabel { {}, "ENTREES" }, status;
+    juce::ComboBox driverBox, inputBox, channelBox;
+    InputMeter meter;
+    juce::String error;
+};
+
+/** Fenêtre « Entrée audio » : la carte son en français ; AVANCE ouvre les réglages complets de JUCE (en anglais). */
+class AudioSettings : public juce::Component
+{
+public:
+    AudioSettings (juce::AudioDeviceManager& dm, PrismAudioProcessor* p) : card (dm, p), selector (dm, 1, 2, 0, 2, true, false, true, false)
+    {
+        help.setText ("Choisis la carte son qui recoit la sortie de la table (REC OUT / BOOTH / sortie master), "
+                      "puis les entrees ou arrive le cable. PRISM n'envoie aucun son.",
+                      juce::dontSendNotification);
+        help.setFont (monoFont (11.0f));
+        help.setColour (juce::Label::textColourId, colours::textDim);
+        help.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (help);
+        addAndMakeVisible (card);
+        advanced.setClickingTogglesState (true);
+        advanced.setColour (juce::TextButton::buttonColourId, colours::panelLight);
+        advanced.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        advanced.setColour (juce::TextButton::textColourOffId, colours::text);
+        advanced.setTooltip ("Frequence d'echantillonnage, taille du tampon, sortie... (fenetre de JUCE, en anglais)");
+        advanced.onClick = [this]
+        {
+            selector.setVisible (advanced.getToggleState());
+            setSize (580, advanced.getToggleState() ? 760 : 330);
+        };
+        addAndMakeVisible (advanced);
+        addChildComponent (selector);
+        setSize (580, 330);
+    }
+
+    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12);
+        help.setBounds (r.removeFromTop (40));
+        card.setBounds (r.removeFromTop (230));
+        advanced.setBounds (r.removeFromTop (26).removeFromLeft (260));
+        r.removeFromTop (8);
+        selector.setBounds (r);
+    }
+
+private:
+    juce::Label help;
+    SoundCardPanel card;
+    juce::TextButton advanced { "AVANCE (EN ANGLAIS)..." };
+    juce::AudioDeviceSelectorComponent selector;
+};
+
+/** Premier lancement : un assistant en français, étape par étape (carte son, tempo, écran, lumières). */
+class FirstRunWizard : public juce::Component, private juce::Timer
+{
+public:
+    FirstRunWizard (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, prism::lights::DmxOutput* d, LiveActions a,
+                    std::function<void()> finished)
+        : processor (p), deviceManager (dm), dmx (d), card (dm, &p), actions (std::move (a)), onFinished (std::move (finished))
+    {
+        title.setFont (monoFont (18.0f, true));
+        title.setColour (juce::Label::textColourId, colours::highlight);
+        body.setFont (monoFont (12.0f));
+        body.setColour (juce::Label::textColourId, colours::text);
+        body.setJustificationType (juce::Justification::topLeft);
+        stepLabel.setFont (monoFont (11.0f, true));
+        stepLabel.setColour (juce::Label::textColourId, colours::textDim);
+        for (auto* l : { &title, &body, &stepLabel })
+            addAndMakeVisible (*l);
+        addChildComponent (card);
+        for (auto* b : { &backButton, &nextButton, &manualButton, &autoButton, &linkButton, &lightsButton })
+        {
+            b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
+            b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
+            b->setColour (juce::TextButton::textColourOffId, colours::text);
+            b->setColour (juce::TextButton::textColourOnId, colours::highlight);
+            b->setWantsKeyboardFocus (false);
+            addChildComponent (*b);
+        }
+        nextButton.setColour (juce::TextButton::buttonColourId, colours::accent);
+        backButton.onClick = [this] { show (step - 1); };
+        nextButton.onClick = [this]
+        {
+            if (step == numSteps - 1)
+                finish();
+            else
+                show (step + 1);
+        };
+        manualButton.onClick = [this] { processor.liveSource.store (PrismAudioProcessor::sourceManual); updateTempo(); };
+        autoButton.onClick = [this] { processor.liveSource.store (PrismAudioProcessor::sourceAudio); updateTempo(); };
+        linkButton.onClick = [this] { processor.liveSource.store (PrismAudioProcessor::sourceLink); updateTempo(); };
+        lightsButton.onClick = [this] { if (actions.openLights) actions.openLights(); };
+        setSize (640, 460);
+        show (0);
+        startTimerHz (4);
+    }
+    ~FirstRunWizard() override
+    {
+        stopTimer();
+        if (! done && onFinished)
+            onFinished(); // fermé par la croix : on ne le remontre pas au prochain lancement
+    }
+
+    static constexpr int numSteps = 6;
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        // Points des étapes
+        auto dots = getLocalBounds().reduced (20).removeFromTop (12).removeFromRight (numSteps * 18);
+        for (int i = 0; i < numSteps; ++i)
+        {
+            g.setColour (i == step ? colours::accentBright : (i < step ? colours::accent : colours::outlineStrong));
+            g.fillEllipse (dots.removeFromLeft (18).toFloat().withSizeKeepingCentre (9.0f, 9.0f));
+        }
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (20);
+        stepLabel.setBounds (r.removeFromTop (14));
+        title.setBounds (r.removeFromTop (34));
+        r.removeFromTop (4);
+        auto bottom = r.removeFromBottom (32);
+        backButton.setBounds (bottom.removeFromLeft (140));
+        nextButton.setBounds (bottom.removeFromRight (200));
+        r.removeFromBottom (12);
+        if (step == 1)
+        {
+            body.setBounds (r.removeFromTop (60));
+            card.setBounds (r);
+        }
+        else if (step == 2)
+        {
+            body.setBounds (r.removeFromTop (190));
+            auto row = r.removeFromTop (40);
+            const int w = (row.getWidth() - 20) / 3;
+            manualButton.setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (10);
+            autoButton.setBounds (row.removeFromLeft (w));
+            row.removeFromLeft (10);
+            linkButton.setBounds (row);
+        }
+        else if (step == 4)
+        {
+            body.setBounds (r.withTrimmedBottom (50));
+            lightsButton.setBounds (r.removeFromBottom (36).removeFromLeft (220));
+        }
+        else
+            body.setBounds (r);
+    }
+
+private:
+    void show (int s)
+    {
+        step = juce::jlimit (0, numSteps - 1, s);
+        static const char* titles[] = { "BIENVENUE DANS PRISM LIVE", "1. LE SON DE LA TABLE", "2. LE TEMPO", "3. LE VIDEOPROJECTEUR",
+                                        "4. LUMIERES ET CONTROLEUR", "C'EST PRET !" };
+        title.setText (titles[step], juce::dontSendNotification);
+        stepLabel.setText (step == 0 ? juce::String ("PREMIER LANCEMENT") : "ETAPE " + juce::String (step) + " SUR " + juce::String (numSteps - 2),
+                           juce::dontSendNotification);
+        if (step == numSteps - 1)
+            stepLabel.setText ("TERMINE", juce::dontSendNotification);
+        card.setVisible (step == 1);
+        for (auto* b : { &manualButton, &autoButton, &linkButton })
+            b->setVisible (step == 2);
+        lightsButton.setVisible (step == 4);
+        backButton.setVisible (step > 0);
+        nextButton.setVisible (true);
+        nextButton.setButtonText (step == 0 ? "COMMENCER" : (step == numSteps - 1 ? "C'EST PARTI !" : "SUIVANT"));
+        updateText();
+        resized();
+        repaint();
+    }
+
+    void updateTempo()
+    {
+        const int src = processor.liveSource.load();
+        manualButton.setToggleState (src == PrismAudioProcessor::sourceManual, juce::dontSendNotification);
+        autoButton.setToggleState (src == PrismAudioProcessor::sourceAudio, juce::dontSendNotification);
+        linkButton.setToggleState (src == PrismAudioProcessor::sourceLink, juce::dontSendNotification);
+    }
+
+    void updateText()
+    {
+        juce::String t;
+        switch (step)
+        {
+            case 0:
+                t = "PRISM ecoute la musique de la table de mixage et fait danser l'image du videoprojecteur "
+                    "(et les lumieres, si tu as un boitier DMX) en rythme.\n\n"
+                    "En 4 etapes, on verifie que tout est branche :\n"
+                    "  1. le son de la table\n  2. le tempo\n  3. le videoprojecteur\n  4. les lumieres et le controleur\n\n"
+                    "Tu pourras tout changer plus tard (bouton VERIF de la barre du haut).";
+                break;
+            case 1:
+                t = "Branche la sortie de la table (REC OUT, BOOTH ou master) sur l'entree de la carte son. "
+                    "Choisis-la ci-dessous, puis lance un morceau : la barre doit bouger.";
+                break;
+            case 2:
+            {
+                updateTempo();
+                const int src = processor.liveSource.load();
+                t = "D'ou vient le tempo (pour caler les images et les lumieres sur les temps) ?\n\n"
+                    "MANUEL : tu tapes le tempo sur TAP (ou la barre d'espace), ou tu le regles a la main.\n"
+                    "AUTO : PRISM le trouve tout seul dans le son. Ideal avec des vinyles.\n"
+                    "LINK : Ableton Link (rekordbox, Ableton, Traktor sur le meme reseau) donne le tempo exact.\n\n";
+                t << "CHOIX ACTUEL : " << (src == PrismAudioProcessor::sourceAudio ? "AUTO" : (src == PrismAudioProcessor::sourceLink ? "LINK" : "MANUEL"));
+                break;
+            }
+            case 3:
+            {
+                const int screens = juce::Desktop::getInstance().getDisplays().displays.size();
+                t = screens > 1 ? "Videoprojecteur detecte : " + juce::String (screens) + " ecrans.\n\n"
+                                : juce::String ("Un seul ecran pour l'instant : branche le videoprojecteur (HDMI) et "
+                                                "regle l'ordinateur en ecran ETENDU (pas en duplication).\n\n");
+                t << "Pour envoyer l'image : bouton PLEIN ECRAN de PRISM, puis choisis l'ecran du projecteur. "
+                     "Echap pour en sortir.\n\n"
+                     "Le projecteur est de biais ou l'image deborde ? Touche M en plein ecran : tu tires les 4 coins "
+                     "pour la caler sur le mur.";
+                break;
+            }
+            case 4:
+            {
+                t = "LUMIERES : avec un boitier Enttec DMX USB Pro, ouvre LUMIERES, choisis le port et ajoute tes projecteurs, "
+                    "lyres, lasers et machine a fumee. Sans boitier, un simulateur montre ce qu'elles feraient.\n\n"
+                    "CONTROLEUR : ";
+                auto* lp = prism::live::LaunchpadS::instance();
+                if (lp != nullptr && lp->isConnected())
+                    t << lp->getDeviceName() << " branche : il est pret, sans rien regler (rangees du haut = LOOKS).";
+                else
+                    t << "un Launchpad S se configure tout seul des qu'il est branche. Un autre controleur : page MIDI, bouton APPRENDRE.";
+                t << "\n\nTELEPHONE : bouton TELEPHONE de la barre du haut, scanne le QR code (meme wifi).";
+                break;
+            }
+            default:
+            {
+                t = "Tout est pret. Resume :\n\n";
+                for (auto& line : runChecks (processor, &deviceManager, dmx))
+                    t << (line.level == 0 ? "OK     " : (line.level == 1 ? "A VOIR " : "PROBLEME ")) << line.name << " : " << line.value << "\n";
+                break;
+            }
+        }
+        body.setText (t, juce::dontSendNotification);
+    }
+
+    void timerCallback() override
+    {
+        if (step == 2 || step == 3 || step == 4)
+            updateText();
+    }
+
+    void finish()
+    {
+        done = true;
+        if (onFinished)
+            onFinished();
+        if (auto* w = findParentComponentOfClass<juce::DialogWindow>())
+            w->exitModalState (0);
+    }
+
+    PrismAudioProcessor& processor;
+    juce::AudioDeviceManager& deviceManager;
+    prism::lights::DmxOutput* dmx;
+    SoundCardPanel card;
+    LiveActions actions;
+    std::function<void()> onFinished;
+    juce::Label title, body, stepLabel;
+    juce::TextButton backButton { "PRECEDENT" }, nextButton { "SUIVANT" }, manualButton { "MANUEL / TAP" }, autoButton { "AUTO (DANS LE SON)" },
+        linkButton { "LINK" }, lightsButton { "OUVRIR LUMIERES..." };
+    int step = 0;
+    bool done = false;
 };
 
 /** Pads MIDI : une ligne par action (TAP, LOOKS, STROBE, BLACKOUT...), avec apprentissage. */
@@ -585,7 +1015,7 @@ public:
     void showAudioSettings()
     {
         juce::DialogWindow::LaunchOptions o;
-        o.content.setOwned (new AudioSettings (deviceManager));
+        o.content.setOwned (new AudioSettings (deviceManager, &processor));
         o.dialogTitle = "PRISM LIVE - Entree audio";
         o.dialogBackgroundColour = colours::panel;
         o.escapeKeyTriggersCloseButton = true;
@@ -1180,7 +1610,9 @@ public:
         // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours
         auto* device = holder->deviceManager.getCurrentAudioDevice();
         const bool noInput = device == nullptr || device->getActiveInputChannels().isZero();
-        if (noInput || appProperties.getUserSettings()->getBoolValue ("checkAtStartup", true))
+        if (! appProperties.getUserSettings()->getBoolValue ("wizardDone", false))
+            juce::MessageManager::callAsync ([this] { showWizard(); }); // premier lancement : l'assistant
+        else if (noInput || appProperties.getUserSettings()->getBoolValue ("checkAtStartup", true))
             juce::MessageManager::callAsync ([this] { showCheck(); });
 
         // Pas d'économiseur d'écran ni de mise en veille de l'écran pendant le set
@@ -1230,6 +1662,7 @@ private:
         a.openAudio = [this] { if (window != nullptr) if (auto* c = window->getContent()) c->getBar().showAudioSettings(); };
         a.openLights = [this] { openLights(); };
         a.openSetlist = [this] { if (auto* p = proc()) showSetlistEditor (*p); };
+        a.openWizard = [this] { juce::MessageManager::callAsync ([this] { showWizard(); }); };
         a.leaveStage = [this] { juce::MessageManager::callAsync ([this] { toggleStage(); }); };
         return a;
     }
@@ -1252,6 +1685,25 @@ private:
         if (p == nullptr || content == nullptr || dmx == nullptr)
             return;
         content->setStageMode (! content->isStageMode(), [this, p] { return createStagePanel (*p, holder->deviceManager, *dmx, actions()); });
+    }
+
+    void showWizard()
+    {
+        auto* p = proc();
+        if (p == nullptr || holder == nullptr)
+            return;
+        juce::DialogWindow::LaunchOptions o;
+        o.content.setOwned (new FirstRunWizard (*p, holder->deviceManager, dmx.get(), actions(), [this]
+        {
+            appProperties.getUserSettings()->setValue ("wizardDone", true);
+            appProperties.saveIfNeeded();
+        }));
+        o.dialogTitle = "PRISM LIVE - Bienvenue";
+        o.dialogBackgroundColour = colours::panel;
+        o.escapeKeyTriggersCloseButton = true;
+        o.useNativeTitleBar = true;
+        o.resizable = false;
+        o.launchAsync();
     }
 
     void showCheck()

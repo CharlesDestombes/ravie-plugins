@@ -42,8 +42,10 @@ Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas 
 
 Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charleys, énergie, tempo).
 
+> **Premier lancement** : un assistant en français s'ouvre (carte son avec vu-mètre, tempo, vidéoprojecteur, lumières et contrôleur, puis un résumé). Il ne revient plus ensuite ; le bouton **ASSISTANT...** de la page VERIF le rouvre.
+
 1. Branche une sortie de la table (REC, BOOTH ou une sortie ligne libre) sur l'entrée de ta carte son.
-2. Clique **ENTREE AUDIO...**, choisis la carte son et coche le ou les canaux d'entrée utilisés. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
+2. Clique **ENTREE AUDIO...** : la fenêtre est maintenant en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
 3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
 4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
    - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT).
@@ -66,7 +68,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ## 4. Les visuels
 
-- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL, **X** pour BOUNCE. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
+- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL, **X** pour BOUNCE, **R** pour RUBANS, **V** pour FAISCEAUX. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
 - **FRACTAL** (nouvelle scène) : on plonge sans fin dans une forme fractale (ensemble de Julia). Ce qu'il faut vérifier :
   - le zoom ne s'arrête jamais et ne devient jamais flou ou « pixelisé », même après plusieurs minutes (la boucle est exacte : l'image redevient identique à elle-même un cran plus loin) ;
   - aucun saut visible pendant le zoom, hors changement de forme ;
@@ -83,6 +85,9 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - en mode TEXT avec un texte long, le texte reste lisible et a la place de voyager ; en mode IMAGE, une photo prise en hauteur s'affiche droite ;
   - BOUNCE se range dans un look (avec son réglage LOGO / TEXT / IMAGE) et passe dans le tour d'AUTO ; une ancienne session en AUTO reste en AUTO.
   - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
+- **RUBANS** (nouvelle scène, touche **R**) : des rubans de lumière ondulent en rythme, gonflent avec les basses et se resserrent au drop. Ils prennent les couleurs de la palette ; TRAILS allonge les traînées.
+- **FAISCEAUX** (nouvelle scène, touche **V**) : des faisceaux de lumière dans la fumée. **Avec des lumières DMX déclarées** (page Lumières), chaque faisceau suit un vrai appareil : position sur le pont, angle des lyres (pan), couleur et niveau, strobe compris. Sans lumières, la scène invente 6 faisceaux qui balaient en rythme. À vérifier : bouger une lyre (TESTER, ou trajectoire CERCLE) et voir le faisceau correspondant bouger à l'écran.
+- **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **CUT** coupe net ; **FADE BEAT** fondu sur un temps (par défaut) ; **FADE BAR** sur une mesure ; **WIPE** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop de la page DROPS (détecté ou lancé à la main), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
@@ -116,17 +121,19 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **Espace** : TAP ; **Entrée** : TEMPS 1 ;
   - **T** : texte ;
   - **O** : calque (logo) ;
+  - **R** : RUBANS ; **V** : FAISCEAUX ; **H** : une bouffée de fumée de 5 s (Prism Live) ;
   - **F** : plein écran ;
   - **M** : mapping ;
   - **B** : blackout des lumières (aussi depuis la fenêtre Lumières) ;
   - **N** : setlist, étape suivante (MAJ+N : précédente) ;
   - **F2** : mode SCENE (entrer et sortir) ;
   - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en plein écran.
-- **LOOKS** : un look mémorise l'ensemble des réglages visuels.
+- **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : les boutons **A** (1 à 8) et **B** (9 à 16) à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
   - Clic droit : mémoriser à nouveau ou effacer.
   - **OFF** reprend la main.
+  - **Aperçu** (Prism Live, à droite du panneau VISUAL) : l'image du look suivant (l'étape suivante de la setlist, sinon le look suivant), ou du look **survolé** par la souris dans la rangée LOOKS. Rien ne part au projecteur : on vérifie avant d'envoyer.
 - **FLASH SAFE** (panneau STAGE, activé par défaut) : jamais plus de 3 flashs de lumière par seconde, pour les visuels comme pour les lumières DMX. Laisse-le activé en public : c'est une protection contre les crises d'épilepsie photosensible.
 
 ### Setlist (enchaînement de looks)
@@ -139,21 +146,21 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros boutons contrastés :
 - le look en cours en très grand, le BPM et les temps de la mesure (le « 1 » en rouge) ;
 - la setlist : étape en cours, la suivante en orange, et les gros boutons **< PREC** et **SUIVANT >** ;
-- les 8 LOOKS et OFF (un look vide est grisé) ;
-- **BLACKOUT**, **STROBE** (tant que tu appuies), **DROP**, **TAP**, **TEMPS 1** ;
+- les 16 LOOKS sur 2 rangées et OFF (un look vide est grisé), avec à droite l'**aperçu** du look suivant ;
+- **BLACKOUT**, **STROBE** et **FUMEE** (tant que tu appuies), **DROP**, **TAP**, **TEMPS 1** ;
 - en bas, l'état : son, DMX, FLASH SAFE, drops.
 
 **QUITTER** (ou F2) revient à l'interface complète. Tous les raccourcis clavier restent actifs dans ce mode.
 
 > SPOUT : en mode SCENE, l'aperçu des visuels est arrêté. Si l'image part en Spout sans plein écran ouvert, elle se met en pause (le bouton affiche **SPOUT : PAUSE**, la ligne d'état du mode SCENE le rappelle). Ouvre le plein écran (touche F) pour qu'elle reparte.
 
-> Pas d'aperçu du look suivant sur le portable avant de l'envoyer au projecteur : il faudrait un deuxième rendu des visuels. Le mode SCENE affiche son nom, pas son image.
 
 ### Télécommande sur téléphone
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
 2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
-3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 8 LOOKS, OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé) et DROP. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
+   - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
 
@@ -244,6 +251,17 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 
 Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux du public ou ne tape dans un obstacle.
 
+### 6.6 Machine à fumée / hazer
+
+1. **AJOUTER** un appareil de type **FUMEE**, profil **MACHINE A FUMEE 1 CH** (débit) ou **HAZER 2 CH** (débit + ventilateur), à l'adresse réglée sur la machine. Vérifie le nombre de canaux dans sa notice : sinon crée un profil perso avec les rôles FUMEE et VENTILATEUR.
+2. Ligne **FUMEE** de la page Lumières :
+   - **AUTO** : une bouffée toutes les N secondes (TOUTES LES), de N secondes (S/BOUFFEE), au DEBIT choisi ; avec **AVANT LE DROP**, une grosse bouffée part pendant le break (DROP PRET) et s'arrête quand le drop tombe : le drop arrive dans la fumée ;
+   - **A LA MAIN** : seulement quand tu le demandes ; **OFF** : jamais.
+3. À la main : bouton **FUMEE !** (tenu), pad MIDI FUMEE (tenu), bouton FUMEE du mode SCENE (tenu) et du téléphone (5 s), touche **H** (5 s).
+4. BLACKOUT coupe aussi la fumée. Le simulateur dessine un nuage quand la machine fume.
+
+> Une machine à fumée met souvent quelques minutes à chauffer : la fumée ne sort pas tant que son voyant « prêt » n'est pas allumé.
+
 ---
 
 ## 7. Le contrôleur MIDI (pads)
@@ -251,7 +269,7 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
 1. Branche le contrôleur. Dans **ENTREE AUDIO...**, coche-le dans la liste des entrées MIDI.
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
-   - Les actions : TAP, LOOK 1 à 8, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT.
+   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B.
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
    - **NOTES NON APPRISES = SCENES** (en haut de la page, éteint par défaut) : allumé, une note qui n'est apprise nulle part choisit une scène, comme dans Ableton (C à G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour au réglage). Laisse-le éteint avec un contrôleur DJ : ses boutons (play, cue, hot cues) envoient aussi des notes. Choisir un LOOK reprend toujours la main sur une scène imposée par une note.
@@ -261,6 +279,25 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
    - un **LOOK** vide est ignoré ;
    - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés.
 5. Quand tu frappes un pad, le bouton MIDI... affiche l'action reçue pendant un instant.
+
+### 7.1 Mode Launchpad S (sans rien apprendre)
+
+Branche le **Novation Launchpad S** (marche aussi avec le Launchpad et le Launchpad Mini de 1re et 2e génération ; pas les MK2 / Pro / X / Mini MK3, qui parlent un autre langage). Il s'allume tout seul et devient la console de Prism. Dans la page **MIDI...**, le bouton du haut à droite affiche **MODE LAUNCHPAD : LAUNCHPAD S PRET** ; un clic l'éteint (le Launchpad redevient un contrôleur ordinaire, à apprendre).
+
+| Rangée | Pads |
+|---|---|
+| 1 | LOOKS 1 à 8, aux couleurs de leur palette (le look actif brille fort, vide = éteint) |
+| 2 | LOOKS 9 à 16 |
+| 3 | LOOK OFF, LOOK PRECEDENT, LOOK SUIVANT, -, -, -, SETLIST PRECEDENT, SETLIST SUIVANT |
+| 4 | Scènes TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE |
+| 5 | Scènes RETRO, TEXT, FRACTAL, BOUNCE, RUBANS, FAISCEAUX, AUTO |
+| 6 | Les 7 palettes, puis TEXTE par-dessus |
+| 7 | Les 6 transitions (CUT, FADE BEAT, FADE BAR, WIPE, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
+| 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1 |
+| Ronds du haut | Les 4 temps de la mesure (le 1 en rouge), puis DROP PRET qui clignote pendant le break (appui = drop) |
+| Ronds de droite | INTENSITY comme un fader : en haut 100 %, en bas 12 % |
+
+Une scène, une palette ou une transition choisie pendant un look reprend la main à partir du look (comme le clavier). Le Launchpad S n'a que du rouge, du vert et leurs mélanges (ambre, jaune, orange) : les couleurs des looks sont rapprochées (bleu et cyan deviennent verts).
 
 ---
 
@@ -286,6 +323,7 @@ Clique **DROPS...** dans la barre LIVE.
 ## 9. Checklist du jour du test
 
 **Installation et son**
+- [ ] Premier lancement : l'assistant en français s'ouvre ; la carte son se choisit dans ses menus et le vu-mètre bouge ; il ne revient pas au lancement suivant (ASSISTANT... dans VERIF le rouvre).
 - [ ] Prism Live se lance et affiche la page VERIFICATION. Le pare-feu est autorisé.
 - [ ] ENTREE AUDIO : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
 
@@ -315,6 +353,15 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
 - [ ] Mode SCENE (F2) : lisible de loin, les boutons LOOK, BLACKOUT et STROBE répondent ; Espace, Entrée, B, N marchent, et F2 ressort du mode SCENE.
 - [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde. Strobe tenu puis wifi du téléphone coupé : le strobe s'arrête en une seconde.
+
+**Nouveautés (16 looks, transitions, fumée, Launchpad, téléphone)**
+- [ ] 16 looks : mémoriser un look en banque B (bouton B, puis clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
+- [ ] Aperçu : il montre le look suivant de la setlist ; en survolant un look de la rangée, il montre celui-là.
+- [ ] TRANSITION : FADE BEAT et FADE BAR fondent en rythme, IRIS et WIPE s'ouvrent, CUT coupe net ; au drop, toujours une coupe nette.
+- [ ] RUBANS et FAISCEAUX en plein écran 1080p : fluides. FAISCEAUX avec les lyres branchées : chaque faisceau suit sa lyre.
+- [ ] Fumée : FUMEE ! tenu fait fumer la machine ; AUTO lance une bouffée toutes les N secondes ; pendant un break (DROP PRET), la bouffée part et s'arrête au drop ; BLACKOUT coupe.
+- [ ] Launchpad S : les LOOKS s'allument à leurs couleurs, chaque rangée répond, STROBE et FUMEE n'agissent que tenus, les ronds de droite règlent INTENSITY, les ronds du haut battent la mesure. MODE LAUNCHPAD éteint : il redevient un contrôleur à apprendre.
+- [ ] Téléphone : MESSAGE « TEST » 10 S s'affiche sur le projecteur puis disparaît ; FIXE reste jusqu'à X.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).

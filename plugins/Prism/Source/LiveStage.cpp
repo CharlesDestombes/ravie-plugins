@@ -4,6 +4,7 @@
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
+#include "LaunchpadS.h"
 #include "DmxOutput.h"
 #include "Visuals.h"
 #include "PluginProcessor.h"
@@ -540,7 +541,7 @@ public:
                std::function<void (bool)> setAtStart)
         : processor (p), deviceManager (dm), dmx (d), actions (std::move (a)), setShowAtStart (std::move (setAtStart))
     {
-        for (auto* b : { &audioButton, &lightsButton, &goButton })
+        for (auto* b : { &audioButton, &lightsButton, &wizardButton, &goButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
             b->setColour (juce::TextButton::textColourOffId, colours::text);
@@ -549,6 +550,8 @@ public:
         goButton.setColour (juce::TextButton::buttonColourId, colours::accent);
         audioButton.onClick = [this] { if (actions.openAudio) actions.openAudio(); };
         lightsButton.onClick = [this] { if (actions.openLights) actions.openLights(); };
+        wizardButton.onClick = [this] { if (actions.openWizard) actions.openWizard(); };
+        wizardButton.setVisible (actions.openWizard != nullptr);
         goButton.onClick = [this]
         {
             if (auto* w = findParentComponentOfClass<juce::DialogWindow>())
@@ -593,6 +596,8 @@ public:
         audioButton.setBounds (bottom.removeFromLeft (150));
         bottom.removeFromLeft (8);
         lightsButton.setBounds (bottom.removeFromLeft (130));
+        bottom.removeFromLeft (8);
+        wizardButton.setBounds (bottom.removeFromLeft (110));
         goButton.setBounds (bottom.removeFromRight (160));
         r.removeFromBottom (10);
         startButton.setBounds (r.removeFromBottom (26));
@@ -618,7 +623,7 @@ private:
     LiveActions actions;
     std::function<void (bool)> setShowAtStart;
     std::vector<CheckLine> lines;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, goButton { "C'EST PARTI" };
+    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, wizardButton { "ASSISTANT..." }, goButton { "C'EST PARTI" };
     juce::ToggleButton startButton { "AFFICHER A CHAQUE DEMARRAGE" };
 };
 
@@ -891,6 +896,8 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         int pads = p.tapMidi.load() != 0 ? 1 : 0;
         for (const auto& a : p.midiActions)
             pads += a.load() != 0 ? 1 : 0;
+        if (auto* lp = LaunchpadS::instance(); lp != nullptr && lp->isConnected())
+            enabled.add (lp->getDeviceName() + " (MODE LAUNCHPAD)");
         l.value = (enabled.isEmpty() ? juce::String ("AUCUN ACTIVE") : enabled.joinIntoString (", ")) + "  -  " + juce::String (pads)
                   + " PAD(S) APPRIS";
         l.level = enabled.isEmpty() ? 1 : 0;
