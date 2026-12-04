@@ -66,7 +66,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ## 4. Les visuels
 
-- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
+- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL, **X** pour BOUNCE. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
 - **FRACTAL** (nouvelle scène) : on plonge sans fin dans une forme fractale (ensemble de Julia). Ce qu'il faut vérifier :
   - le zoom ne s'arrête jamais et ne devient jamais flou ou « pixelisé », même après plusieurs minutes (la boucle est exacte : l'image redevient identique à elle-même un cran plus loin) ;
   - aucun saut visible pendant le zoom, hors changement de forme ;
@@ -75,6 +75,14 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - SPEED règle la vitesse du zoom, TRAILS laisse des traînées dans le sens du zoom ; FRACTAL se range dans un look comme les autres scènes et passe dans le tour d'AUTO ;
   - en plein écran 1080p, l'image reste fluide (c'est la scène la plus gourmande pour la carte graphique : si ça saccade sur le PC du set, dis-le moi).
   - une ancienne session réglée sur AUTO reste sur AUTO.
+- **BOUNCE** (nouvelle scène, touche **X**) : un logo qui rebondit sur les bords de l'écran, comme l'économiseur d'écran des vieux lecteurs DVD. Le réglage **BOUNCE** du panneau TEXT choisit ce qui rebondit : **LOGO** (logo RAVIE avec un disque vinyle), **TEXT** (le texte de la LIGNE en cours) ou **IMAGE** (l'image, le clip ou la caméra en cours). Ce qu'il faut vérifier :
+  - en quelques dizaines de secondes, il passe partout sur l'écran (il ne refait pas toujours la même diagonale) ;
+  - l'objet ne sort jamais de l'écran et change de couleur à chaque rebond (couleurs de la palette ; essaie MULTI) ;
+  - sa vitesse suit le tempo (plus rapide à 150 BPM qu'à 120), il fait un petit bond en avant et grossit sur chaque kick ; SPEED le rend plus lent ou plus rapide ; TRAILS laisse des échos derrière lui ;
+  - au drop, il change de couleur et sa trajectoire suivante vise un coin : quand il touche le coin, des ondes et des rayons arc-en-ciel partent du coin et le logo passe en arc-en-ciel ;
+  - en mode TEXT avec un texte long, le texte reste lisible et a la place de voyager ; en mode IMAGE, une photo prise en hauteur s'affiche droite ;
+  - BOUNCE se range dans un look (avec son réglage LOGO / TEXT / IMAGE) et passe dans le tour d'AUTO ; une ancienne session en AUTO reste en AUTO.
+  - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop de la page DROPS (détecté ou lancé à la main), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
@@ -102,7 +110,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **Mac** : la première fois, macOS demande l'autorisation d'utiliser la caméra. Si tu as refusé : Réglages Système > Confidentialité et sécurité > Caméra > RAVIE Prism Live.
   - Dans le VST3 (Ableton), la caméra marche sous Windows seulement. L'export MP4 ne contient pas la caméra (il montre les images du dossier à la place).
 - **Raccourcis clavier** (ils marchent partout dans la fenêtre principale, mode SCENE compris) :
-  - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
+  - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **X** : scène BOUNCE ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
   - flèches gauche / droite : SPEED (avec MAJ : SENS) ;
   - flèches haut / bas : INTENSITY (avec MAJ : TRAILS) ;
   - **Espace** : TAP ; **Entrée** : TEMPS 1 ;

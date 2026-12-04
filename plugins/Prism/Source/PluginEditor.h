@@ -179,6 +179,7 @@ private:
     juce::TextEditor textBox;
     ravie::ui::Toggle textOverToggle;
     juce::ComboBox lineBox;
+    ravie::ui::Choice bounceChoice; // BOUNCE : logo, texte ou image qui rebondit
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lineAttachment;
 
     // Looks

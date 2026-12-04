@@ -6,6 +6,7 @@
 // Les index de scènes du paramètre « scene » et ceux des visuels doivent rester alignés
 static_assert (PrismAudioProcessor::imageScene == prism::image && PrismAudioProcessor::retroScene == prism::retro
                && PrismAudioProcessor::textScene == prism::text && PrismAudioProcessor::fractalScene == prism::fractal
+               && PrismAudioProcessor::bounceScene == prism::bounce
                && PrismAudioProcessor::autoScene == prism::numScenes, "scenes : PluginProcessor.h et Visuals.h ne correspondent plus");
 
 using namespace juce::gl;
@@ -325,6 +326,8 @@ VisualView::VisualView (PrismAudioProcessor& p) : processor (p)
     setOpaque (true);
     // Logo pour GLITCH (dessiné ici, sur le fil des messages ; envoyé à la carte graphique plus tard)
     logoImage = renderTitle (juce::String (juce::CharPointer_UTF8 ("R\xce\x9bVIE")));
+    bounceLogoImage = renderBounceLogo();
+    bounceLogoCrop = opaqueBounds (bounceLogoImage);
     timerCallback();
     startTimerHz (10);
     context.setRenderer (this);
@@ -379,6 +382,57 @@ juce::Image VisualView::renderTitle (const juce::String& text)
             g.drawSingleLineText (juce::String::charToString (ch), juce::roundToInt (lx), juce::roundToInt (baseline));
     }
     return img;
+}
+
+juce::Image VisualView::renderBounceLogo()
+{
+    // Logo maison dans l'esprit des économiseurs d'écran de salon (sans en copier un) : le mot RΛVIE
+    // penché, au-dessus d'un disque vinyle vu de biais (sillons et étiquette)
+    constexpr int width = 1024, height = 600;
+    juce::Image img (juce::Image::ARGB, width, height, true);
+    juce::Graphics g (img);
+    g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
+    const auto title = renderTitle (juce::String (juce::CharPointer_UTF8 ("R\xce\x9bVIE")));
+    const auto crop = opaqueBounds (title);
+    // partie utile du titre (en pixels), mise à l'échelle sur la largeur du logo, penchée vers la droite
+    const float tx = crop.getX() * (float) title.getWidth(), tw = crop.getWidth() * (float) title.getWidth();
+    const float ty = (1.0f - crop.getBottom()) * (float) title.getHeight(), th = crop.getHeight() * (float) title.getHeight();
+    const float scale = 900.0f / tw;
+    const float shear = -0.22f;
+    g.drawImageTransformed (title, juce::AffineTransform::translation (-tx - tw * 0.5f, -ty - th)
+                                       .sheared (shear, 0.0f)
+                                       .scaled (scale)
+                                       .translated ((float) width * 0.5f, 40.0f + th * scale));
+    // Disque : anneaux en pair-impair (sillons transparents), trou au centre
+    juce::Path disc;
+    disc.setUsingNonZeroWinding (false);
+    const float cx = (float) width * 0.5f, cy = 40.0f + th * scale + 120.0f, rx = 400.0f, ry = 92.0f;
+    for (float k : { 1.0f, 0.93f, 0.89f, 0.78f, 0.74f, 0.62f, 0.58f, 0.13f })
+        disc.addEllipse (cx - rx * k, cy - ry * k, 2.0f * rx * k, 2.0f * ry * k);
+    g.setColour (juce::Colours::white);
+    g.fillPath (disc);
+    return img;
+}
+
+juce::Rectangle<float> VisualView::opaqueBounds (const juce::Image& img)
+{
+    const int w = img.getWidth(), h = img.getHeight();
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    const juce::Image::BitmapData bd (img, juce::Image::BitmapData::readOnly);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            if (bd.getPixelColour (x, y).getAlpha() > 24)
+            {
+                x0 = juce::jmin (x0, x);
+                x1 = juce::jmax (x1, x);
+                y0 = juce::jmin (y0, y);
+                y1 = juce::jmax (y1, y);
+            }
+    if (x1 < 0 || w == 0 || h == 0)
+        return { 0.0f, 0.0f, 1.0f, 1.0f };
+    // y vers le haut (texture OpenGL) : la ligne 0 de l'image est en haut
+    return juce::Rectangle<float>::leftTopRightBottom ((float) x0 / (float) w, 1.0f - (float) (y1 + 1) / (float) h,
+                                                       (float) (x1 + 1) / (float) w, 1.0f - (float) y0 / (float) h);
 }
 
 void VisualView::timerCallback()
@@ -545,7 +599,9 @@ void VisualView::newOpenGLContextCreated()
     imageProg = makeProgram (shaders::quadVertex, shaders::imageFragment);
     overlayProg = makeProgram (shaders::quadVertex, shaders::overlayFragment);
     fractalProg = makeProgram (shaders::quadVertex, shaders::fractalFragment);
+    bounceProg = makeProgram (shaders::quadVertex, shaders::bounceFragment);
     logoTexture.loadImage (logoImage);
+    bounceLogoTexture.loadImage (bounceLogoImage);
     glTextVersion = -1;
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
@@ -576,9 +632,11 @@ void VisualView::openGLContextClosing()
     imageProg.reset();
     overlayProg.reset();
     fractalProg.reset();
+    bounceProg.reset();
     gpuImages.clear();
     seenImageVersion = -1;
     logoTexture.release();
+    bounceLogoTexture.release();
     for (auto& t : textTextures)
         t.release();
     exportFbo.release();
@@ -1042,6 +1100,122 @@ void VisualView::updateFractal (float dt, float speed)
     fractalDepth.store (fractalDepth.load() + dt * fs.zoomSpeed);
 }
 
+void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH, float speed)
+{
+    auto& b = bounceState;
+    // Vitesse calée sur le tempo (distance par temps), poussée par le kick ; la direction ne change qu'aux rebonds
+    double dBeats = drive.beats - b.lastBeats;
+    if (dBeats < 0.0 || dBeats > 1.0)
+        dBeats = dt * 2.0;
+    b.lastBeats = drive.beats;
+    const float dist = (float) dBeats * 0.24f * speed * (1.0f + 1.4f * drive.move);
+    const float len = std::sqrt (b.vx * b.vx + b.vy * b.vy);
+    b.x += b.vx / len * dist;
+    b.y += b.vy / len * dist;
+
+    const float lx = juce::jmax (0.02f, aspect - halfW), ly = juce::jmax (0.02f, 1.0f - halfH);
+    // Rebond en miroir (le dépassement repart dans l'autre sens) : la trajectoire reste exacte
+    auto reflect = [] (float& pos, float& vel, float limit)
+    {
+        if ((pos > limit && vel > 0.0f) || (pos < -limit && vel < 0.0f))
+        {
+            const float wall = pos > 0.0f ? limit : -limit;
+            pos = juce::jlimit (-limit, limit, 2.0f * wall - pos);
+            vel = -vel;
+            return true;
+        }
+        pos = juce::jlimit (-limit - 0.05f, limit + 0.05f, pos); // fenêtre redimensionnée : on revient dans l'écran
+        return false;
+    };
+    const bool hitX = reflect (b.x, b.vx, lx), hitY = reflect (b.y, b.vy, ly);
+    constexpr float near = 0.035f;
+    const bool corner = (hitX && (hitY || std::abs (b.y) > ly - near)) || (hitY && std::abs (b.x) > lx - near);
+
+    if ((hitX || hitY) && ! (corner && b.cornerAge < 0.4f)) // le 2e bord d'un coin ne compte pas pour un 2e rebond
+    {
+        bounceHits.fetch_add (1);
+        b.previousColour = b.colour;
+        b.colour = (b.colour + 1 + (int) (bounceRng.nextInt() % 4u)) % 6; // jamais deux fois la même couleur
+        b.hitGlow = 1.0f;
+        if (hitX) b.squashX = 1.0f;
+        if (hitY) b.squashY = 1.0f;
+        ++b.bouncesSinceCorner;
+        if (corner)
+        {
+            cornerHits.fetch_add (1);
+            b.cornerAge = 0.0f;
+            b.cornerX = b.x > 0.0f ? aspect : -aspect;
+            b.cornerY = b.y > 0.0f ? 1.0f : -1.0f;
+            b.bouncesSinceCorner = 0;
+            b.aiming = false;
+            // Éclair du bonus (FLASH SAFE : au plus 3 par seconde, comme le kick)
+            const bool safe = processor.value ("safe") > 0.5f;
+            if (! safe || drive.time - drive.lastFlash >= 0.34)
+            {
+                drive.flash = juce::jmax (drive.flash, safe ? 0.45f : 0.8f);
+                drive.lastFlash = drive.time;
+                flashCount.fetch_add (1);
+            }
+        }
+        else if (b.aiming && hitX == b.aimAxisX)
+            b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaiera
+        // Viser un coin : seulement au drop (sinon la trajectoire, qui passe par les coins, se répète)
+        if (! corner && ! b.aiming && b.aimCorner)
+        {
+            // Après un rebond sur l'axe a, le prochain bord de a est à 2 La : on choisit la pente pour que
+            // l'autre axe arrive pile sur un de ses bords à ce moment-là (après 0 à 4 rebonds sur lui)
+            const bool axisX = hitX;
+            const float la = axisX ? lx : ly, lb = axisX ? ly : lx;
+            float& va = axisX ? b.vx : b.vy;
+            float& vb = axisX ? b.vy : b.vx;
+            const float pb = axisX ? b.y : b.x;
+            const float s = vb >= 0.0f ? 1.0f : -1.0f;
+            const float ratio0 = std::abs (vb) / std::abs (va);
+            float best = -1.0f, bestScore = 1.0e9f;
+            for (int m = 0; m < 5; ++m)
+            {
+                const float r = ((float) (2 * m + 1) * lb - s * pb) / (2.0f * la);
+                const float score = std::abs (std::log (juce::jmax (1.0e-4f, r) / ratio0));
+                if (r > 0.3f && r < 2.6f && score < bestScore)
+                {
+                    best = r;
+                    bestScore = score;
+                }
+            }
+            if (best > 0.0f)
+            {
+                vb = s * best * std::abs (va);
+                b.aiming = true;
+                b.aimAxisX = axisX;
+            }
+            b.aimCorner = false;
+        }
+        // Hors visée : la pente varie un peu à chaque rebond (et repart au hasard après un coin), sinon
+        // l'objet refait toujours les mêmes lignes et laisse des zones de l'écran vides
+        if (! b.aiming)
+        {
+            const float ratio = corner ? 0.45f + 1.05f * bounceRng.next01()
+                                       : juce::jlimit (0.4f, 1.7f, std::abs (b.vy / b.vx) * std::exp (0.3f * bounceRng.nextBipolar()));
+            b.vy = (b.vy >= 0.0f ? 1.0f : -1.0f) * ratio * std::abs (b.vx);
+        }
+    }
+    if (dropThisFrame)
+    {
+        b.aimCorner = true; // au drop, la prochaine trajectoire vise un coin
+        b.hitGlow = 1.0f;
+        b.previousColour = b.colour;
+        b.colour = (b.colour + 3) % 6;
+    }
+    b.squashX *= std::exp (-dt / 0.09f);
+    b.squashY *= std::exp (-dt / 0.09f);
+    b.hitGlow *= std::exp (-dt / 0.25f);
+    b.cornerAge = juce::jmin (99.0f, b.cornerAge + dt);
+    b.rainbow = juce::jlimit (0.0f, 1.0f, 1.0f - (b.cornerAge - 1.4f) / 0.8f);
+    bounceColourShown.store (b.colour);
+    bounceXShown.store (b.x);
+    bounceYShown.store (b.y);
+}
+
 int VisualView::chooseScene()
 {
     const int midi = processor.midiScene.load();
@@ -1367,6 +1541,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
                 {
                     textTextures[(size_t) i].loadImage (pendingTexts[(size_t) i]);
                     textAspects[(size_t) i] = (float) pendingTexts[(size_t) i].getWidth() / (float) pendingTexts[(size_t) i].getHeight();
+                    textCrops[(size_t) i] = opaqueBounds (pendingTexts[(size_t) i]);
                 }
                 else
                     textTextures[(size_t) i].release();
@@ -1473,6 +1648,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
                 }
                 break;
             case retro: fade = 0.72f + 0.24f * trails; zoom = 1.0f; break;  // échos des traits, façon vieil écran
+            case bounce: fade = 0.88f * trails; zoom = 1.0f; break; // échos du logo derrière lui
             case fractal: fade = 0.45f * trails; zoom = 1.0f + 0.004f + 0.01f * drive.move; break; // traînées dans le sens du zoom
             default: fade = 0.35f * trails; zoom = 1.0f + 0.01f * drive.move; break;
         }
@@ -1619,6 +1795,62 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*fractalProg, "uFold", (float) fractalPresets()[(size_t) fs.preset].fold);
         drawQuad (*fractalProg);
     }
+    else if (scene == bounce && bounceProg != nullptr)
+    {
+        // Source : LOGO (le logo maison), TEXT (le texte en cours, sinon le logo) ou IMAGE (image, clip ou caméra, sinon le logo)
+        const int src = juce::roundToInt (get ("bouncesrc"));
+        juce::OpenGLTexture* tex = &bounceLogoTexture;
+        GpuImage* img = nullptr;
+        auto crop = bounceLogoCrop;
+        float texAsp = (float) bounceLogoImage.getWidth() / (float) bounceLogoImage.getHeight();
+        float baseHalf = 0.2f;
+        if (src == 1 && hasText)
+        {
+            tex = &textTextures[(size_t) textIndex];
+            crop = textCrops[(size_t) textIndex];
+            texAsp = textAspects[(size_t) textIndex];
+            baseHalf = 0.13f;
+        }
+        else if (src == 2)
+            if ((img = sourceFor (glImages.empty() ? -1 : juce::jlimit (0, (int) glImages.size() - 1, imageIndex))) != nullptr)
+            {
+                crop = { 0.0f, 0.0f, 1.0f, 1.0f };
+                texAsp = img->aspect;
+                baseHalf = 0.3f;
+            }
+        const float contentAsp = texAsp * crop.getWidth() / juce::jmax (0.01f, crop.getHeight());
+        float halfH = baseHalf, halfW = baseHalf * contentAsp;
+        if (halfW > 0.42f * aspect) // texte long : il garde de la place pour voyager
+        {
+            halfW = 0.42f * aspect;
+            halfH = halfW / contentAsp;
+        }
+        updateBounce (dt, aspect, halfW, halfH, speed);
+        const auto& bs = bounceState;
+        const juce::Colour cols[6] = { pal.c1, pal.c2, pal.c3, pal.c1.interpolatedWith (pal.c2, 0.5f),
+                                       pal.c2.interpolatedWith (pal.c3, 0.5f), pal.c3.interpolatedWith (pal.c1, 0.5f) };
+        // Kick : le logo grossit un peu ; rebond : écrasé contre le bord
+        const float pulse = 1.0f + 0.1f * drive.move;
+        const float sx = pulse * (1.0f - 0.16f * bs.squashX + 0.07f * bs.squashY);
+        const float sy = pulse * (1.0f - 0.16f * bs.squashY + 0.07f * bs.squashX);
+        glBlendEquation (GL_MAX);
+        bounceProg->use();
+        common (*bounceProg);
+        glActiveTexture (GL_TEXTURE0);
+        if (img != nullptr) img->texture->bind(); else tex->bind();
+        juce::OpenGLShaderProgram::Uniform (*bounceProg, "uImg").set (0);
+        juce::OpenGLShaderProgram::Uniform (*bounceProg, "uPos").set (bs.x, bs.y);
+        juce::OpenGLShaderProgram::Uniform (*bounceProg, "uHalf").set (halfW * sx, halfH * sy);
+        juce::OpenGLShaderProgram::Uniform (*bounceProg, "uCrop").set (crop.getX(), crop.getY(), crop.getRight(), crop.getBottom());
+        c3 (*bounceProg, "uColour", cols[bs.colour % 6]);
+        f1 (*bounceProg, "uMode", img != nullptr ? 1.0f : 0.0f);
+        f1 (*bounceProg, "uTintAmt", 0.2f + 0.8f * get ("tint"));
+        f1 (*bounceProg, "uRainbow", bs.rainbow);
+        juce::OpenGLShaderProgram::Uniform (*bounceProg, "uCorner").set (bs.cornerX, bs.cornerY);
+        f1 (*bounceProg, "uCornerAge", bs.cornerAge);
+        f1 (*bounceProg, "uHitGlow", bs.hitGlow);
+        drawQuad (*bounceProg);
+    }
     else if (scene == retro)
     {
         glBlendEquation (GL_FUNC_ADD);
@@ -1746,6 +1978,7 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     const bool clean = scene == lasers;
     f1 (*postProg, "uAberr", clean ? 0.0f : 0.004f + 0.012f * drive.move);
     f1 (*postProg, "uClean", clean ? 1.0f : 0.0f);
+    f1 (*postProg, "uVig", scene == bounce ? 0.2f : 1.0f); // BOUNCE : l'objet doit rester visible jusque dans les coins
     f1 (*postProg, "uFlash", clean ? 0.35f * drive.flash : drive.flash);
     f1 (*postProg, "uTime", (float) std::fmod (drive.time, 1000.0));
     f1 (*postProg, "uRainbow", paletteIndex >= multiPalette && ! clean ? 1.0f : 0.0f);

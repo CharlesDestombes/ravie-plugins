@@ -62,6 +62,7 @@ uniform float uMapActive;        // coin sélectionné (0..3)
 // Réaction par bandes (BANDS) et transition de drop
 uniform float uBandFx, uLow, uMidE, uHighE, uDropFx, uSafe;
 uniform float uClean; // 1 = image nette (LASERS) : pas de lignes d'écran
+uniform float uVig;   // force de la vignette (BOUNCE : faible, l'objet doit rester visible dans les coins)
 
 // Rotation de teinte autour de l'axe des gris
 vec3 hueRotate (vec3 c, float a)
@@ -122,7 +123,7 @@ void main()
         col += ring * (uSafe > 0.5 ? 0.35 : 0.8) * vec3 (1.0);
     }
     vec2 q = (uv - 0.5) * vec2 (uRes.x / uRes.y, 1.0);
-    col *= smoothstep (1.25, 0.35, length (q));
+    col *= mix (1.0, smoothstep (1.25, 0.35, length (q)), uVig);
     col *= 0.94 + 0.06 * (1.0 - uClean) * sin (uv.y * uRes.y * 1.5708);
     float grain = fract (sin (dot (uv * uRes + uTime * 61.0, vec2 (12.9898, 78.233))) * 43758.5453);
     col += (grain - 0.5) * 0.025;
@@ -995,6 +996,107 @@ void main()
     }
     else
         gl_FragColor = vec4 (rgb, c.a) * uOpacity;     // prémultiplié (SCREEN : ajouté sans dépasser le blanc)
+}
+)";
+
+// --- BOUNCE : un logo / texte / image qui rebondit sur les bords de l'écran -----------------
+// Le logo et le texte sont blancs sur fond transparent : ils prennent la couleur du rebond (uColour).
+// Une image garde ses couleurs (teintée par TINT) dans un cadre lumineux. Bonus de coin : ondes et
+// rayons arc-en-ciel qui partent du coin touché, logo arc-en-ciel pendant deux secondes.
+inline const char* bounceFragment = R"(
+varying vec2 vUv;
+uniform vec2 uRes;
+uniform float uTime, uMove, uFlash, uGain;
+uniform vec3 uCol1, uCol2, uCol3;
+uniform sampler2D uImg;
+uniform vec2 uPos, uHalf;        // centre et demi-taille (unités : hauteur d'écran = 2)
+uniform vec4 uCrop;              // partie utile de la texture (x0, y0, x1, y1)
+uniform vec3 uColour;            // couleur du rebond
+uniform float uMode;             // 0 : logo / texte (blanc) ; 1 : image
+uniform float uTintAmt;          // image : part de la couleur de la palette
+uniform float uRainbow;          // bonus de coin : 1 -> 0
+uniform vec2 uCorner;            // coin touché
+uniform float uCornerAge;        // secondes depuis le coin
+uniform float uHitGlow;          // éclat bref à chaque rebond
+
+vec3 hue3 (float h) { return clamp (abs (fract (h + vec3 (0.0, 0.6667, 0.3333)) * 6.0 - 3.0) - 1.0, 0.0, 1.0); }
+
+float alphaAt (vec2 uv)
+{
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return 0.0;
+    return texture2D (uImg, uv).a;
+}
+
+void main()
+{
+    float asp = uRes.x / uRes.y;
+    vec2 p = (vUv - 0.5) * 2.0 * vec2 (asp, 1.0);
+    vec2 local = (p - uPos) / uHalf;          // -1..1 dans le cadre de l'objet
+    vec2 uv = mix (uCrop.xy, uCrop.zw, local * 0.5 + 0.5);
+    vec3 col = vec3 (0.0);
+
+    // Couleur du moment : celle du rebond, ou l'arc-en-ciel du bonus de coin (qui défile en travers du logo)
+    vec3 tint = mix (uColour, hue3 (uTime * 0.9 + local.x * 0.25 - local.y * 0.15), clamp (uRainbow, 0.0, 1.0));
+    float boost = 1.0 + 0.45 * uFlash + 0.35 * uHitGlow;
+
+    if (uMode < 0.5)
+    {
+        float a = alphaAt (uv);
+        // Halo : l'alpha autour du point (8 directions, deux distances), plus large sur le kick
+        vec2 perUnit = (uCrop.zw - uCrop.xy) / (2.0 * uHalf); // une unité d'écran en coordonnées de texture
+        float r = 0.012 + 0.012 * uMove + 0.01 * uHitGlow;
+        float halo = 0.0;
+        for (int i = 0; i < 8; ++i)
+        {
+            float ang = float (i) * 0.7854;
+            vec2 o = vec2 (cos (ang), sin (ang)) * r * perUnit;
+            halo += alphaAt (uv + o);
+            halo += alphaAt (uv + o * 2.6) * 0.5;
+        }
+        halo /= 12.0;
+        col = tint * a * boost + tint * halo * (0.35 + 0.4 * uMove) * (1.0 - a);
+    }
+    else
+    {
+        vec2 q = abs (local);
+        if (q.x <= 1.0 && q.y <= 1.0)
+        {
+            vec3 img = texture2D (uImg, uv).rgb;
+            float lum = dot (img, vec3 (0.299, 0.587, 0.114));
+            col = mix (img, tint * lum * 1.35, uTintAmt) * boost;
+            // liseré de la couleur du rebond
+            float edge = smoothstep (0.94, 0.995, max (q.x, q.y));
+            col = mix (col, tint * 1.2, edge * 0.85);
+        }
+        else
+        {
+            vec2 d = max (q - 1.0, 0.0) * uHalf;
+            col = tint * exp (-length (d) * (28.0 - 12.0 * uMove)) * (0.45 + 0.4 * uHitGlow);
+        }
+    }
+
+    // Bonus de coin : trois ondes et des rayons qui partent du coin
+    if (uCornerAge < 2.5)
+    {
+        vec2 dc = p - uCorner;
+        float rr = length (dc);
+        float fade = 1.0 - uCornerAge / 2.5;
+        float bonus = 0.0;
+        for (int k = 0; k < 3; ++k)
+        {
+            float R = uCornerAge * 2.4 - float (k) * 0.28;
+            if (R > 0.0)
+            {
+                float x = (rr - R) / (0.025 + 0.02 * R);
+                bonus += exp (-x * x) * (1.0 - float (k) * 0.25);
+            }
+        }
+        float ang = atan (dc.y, dc.x);
+        float rays = pow (abs (sin (ang * 9.0 + uCornerAge * 3.0)), 30.0) * exp (-rr * 0.9) * smoothstep (0.0, 0.25, uCornerAge * 2.0);
+        vec3 bc = hue3 (ang * 0.4 + rr * 0.5 - uCornerAge);
+        col += bc * (bonus * 0.9 + rays * 0.6) * fade * fade;
+    }
+    gl_FragColor = vec4 (col * uGain * 1.25, 1.0);
 }
 )";
 } // namespace prism::shaders
