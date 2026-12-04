@@ -1869,6 +1869,82 @@ int main (int argc, char* argv[])
         shots = capture ("prism-clip-mask-fractal.png") && shots;
         check (shots, "captures des clips (KALEIDO, GLITCH + TINT, calque SCREEN sur LASERS, MASK sur FRACTAL)");
         setP (proc, "overlay", 0.0f);
+        // COULEUR : N&B, SEPIA, NEGATIF, DUOTONE, saturation et contraste sur le clip
+        {
+            setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+            setP (proc, "imgfx", 0.0f); // PULSE
+            // Écart moyen entre canaux (0 = gris) et luminosité moyenne d'une capture
+            auto measure = [&] (const juce::String& name, double& chroma, double& light)
+            {
+                chroma = light = -1.0;
+                if (! capture (name))
+                    return;
+                const auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                if (! img.isValid())
+                    return;
+                double c = 0.0, l = 0.0;
+                int n = 0;
+                for (int y = 0; y < img.getHeight(); y += 4)
+                    for (int x = 0; x < img.getWidth(); x += 4)
+                    {
+                        const auto px = img.getPixelAt (x, y);
+                        const int r = px.getRed(), g = px.getGreen(), b = px.getBlue();
+                        c += std::abs (r - g) + std::abs (g - b) + std::abs (b - r);
+                        l += (r + g + b) / 3.0;
+                        ++n;
+                    }
+                chroma = c / juce::jmax (1, n);
+                light = l / juce::jmax (1, n);
+            };
+            double c0, l0, cBw, lBw, cSat0, lSat0, cNeg, lNeg, cHi, lHi;
+            setP (proc, "clipspeed", 0.0f);
+            setP (proc, "image", 2.0f); // la photo : une image fixe, mesures comparables
+            pump (900);
+            measure ("prism-colour-off.png", c0, l0);
+            setP (proc, "cfx", 1.0f); // N&B
+            pump (900);
+            measure ("prism-colour-nb.png", cBw, lBw);
+            setP (proc, "cfx", 2.0f); // SEPIA
+            pump (900);
+            bool shots2 = capture ("prism-colour-sepia.png");
+            setP (proc, "cfx", 3.0f); // NEGATIF
+            pump (900);
+            measure ("prism-colour-negatif.png", cNeg, lNeg);
+            // NEGATIF : écart moyen pixel à pixel avec la capture sans effet (la lumière moyenne peut rester proche)
+            {
+                const auto a = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-colour-off.png"));
+                const auto b = juce::ImageFileFormat::loadFrom (outDir.getChildFile ("prism-colour-negatif.png"));
+                double d = 0.0;
+                int n = 0;
+                if (a.isValid() && b.isValid() && a.getBounds() == b.getBounds())
+                    for (int y = 0; y < a.getHeight(); y += 4)
+                        for (int x = 0; x < a.getWidth(); x += 4)
+                        {
+                            const auto p = a.getPixelAt (x, y), q = b.getPixelAt (x, y);
+                            d += (std::abs (p.getRed() - q.getRed()) + std::abs (p.getGreen() - q.getGreen()) + std::abs (p.getBlue() - q.getBlue())) / 3.0;
+                            ++n;
+                        }
+                lNeg = n > 0 ? d / n : -1.0;
+            }
+            setP (proc, "cfx", 4.0f); // DUOTONE
+            pump (900);
+            shots2 = capture ("prism-colour-duotone.png") && shots2;
+            setP (proc, "cfx", 0.0f);
+            setP (proc, "csat", 0.0f);
+            pump (900);
+            measure ("prism-colour-sat0.png", cSat0, lSat0);
+            setP (proc, "csat", 0.5f);
+            setP (proc, "ccontrast", 1.0f);
+            pump (900);
+            measure ("prism-colour-contrast.png", cHi, lHi);
+            setP (proc, "ccontrast", 0.5f);
+            setP (proc, "image", 1.0f);
+            std::printf ("  couleur : OFF chroma %.1f lum %.1f | N&B %.1f | SAT 0 %.1f | NEGATIF ecart %.1f | CONTRAST+ chroma %.1f\n",
+                         c0, l0, cBw, cSat0, lNeg, cHi);
+            check (shots2 && c0 > 0.0 && cBw >= 0.0 && cBw < c0 * 0.5 && cSat0 >= 0.0 && cSat0 < c0 * 0.5
+                       && lNeg > 30.0 && cHi > c0 * 1.05,
+                   "COULEUR : N&B et SAT 0 retirent les couleurs, NEGATIF change la lumiere, CONTRAST les pousse");
+        }
         // Interface avec des clips (PRISM_DEMO_CLIPS : un autre dossier de clips pour la capture)
         {
             const auto demoClips = juce::SystemStats::getEnvironmentVariable ("PRISM_DEMO_CLIPS", {});

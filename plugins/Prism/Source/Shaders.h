@@ -607,8 +607,27 @@ uniform vec2 uRes;
 uniform float uAspA, uAspB, uMix, uFx, uFxB, uFit, uTrans, uSeed, uSegments, uRot;
 uniform float uTiles, uTileMove, uTileMirror, uTileScroll, uTileSpin, uTileWave, uTilePop;
 uniform float uTint, uStrobe; // TINT : couleurs de la palette ; négatif du drop (clips)
+uniform float uSat, uContrast, uColFx; // COULEUR
 uniform float uTime, uMove, uFlash, uGain, uSub, uBass, uMid, uHigh, uAir;
 uniform vec3 uCol1, uCol2, uCol3;
+
+// COULEUR : N&B / SEPIA / NEGATIF / DUOTONE, puis saturation et contraste (1 = inchangé)
+vec3 grade (vec3 col)
+{
+    float l = dot (col, vec3 (0.299, 0.587, 0.114));
+    if (uColFx > 3.5)
+        col = mix (uCol1 * 0.55, uCol3 * 1.1, smoothstep (0.04, 0.92, l));  // DUOTONE : ombres et clairs aux couleurs de la palette
+    else if (uColFx > 2.5)
+        col = vec3 (1.0) - clamp (col, 0.0, 1.0);                         // NEGATIF
+    else if (uColFx > 1.5)
+        col = l * vec3 (1.08, 0.86, 0.62) + vec3 (0.03, 0.015, 0.0);      // SEPIA
+    else if (uColFx > 0.5)
+        col = vec3 (l);                                                   // N&B
+    l = dot (col, vec3 (0.299, 0.587, 0.114));
+    col = max (mix (vec3 (l), col, uSat), 0.0);
+    return max ((col - 0.5) * uContrast + 0.5, 0.0);
+}
+bool graded() { return uColFx > 0.5 || abs (uSat - 1.0) > 0.002 || abs (uContrast - 1.0) > 0.002; }
 
 float hash (vec2 p) { return fract (sin (dot (p, vec2 (127.1, 311.7))) * 43758.5453); }
 
@@ -756,6 +775,8 @@ void main()
     // TINT : la lumière de l'image (ou du clip) repeinte avec la palette, comme les lumières DMX
     if (uTint > 0.001)
         col = mix (col, pal (dot (col, vec3 (0.299, 0.587, 0.114))) * 1.25, uTint);
+    if (graded())
+        col = grade (col);
     // Drop (clips) : négatif
     col = mix (col, vec3 (1.0) - clamp (col, 0.0, 1.0), uStrobe);
     gl_FragColor = vec4 (col * uGain * 1.15, 1.0);
@@ -868,7 +889,26 @@ uniform vec2 uRes;
 uniform float uAsp, uSize, uOpacity, uMove, uFlash, uTint;
 uniform float uMode;    // 0 BOX : dans un carré ; 1 SCREEN : plein écran, ajouté ; 2 MASK : plein écran, la scène à travers les clairs
 uniform float uPalTint; // TINT : couleurs de la palette
+uniform float uSat, uContrast, uColFx; // COULEUR
 uniform vec3 uCol1, uCol2, uCol3;
+
+// COULEUR : N&B / SEPIA / NEGATIF / DUOTONE, puis saturation et contraste (1 = inchangé)
+vec3 grade (vec3 col)
+{
+    float l = dot (col, vec3 (0.299, 0.587, 0.114));
+    if (uColFx > 3.5)
+        col = mix (uCol1 * 0.55, uCol3 * 1.1, smoothstep (0.04, 0.92, l));  // DUOTONE : ombres et clairs aux couleurs de la palette
+    else if (uColFx > 2.5)
+        col = vec3 (1.0) - clamp (col, 0.0, 1.0);                         // NEGATIF
+    else if (uColFx > 1.5)
+        col = l * vec3 (1.08, 0.86, 0.62) + vec3 (0.03, 0.015, 0.0);      // SEPIA
+    else if (uColFx > 0.5)
+        col = vec3 (l);                                                   // N&B
+    l = dot (col, vec3 (0.299, 0.587, 0.114));
+    col = max (mix (vec3 (l), col, uSat), 0.0);
+    return max ((col - 0.5) * uContrast + 0.5, 0.0);
+}
+bool graded() { return uColFx > 0.5 || abs (uSat - 1.0) > 0.002 || abs (uContrast - 1.0) > 0.002; }
 
 vec3 pal (float t)
 {
@@ -901,6 +941,8 @@ void main()
     float b = texture2D (uImg, uv - vec2 (split, 0.0)).b;
     vec3 rgb = vec3 (r, c.g, b);
     rgb = mix (rgb, uCol3 * c.a, uTint);           // le logo (blanc) prend la couleur de la palette
+    if (graded() && c.a > 0.001)
+        rgb = grade (rgb / c.a) * c.a;             // couleurs prémultipliées
     float lum = dot (rgb, vec3 (0.299, 0.587, 0.114));
     if (uPalTint > 0.001)
         rgb = mix (rgb, pal (lum) * 1.2 * c.a, uPalTint);

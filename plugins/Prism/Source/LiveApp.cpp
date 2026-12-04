@@ -897,7 +897,7 @@ public:
             stage->setBounds (r);
         if (editor == nullptr || editorSize.isEmpty())
             return;
-        // L'interface du plugin fait 1280 x 1078 : on la réduit (ou l'agrandit) pour qu'elle tienne
+        // L'interface du plugin fait 1280 x 1112 : on la réduit (ou l'agrandit) pour qu'elle tienne
         const float scale = juce::jmin ((float) r.getWidth() / (float) editorSize.getWidth(),
                                         (float) r.getHeight() / (float) editorSize.getHeight());
         const float x = (float) r.getX() + ((float) r.getWidth() - editorSize.getWidth() * scale) * 0.5f;

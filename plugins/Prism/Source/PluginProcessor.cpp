@@ -72,6 +72,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "camera", 1 }, "Live Camera", false));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ovblend", 1 }, "Overlay Blend",
                                                         StringArray { "BOX", "SCREEN", "MASK" }, 0));
+    // v9 : COULEUR des images et clips (saturation, contraste, effet)
+    number ("csat", "Colour Saturation", 0.5f);
+    number ("ccontrast", "Colour Contrast", 0.5f);
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "cfx", 1 }, "Colour FX",
+                                                        StringArray { "OFF", "N&B", "SEPIA", "NEGATIF", "DUOTONE" }, 0));
     return layout;
 }
 
@@ -79,7 +84,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
 const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProcessor::lookParamIds = {
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
-    "clipspeed", "clipcut", "tint", "ovblend", "camera"
+    "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()

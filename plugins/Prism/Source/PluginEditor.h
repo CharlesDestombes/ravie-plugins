@@ -159,6 +159,11 @@ private:
     juce::Label clipsLabel;
     juce::Slider tintBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> tintAttachment;
+    // COULEUR : effet (N&B, SEPIA, NEGATIF, DUOTONE), saturation et contraste des images et clips
+    juce::Label colourLabel;
+    ravie::ui::Choice colourFxChoice;
+    juce::Slider satBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, contrastBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> satAttachment, contrastAttachment;
     juce::Slider overlaySize { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, overlayOpacity { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Slider fadeBar { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> sizeAttachment, opacityAttachment, fadeAttachment;

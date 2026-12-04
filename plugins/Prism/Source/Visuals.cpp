@@ -1656,6 +1656,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*imageProg, "uSegments", segments);
         f1 (*imageProg, "uRot", kRot);
         f1 (*imageProg, "uTint", get ("tint"));
+        f1 (*imageProg, "uSat", get ("csat") * 2.0f);
+        f1 (*imageProg, "uContrast", 0.4f + 1.2f * get ("ccontrast"));
+        f1 (*imageProg, "uColFx", (float) juce::roundToInt (get ("cfx")));
         // Négatif du drop : seulement sur les clips
         const float strobe = (cameraOn || isClip (imageIndex)) ? clipStrobe : 0.0f;
         f1 (*imageProg, "uStrobe", strobe);
@@ -1696,6 +1699,9 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         overlayProg->use();
         f1 (*overlayProg, "uMode", (float) blend);
         f1 (*overlayProg, "uPalTint", a != nullptr ? get ("tint") : 0.0f);
+        f1 (*overlayProg, "uSat", a != nullptr ? get ("csat") * 2.0f : 1.0f); // COULEUR : pas sur le logo
+        f1 (*overlayProg, "uContrast", a != nullptr ? 0.4f + 1.2f * get ("ccontrast") : 1.0f);
+        f1 (*overlayProg, "uColFx", a != nullptr ? (float) juce::roundToInt (get ("cfx")) : 0.0f);
         c3 (*overlayProg, "uCol1", pal.c1);
         c3 (*overlayProg, "uCol2", pal.c2);
         glActiveTexture (GL_TEXTURE0);
