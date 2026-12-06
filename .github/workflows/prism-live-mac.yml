@@ -1,8 +1,9 @@
 name: Prism Live Mac
 
 # PRISM LIVE pour Mac : appli universelle (Mac Apple Silicon M1/M2/M3/M4 et Mac Intel), macOS 11+.
-# Produit « RAVIE-Prism-Live-Mac.dmg » (onglet Actions > ce build > Artifacts ; joint à la Release
-# sur un tag v*). L'appli n'est pas notarisée (pas de compte développeur Apple) : voir
+# Produit « RAVIE-Prism-Live-Mac.dmg » (onglet Actions > ce build > Artifacts, gardé 3 jours ; joint
+# à la Release sur un tag v* ; copié dans la Release « Dernière version » par publish-latest.yml).
+# L'appli n'est pas notarisée (pas de compte développeur Apple) : voir
 # docs/PRISM-LIVE-Mac.txt pour l'ouvrir la première fois.
 #
 # Les minutes Mac coûtent cher sur un dépôt privé : ce build ne tourne pas sur les PR, seulement
@@ -96,6 +97,7 @@ jobs:
         with:
           name: RAVIE-Prism-Live-Mac
           path: dist/RAVIE-Prism-Live-Mac.dmg
+          retention-days: 3
 
       - name: Release
         if: startsWith(github.ref, 'refs/tags/v')
