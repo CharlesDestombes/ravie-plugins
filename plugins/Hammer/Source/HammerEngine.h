@@ -106,6 +106,7 @@ public:
     {
         float drive = 0.0f; // corps (éventuellement saturé) + click → part dans la distorsion
         float sub = 0.0f;   // sinus propre à la même hauteur → ajouté après la distorsion
+        float env = 0.0f;   // enveloppe d'amplitude AVANT distorsion (0..1) : sert à creuser le rumble
     };
 
     void prepare (double sampleRate) noexcept
@@ -177,7 +178,7 @@ public:
             active = false;
 
         const float g = velocityGain * std::max (0.0f, fadeOut);
-        return { (body * amp + clk) * g, sine * amp * g };
+        return { (body * amp + clk) * g, sine * amp * g, amp * std::max (0.0f, fadeOut) };
     }
 
 private:
@@ -210,12 +211,13 @@ public:
             v.prepare (osRate);
         bassVoice.prepare (osRate);
         bassEnvBuf.assign ((size_t) juce::jmax (1, maxBlockSize) + 1, 0.0f);
+        kickEnvBuf.assign ((size_t) juce::jmax (1, maxBlockSize) + 1, 0.0f);
         bassEnvRelease = 1.0f - std::exp (-1.0f / (0.08f * (float) osRate));
         reset();
         dcR = 1.0f - (float) (6.2831853 * 12.0 / fs);
         reverb.setSampleRate (fs);
         rumbleHp.setHighpass (fs, 32.0, 0.7071);
-        envRelease = 1.0f - std::exp (-1.0f / (0.09f * (float) fs));
+        envRelease = 1.0f - std::exp (-1.0f / (0.03f * (float) fs));
     }
 
     /** Nouveau sample de transitoire (thread message). sampleRate = fréquence du fichier. */
@@ -364,7 +366,10 @@ public:
             else
                 bassEnvOs *= 1.0f - bassEnvRelease;
             if ((i & 3) == 3 && (size_t) (i >> 2) < bassEnvBuf.size())
+            {
                 bassEnvBuf[(size_t) (i >> 2)] = bassEnvOs;
+                kickEnvBuf[(size_t) (i >> 2)] = std::max (a.env, b.env);
+            }
 
             float s = std::tanh ((a.drive + b.drive) * drive1);   // étage 1
             if (useFocus)
@@ -437,9 +442,11 @@ public:
                 reverb.processMono (&wet, 1);
                 wet = std::tanh (wet * rumbleDrive) * rumbleNorm * 0.5f;
                 wet = rumbleHp.process (rumbleLp2.process (rumbleLp1.process (wet)));
-                const float a = std::abs (y);
+                // Creusé par l'enveloppe du kick AVANT distorsion : la saturation garde la queue
+                // du kick presque à fond, le niveau de sortie creusait donc le rumble en permanence.
+                const float a = (size_t) i < kickEnvBuf.size() ? kickEnvBuf[(size_t) i] : 0.0f;
                 kickEnv = a > kickEnv ? a : kickEnv + (a - kickEnv) * envRelease;
-                float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.5f);
+                float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.0f);
                 if (params.rumbleDuck > 0.001f && (size_t) i < bassEnvBuf.size())
                     duck *= 1.0f - params.rumbleDuck * juce::jmin (1.0f, bassEnvBuf[(size_t) i] * 3.0f);
                 s += wet * params.rumble * 2.0f * duck;
@@ -482,7 +489,7 @@ private:
     KickVoice bassVoice;
     int current = 0;
     KickParams params, bassParams;
-    std::vector<float> bassEnvBuf;
+    std::vector<float> bassEnvBuf, kickEnvBuf;
     float bassEnvOs = 0.0f, bassEnvRelease = 0.001f;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     ravie::dsp::Biquad biteEq, focusHp1, focusHp2, toneLp, subLp1, subLp2;
