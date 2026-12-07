@@ -1,5 +1,5 @@
 # Icône de Prism Live (1024 x 1024) : python3 tools/icons/make-prism-icon.py plugins/Prism/Resources/prism-live-icon.png
-# Carré arrondi sombre, Λ de RΛVIE en néon violet (un prisme), un faisceau blanc qui en ressort en éventail.
+# Carré arrondi sombre et Λ de RΛVIE en néon violet, seul.
 import sys, math
 from PIL import Image, ImageDraw, ImageFilter, ImageChops
 S=1024; K=2; W=S*K
@@ -41,7 +41,7 @@ for ang,col in ((-0.10,(255,60,200,255)),(0.0,(181,77,255,255)),(0.10,(60,200,25
     d.line([src,(W*0.95,y0+math.tan(ang)*W*0.31+W*0.03)],fill=col,width=int(W*0.016))
 beamglow=beams.filter(ImageFilter.GaussianBlur(W*0.012))
 out=bg.copy()
-for layer in (glow,glow,beamglow,beams,mid,core):
+for layer in (glow,glow,mid,core):
     l=Image.new("RGBA",(W,W)); l.paste(layer,(0,0),mask); out=Image.alpha_composite(out,l)
 out=out.resize((S,S),Image.LANCZOS)
 out.save(sys.argv[1])
