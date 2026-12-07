@@ -6,6 +6,8 @@ ravie_add_plugin(Prism CODE Psm1 PRODUCT "RAVIE Prism" NAME "PRISM - Audio Visua
     SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Visuals.cpp
             Source/TakeRecorder.cpp Source/VideoExport.cpp Source/VideoEncoder.cpp Source/VideoDecoder.cpp Source/LiveInput.cpp
     JUCE_OPTIONS
+        # Icône de Prism Live (.exe Windows, fenêtres, barre des tâches ; .app Mac). Refaite par tools/icons/make-prism-icon.py
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/prism-live-icon.png"
         MICROPHONE_PERMISSION_ENABLED TRUE
         MICROPHONE_PERMISSION_TEXT "Prism Live ecoute l'entree audio (table de mixage, micro) pour animer les visuels."
         CAMERA_PERMISSION_ENABLED TRUE
@@ -55,7 +57,7 @@ if(WIN32)
     target_include_directories(prism_spout PUBLIC ${CMAKE_SOURCE_DIR}/libs/spout)
     target_compile_definitions(prism_spout PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(prism_spout PUBLIC opengl32 d3d9 d3d11 dxgi winmm shell32 advapi32 comctl32 version)
-    target_link_libraries(Prism_Standalone PRIVATE prism_spout)
+    target_link_libraries(Prism_Standalone PRIVATE prism_spout iphlpapi) # iphlpapi : cartes réseau (télécommande)
     target_compile_definitions(Prism_Standalone PRIVATE PRISM_SPOUT=1)
 endif()
 

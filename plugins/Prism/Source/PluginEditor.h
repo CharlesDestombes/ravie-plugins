@@ -82,6 +82,10 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
 /** Aide des raccourcis, affichée dans l'interface. */
 extern const char* prismShortcutHelp;
 
+/** Windows : fenêtre dessinée par le rendu logiciel (GDI) au lieu de Direct2D, pour les fenêtres de
+    Prism Live qui contiennent une vue OpenGL (sans effet ailleurs). */
+void useSoftwareRenderer (juce::Component& window);
+
 /** Fenêtre sans bordure qui couvre tout un écran (vidéoprojecteur, 2e écran). Échap ou double-clic = fermer. */
 class StageWindow : public juce::Component
 {
@@ -89,6 +93,7 @@ public:
     StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenArea, std::function<void()> onClose);
     ~StageWindow() override;
     void resized() override { view.setBounds (getLocalBounds()); }
+    void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
     prism::VisualView view;
@@ -208,6 +213,10 @@ private:
     juce::Label keysLabel;
     juce::String feedbackText;
     double feedbackUntil = 0.0;
+    // Prism Live : images par seconde affichées (dans nowLabel)
+    const StageWindow* fpsStage = nullptr;
+    int fpsFrames = 0, fpsShown = -1;
+    double fpsTime = 0.0;
     bool focusTaken = false;
 
     juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel, textPanel, keysPanel, looksPanel, videoPanel;

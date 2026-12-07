@@ -231,6 +231,7 @@ private:
     std::unique_ptr<juce::OpenGLShaderProgram> transitionProg, ribbonsProg, beamsProg;
     std::array<juce::OpenGLFrameBuffer, 2> fbo;
     int current = 0, fboW = 0, fboH = 0;
+    int swapIntervalSet = -1; // synchro écran demandée au contexte (-1 : pas encore)
     GLuint quadBuffer = 0, particleBuffer = 0, lineBuffer = 0, vao = 0;
     std::vector<float> particleVerts, lineVerts;
 

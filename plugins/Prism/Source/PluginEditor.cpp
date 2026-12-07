@@ -454,6 +454,23 @@ void MeterView::paint (juce::Graphics& g)
 }
 
 //==============================================================================
+void useSoftwareRenderer (juce::Component& window)
+{
+   #if JUCE_WINDOWS
+    // JUCE 8 dessine les fenêtres avec Direct2D. Les vues OpenGL sont des fenêtres natives posées
+    // par-dessus : avec Direct2D, l'interface clignote ou devient noire au survol, surtout quand le
+    // plein écran tourne. Le rendu logiciel (GDI, celui de JUCE 7) n'a pas ce conflit.
+    if (auto* peer = window.getPeer())
+    {
+        const int engine = peer->getAvailableRenderingEngines().indexOf ("Software Renderer");
+        if (engine >= 0 && peer->getCurrentRenderingEngine() != engine)
+            peer->setCurrentRenderingEngine (engine);
+    }
+   #else
+    juce::ignoreUnused (window);
+   #endif
+}
+
 StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenArea, std::function<void()> onClose)
     : view (p), processor (p), closeCallback (std::move (onClose))
 {
@@ -464,6 +481,8 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     view.mappingOutput = true;
     setBounds (screenArea);
     addToDesktop (0);
+    if (processor.isLive())
+        useSoftwareRenderer (*this); // Prism Live (Windows) : voir useSoftwareRenderer
     setAlwaysOnTop (true);
    #if JUCE_MAC
     if (auto* peer = getPeer())
@@ -473,6 +492,13 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     setVisible (true);
     toFront (true);
     grabKeyboardFocus();
+}
+
+void StageWindow::paint (juce::Graphics& g)
+{
+    // Sous la vue OpenGL : noir. Sinon, si la vue ne couvre pas l'écran au pixel près (mise à l'échelle
+    // de Windows 125 %, 150 %...), le bord montrait une image jamais dessinée (bande de couleur).
+    g.fillAll (juce::Colours::black);
 }
 
 StageWindow::~StageWindow()
@@ -561,6 +587,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     nowLabel.setFont (monoFont (11.0f, true));
     nowLabel.setColour (juce::Label::textColourId, colours::accentBright);
     nowLabel.setJustificationType (juce::Justification::centredRight);
+    nowLabel.setMinimumHorizontalScale (0.7f);
     addAndMakeVisible (nowLabel);
     refreshScreens();
 
@@ -977,7 +1004,9 @@ void PrismAudioProcessorEditor::openStage()
         return;
     const int index = juce::jlimit (0, displays.size() - 1, screenBox.getSelectedId() - 1);
     view.setPaused (true);
-    stage = std::make_unique<StageWindow> (processor, displays.getReference (index).logicalBounds.toNearestInt(),
+    // Le plus petit rectangle entier qui contient tout l'écran (pas d'arrondi vers l'intérieur : à 125 % ou
+    // 175 %, l'écran fait un nombre de points non entier et il manquait la dernière ligne de pixels)
+    stage = std::make_unique<StageWindow> (processor, displays.getReference (index).logicalBounds.getSmallestIntegerContainer(),
                                            [safe = juce::Component::SafePointer<PrismAudioProcessorEditor> (this)]
                                            {
                                                // fermeture différée : on ne détruit pas la fenêtre pendant son propre événement
@@ -1082,9 +1111,29 @@ void PrismAudioProcessorEditor::timerCallback()
     lookEditButton.setEnabled (! manual);
     const int shown = juce::jlimit (0, prism::numScenes - 1, (stage != nullptr ? stage->view : view).shownScene.load());
     const bool midiMode = processor.midiScene.load() >= 0;
+    // Prism Live : images par seconde réellement affichées (plein écran s'il est ouvert), mesurées sur 1 s
+    if (processor.isLive())
+    {
+        const double t = juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const int frames = (stage != nullptr ? stage->view : view).framesRendered.load();
+        if (stage.get() != fpsStage || t - fpsTime > 3.0)
+        {
+            fpsStage = stage.get();
+            fpsFrames = frames;
+            fpsTime = t;
+            fpsShown = -1;
+        }
+        else if (t - fpsTime >= 1.0)
+        {
+            fpsShown = juce::roundToInt ((frames - fpsFrames) / (t - fpsTime));
+            fpsFrames = frames;
+            fpsTime = t;
+        }
+    }
     if (juce::Time::getMillisecondCounterHiRes() > feedbackUntil)
         nowLabel.setText ((look > 0 ? "LOOK " + juce::String (look) + " > " : juce::String())
-                              + (midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown]),
+                              + (midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown])
+                              + (fpsShown >= 0 ? "  " + juce::String (fpsShown) + " I/S" : juce::String()),
                           juce::dontSendNotification);
     updateVideoPanel();
     if (! textBox.hasKeyboardFocus (false) && textBox.getText() != processor.getText())
@@ -1176,7 +1225,8 @@ void PrismAudioProcessorEditor::resized()
     viewPanel = area.removeFromTop (352); // aperçu réduit pour les lignes COULEUR et FLOU (fenêtre inchangée)
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
-        nowLabel.setBounds (viewPanel.getRight() - 230, viewPanel.getY() + 4, 210, 18);
+        const int nowW = processor.isLive() ? 290 : 210; // Prism Live : + images par seconde
+        nowLabel.setBounds (viewPanel.getRight() - 20 - nowW, viewPanel.getY() + 4, nowW, 18);
         if (preview != nullptr)
         {
             // Aperçu du look suivant à droite (16:9), son nom dessous

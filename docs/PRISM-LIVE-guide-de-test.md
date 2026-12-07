@@ -127,7 +127,8 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **B** : blackout des lumières (aussi depuis la fenêtre Lumières) ;
   - **N** : setlist, étape suivante (MAJ+N : précédente) ;
   - **F2** : mode SCENE (entrer et sortir) ;
-  - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en plein écran.
+  - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en vrai plein écran, sans barre de titre ni barre des tâches. F11 à nouveau pour revenir (sur Windows, passer à une autre appli avec Alt+Tab le quitte aussi).
+- **Images par seconde** : en haut à droite de la vue, à côté de la scène (ex. `FRACTAL  60 I/S`), le nombre d'images réellement affichées : celles du plein écran s'il est ouvert. 60 sur un écran à 60 Hz = parfait.
 - **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : les boutons **A** (1 à 8) et **B** (9 à 16) à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
@@ -158,7 +159,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 ### Télécommande sur téléphone
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
-2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
+2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
 3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
@@ -390,7 +391,10 @@ Clique **DROPS...** dans la barre LIVE.
 | Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
 | Un pad MIDI ne fait rien | Contrôleur coché dans ENTREE AUDIO... ? Assignation visible dans MIDI... ? Réapprends le pad. |
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
-| La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
+| La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? L'adresse commence-t-elle par 192.168 (sinon **ADRESSE SUIVANTE**) ? Pare-feu Windows : autoriser Prism Live sur les réseaux **privés**, et le wifi de la maison doit être déclaré « réseau privé » (Paramètres > Réseau > Wi-Fi > propriétés). Wifi public ou de club : utilise le partage de connexion du téléphone. |
+| L'interface clignote ou devient noire au survol | Corrigé (rendu logiciel des fenêtres de Prism Live). Si ça revient : mets à jour le pilote de la carte graphique et envoie une vidéo de l'écran. |
+| Le plein écran saccade (moins de 60 I/S) | Regarde le compteur I/S. Portable : branche le chargeur et mets le mode d'alimentation sur « Performances ». Carte graphique double (Intel + NVIDIA/AMD) : Paramètres > Système > Écran > Graphiques, choisis « Hautes performances » pour RAVIE Prism Live. |
+| Une ligne de couleur au bord du plein écran | Corrigé (bord du plein écran mal arrondi avec la mise à l'échelle Windows 125 % / 150 %). Si elle revient : note la mise à l'échelle et la résolution du projecteur. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
 | CAMERA : « PAS DE SIGNAL » ou « CAMERA OCCUPEE » | Ferme les autres applis qui utilisent la caméra (Teams, OBS, Zoom...). Carte d'acquisition : vérifie que la source envoie bien une image (résolution 1080p ou 720p). Mac : autorisation dans Réglages Système > Confidentialité > Caméra. |
 | Un clip n'apparaît pas dans les vignettes | Format lu par Windows ? (MP4 H.264 conseillé ; HEVC : extension du Microsoft Store). Attends la fin de LECTURE x/y à côté du nom du dossier. |

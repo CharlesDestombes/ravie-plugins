@@ -1,8 +1,22 @@
 // Télécommande de Prism Live (voir RemoteControl.h).
 
+#if defined(_WIN32)
+ #ifndef WIN32_LEAN_AND_MEAN
+  #define WIN32_LEAN_AND_MEAN
+ #endif
+ #ifndef NOMINMAX
+  #define NOMINMAX
+ #endif
+ #include <winsock2.h>
+ #include <ws2tcpip.h>
+ #include <iphlpapi.h>
+#endif
+
 #include "RemoteControl.h"
 
 #include "PluginProcessor.h"
+
+#include <algorithm>
 
 namespace prism::live
 {
@@ -83,6 +97,79 @@ poll();setInterval(poll,400);
 
 juce::String jsonEscape (const juce::String& s) { return s.replace ("\\", "\\\\").replace ("\"", "\\\""); }
 
+/** Rang d'une adresse pour la télécommande : 0 = la plus probable pour un téléphone sur le même wifi. */
+int addressRank (const juce::IPAddress& a)
+{
+    const int b0 = a.address[0], b1 = a.address[1];
+    if (b0 == 192 && b1 == 168)
+        return 0; // box, routeur wifi
+    if (b0 == 10)
+        return 1;
+    if (b0 == 172 && b1 >= 16 && b1 <= 31)
+        return 2; // souvent une carte virtuelle (WSL, Hyper-V, Docker)
+    if (b0 == 100 && b1 >= 64 && b1 <= 127)
+        return 4; // VPN (Tailscale...)
+    return 3;
+}
+
+#if defined(_WIN32)
+/** Windows : adresses des vraies cartes réseau (Wi-Fi, Ethernet) en marche et reliées à une box
+    (elles ont une passerelle). Les cartes virtuelles de WSL, Hyper-V, Docker, VirtualBox n'en ont pas,
+    et les VPN ne sont ni Ethernet ni Wi-Fi (ou portent leur nom). */
+juce::Array<juce::IPAddress> physicalAdapterAddresses()
+{
+    juce::Array<juce::IPAddress> out;
+    ULONG size = 32 * 1024;
+    juce::HeapBlock<uint8_t> buffer;
+    ULONG result = ERROR_BUFFER_OVERFLOW;
+    for (int attempt = 0; attempt < 3 && result == ERROR_BUFFER_OVERFLOW; ++attempt)
+    {
+        buffer.malloc (size);
+        result = GetAdaptersAddresses (AF_INET, GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+                                       nullptr, reinterpret_cast<IP_ADAPTER_ADDRESSES*> (buffer.get()), &size);
+    }
+    if (result != NO_ERROR)
+        return out;
+    for (auto* ad = reinterpret_cast<IP_ADAPTER_ADDRESSES*> (buffer.get()); ad != nullptr; ad = ad->Next)
+    {
+        if (ad->OperStatus != IfOperStatusUp || ad->FirstGatewayAddress == nullptr)
+            continue;
+        if (ad->IfType != IF_TYPE_ETHERNET_CSMACD && ad->IfType != IF_TYPE_IEEE80211)
+            continue;
+        const auto name = juce::String (ad->Description) + " " + juce::String (ad->FriendlyName);
+        bool vpn = false;
+        for (auto* word : { "vpn", "tap-", "tailscale", "zerotier", "wireguard", "hamachi" })
+            vpn = vpn || name.containsIgnoreCase (word);
+        if (vpn)
+            continue;
+        for (auto* ua = ad->FirstUnicastAddress; ua != nullptr; ua = ua->Next)
+            if (ua->Address.lpSockaddr != nullptr && ua->Address.lpSockaddr->sa_family == AF_INET)
+            {
+                const auto* sin = reinterpret_cast<const sockaddr_in*> (ua->Address.lpSockaddr);
+                out.add (juce::IPAddress (reinterpret_cast<const juce::uint8*> (&sin->sin_addr), false));
+            }
+    }
+    return out;
+}
+#endif
+
+/** Adresses où le téléphone peut joindre ce PC, la plus probable d'abord. */
+juce::Array<juce::IPAddress> lanAddresses()
+{
+    juce::Array<juce::IPAddress> found;
+   #if defined(_WIN32)
+    found = physicalAdapterAddresses();
+   #endif
+    if (found.isEmpty()) // (ailleurs, ou si Windows n'a rien trouvé de sûr : toutes les adresses)
+        juce::IPAddress::findAllAddresses (found, false);
+    juce::Array<juce::IPAddress> out;
+    for (const auto& a : found)
+        if (a != juce::IPAddress::local() && ! a.toString().startsWith ("169.254") && ! out.contains (a))
+            out.add (a);
+    std::stable_sort (out.begin(), out.end(), [] (const juce::IPAddress& x, const juce::IPAddress& y) { return addressRank (x) < addressRank (y); });
+    return out;
+}
+
 juce::String queryValue (const juce::String& query, const juce::String& key)
 {
     for (const auto& part : juce::StringArray::fromTokens (query, "&", ""))
@@ -123,11 +210,8 @@ void RemoteServer::stop()
 juce::StringArray RemoteServer::urls() const
 {
     juce::StringArray out;
-    juce::Array<juce::IPAddress> addresses;
-    juce::IPAddress::findAllAddresses (addresses, false);
-    for (const auto& a : addresses)
-        if (a != juce::IPAddress::local() && ! a.toString().startsWith ("169.254"))
-            out.add ("http://" + a.toString() + ":" + juce::String (listenPort) + "/?code=" + juce::String (processor.remoteCode.load()));
+    for (const auto& a : lanAddresses())
+        out.add ("http://" + a.toString() + ":" + juce::String (listenPort) + "/?code=" + juce::String (processor.remoteCode.load()));
     return out;
 }
 

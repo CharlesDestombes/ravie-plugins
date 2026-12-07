@@ -624,6 +624,7 @@ void VisualView::newOpenGLContextCreated()
     logoTexture.loadImage (logoImage);
     bounceLogoTexture.loadImage (bounceLogoImage);
     glTextVersion = -1;
+    swapIntervalSet = -1;
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
     glGenBuffers (1, &quadBuffer);
@@ -1367,6 +1368,15 @@ void VisualView::renderOpenGL()
     {
         renderExport();
         return;
+    }
+
+    // Synchro écran : seulement pour la vue principale (plein écran ou fenêtre). Toutes les vues OpenGL
+    // de l'appli sont dessinées l'une après l'autre par le même fil : si l'aperçu attendait lui aussi le
+    // rafraîchissement de l'écran, chacune de ses images retarderait le plein écran (moins de 60 i/s).
+    if (const int wanted = isPreview ? 0 : 1; wanted != swapIntervalSet)
+    {
+        context.setSwapInterval (wanted);
+        swapIntervalSet = wanted;
     }
 
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;

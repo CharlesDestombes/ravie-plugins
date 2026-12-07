@@ -675,13 +675,20 @@ public:
     {
         help.setText ("Telephone sur le meme wifi que ce PC : scanne le QR code avec l'appareil photo, ou tape l'adresse dans le navigateur. "
                       "Gros boutons : LOOKS, setlist, BLACKOUT, STROBE, DROP, TAP. Le code evite qu'un autre telephone du wifi "
-                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le reseau : accepte.",
+                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le reseau : accepte (reseau prive). "
+                      "Rien ne s'ouvre ? Essaie ADRESSE SUIVANTE : l'adresse de ta box commence en general par 192.168.",
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
         help.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (help);
-        for (auto* b : { &enableButton, &newCodeButton })
+        nextAddressButton.setTooltip ("Le QR code passe a l'adresse suivante de ce PC (si le PC a plusieurs cartes reseau)");
+        nextAddressButton.onClick = [this]
+        {
+            ++urlIndex;
+            refresh();
+        };
+        for (auto* b : { &enableButton, &newCodeButton, &nextAddressButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
             b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
@@ -721,7 +728,7 @@ public:
         stateLabel.setJustificationType (juce::Justification::centred);
         addAndMakeVisible (stateLabel);
         addChildComponent (qr);
-        setSize (600, 440);
+        setSize (600, 490);
         refresh();
         startTimerHz (2);
     }
@@ -731,7 +738,7 @@ public:
     void resized() override
     {
         auto r = getLocalBounds().reduced (14);
-        help.setBounds (r.removeFromTop (60));
+        help.setBounds (r.removeFromTop (78));
         r.removeFromTop (8);
         auto row = r.removeFromTop (30);
         enableButton.setBounds (row.removeFromLeft (row.getWidth() / 2 - 4));
@@ -739,6 +746,8 @@ public:
         newCodeButton.setBounds (row);
         r.removeFromTop (10);
         stateLabel.setBounds (r.removeFromBottom (24));
+        if (nextAddressButton.isVisible())
+            nextAddressButton.setBounds (r.removeFromBottom (30).withSizeKeepingCentre (220, 26));
         if (qr.isVisible())
         {
             qr.setBounds (r.removeFromLeft (r.getHeight()));
@@ -754,15 +763,26 @@ private:
         enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
         if (server.isRunning())
         {
-            const auto urls = server.urls();
+            // La plus probable d'abord (box wifi : 192.168...) ; ADRESSE SUIVANTE fait tourner la liste
+            auto urls = server.urls();
+            if (! urls.isEmpty())
+            {
+                const int first = urlIndex % urls.size();
+                juce::StringArray rotated;
+                for (int i = 0; i < urls.size(); ++i)
+                    rotated.add (urls[(first + i) % urls.size()]);
+                urls = rotated;
+            }
             urlLabel.setText (urls.isEmpty() ? "AUCUN RESEAU (wifi connecte ?)" : urls.joinIntoString ("\n"), juce::dontSendNotification);
             qr.setText (urls.isEmpty() ? juce::String() : urls[0]);
             qr.setVisible (! urls.isEmpty());
+            nextAddressButton.setVisible (urls.size() > 1);
         }
         else
         {
             qr.setText ({});
             qr.setVisible (false);
+            nextAddressButton.setVisible (false);
             urlLabel.setText (error.isNotEmpty() ? error : "CODE " + juce::String (processor.remoteCode.load()), juce::dontSendNotification);
         }
         resized();
@@ -781,8 +801,9 @@ private:
     RemoteServer& server;
     juce::Label help, urlLabel, stateLabel;
     QrView qr;
-    juce::TextButton enableButton, newCodeButton { "NOUVEAU CODE" };
+    juce::TextButton enableButton, newCodeButton { "NOUVEAU CODE" }, nextAddressButton { "ADRESSE SUIVANTE" };
     juce::String error;
+    int urlIndex = 0;
 };
 
 void launch (juce::Component* content, const juce::String& title)

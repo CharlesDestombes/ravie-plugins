@@ -337,7 +337,7 @@ private:
         for (const auto& c : p->channels)
             lines.add (juce::String (roleName (c.role)) + (c.role == Role::fixed || c.value != 0 ? " " + juce::String (c.value) : ""));
         channelsBox.setText (lines.joinIntoString ("\n"));
-        errorLabel.setText ({}, juce::dontSendNotification);
+        showMessage ({});
     }
 
     void newProfile()
@@ -368,7 +368,7 @@ private:
         for (const auto& f : working.fixtures)
             if (f.profile == editing)
             {
-                errorLabel.setText ("Un appareil utilise ce profil (" + f.name + ") : change-le d'abord.", juce::dontSendNotification);
+                showMessage ("Un appareil utilise ce profil (" + f.name + ") : change-le d'abord.");
                 return;
             }
         auto& list = working.customProfiles;
@@ -401,20 +401,20 @@ private:
             const auto r = roleFromName (role);
             if (r == Role::fixed && role != roleName (Role::fixed))
             {
-                errorLabel.setText ("Ligne " + juce::String (lineNo) + " : role inconnu « " + role + " »", juce::dontSendNotification);
+                showMessage ("Ligne " + juce::String (lineNo) + " : role inconnu « " + role + " »");
                 return;
             }
             p.channels.push_back ({ r, value });
         }
         if (p.name.isEmpty() || p.channels.empty() || p.channels.size() > 64)
         {
-            errorLabel.setText ("Il faut un nom et entre 1 et 64 canaux.", juce::dontSendNotification);
+            showMessage ("Il faut un nom et entre 1 et 64 canaux.");
             return;
         }
         for (const auto& b : builtInProfiles())
             if (b.name == p.name)
             {
-                errorLabel.setText ("Ce nom est celui d'un profil fourni : choisis-en un autre.", juce::dontSendNotification);
+                showMessage ("Ce nom est celui d'un profil fourni : choisis-en un autre.");
                 return;
             }
         for (auto& cp : working.customProfiles)
@@ -425,9 +425,14 @@ private:
                 f.profile = p.name; // renommé : les appareils suivent
         save (working);
         refreshList (p.name);
-        errorLabel.setColour (juce::Label::textColourId, colours::accentBright);
-        errorLabel.setText ("Enregistre (" + juce::String ((int) p.channels.size()) + " canaux).", juce::dontSendNotification);
-        errorLabel.setColour (juce::Label::textColourId, juce::Colour (0xffff3b5c));
+        showMessage ("Enregistre (" + juce::String ((int) p.channels.size()) + " canaux).", true);
+    }
+
+    /** Ligne de message sous l'éditeur : en vert quand c'est réussi, en rouge pour une erreur. */
+    void showMessage (const juce::String& text, bool ok = false)
+    {
+        errorLabel.setColour (juce::Label::textColourId, ok ? juce::Colour (0xff3ce08a) : juce::Colour (0xffff3b5c));
+        errorLabel.setText (text, juce::dontSendNotification);
     }
 
     Rig working;

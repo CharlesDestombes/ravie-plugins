@@ -18,6 +18,7 @@
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
 
+#include <ravie/ui/EditorShell.h>
 #include <ravie/ui/RavieLookAndFeel.h>
 
 #include "DmxOutput.h"
@@ -1328,6 +1329,10 @@ public:
             addAndMakeVisible (*editor);
             editor->addComponentListener (this);
             prismEditor = findPrismEditor (*editor);
+            // Comparaison A / B du bandeau : utile pour régler un son dans Ableton, pas pendant un set
+            // (les LOOKS servent à ça ici)
+            if (auto* strip = findChild<ravie::ui::PresetStrip> (*editor))
+                strip->setCompareVisible (false);
             // Les boutons et listes du plugin ne gardent pas le clavier : sinon Entrée (TEMPS 1)
             // recliquerait le dernier bouton et les flèches changeraient la dernière liste.
             noKeyboardFocus (*editor);
@@ -1410,7 +1415,18 @@ public:
             || key == juce::KeyPress ('f', juce::ModifierKeys::commandModifier | juce::ModifierKeys::ctrlModifier, 0))
         {
             if (auto* w = findParentComponentOfClass<juce::ResizableWindow>())
-                w->setFullScreen (! w->isFullScreen());
+            {
+               #if JUCE_MAC
+                w->setFullScreen (! w->isFullScreen()); // plein écran de macOS (son propre bureau)
+               #else
+                // Windows : setFullScreen ne fait qu'agrandir la fenêtre (barre de titre et barre des tâches
+                // restent). Le mode kiosque enlève la bordure et couvre tout l'écran. Il se quitte avec F11,
+                // ou tout seul quand on passe à une autre appli (Alt+Tab).
+                auto& desktop = juce::Desktop::getInstance();
+                desktop.setKioskModeComponent (desktop.getKioskModeComponent() == w ? nullptr : w, false);
+                useSoftwareRenderer (*w);
+               #endif
+            }
             return true;
         }
         return false;
@@ -1420,6 +1436,19 @@ public:
     juce::Rectangle<int> naturalSize() const { return { editorSize.getWidth(), editorSize.getHeight() + barHeight }; }
 
 private:
+    template <typename T>
+    static T* findChild (juce::Component& c)
+    {
+        for (auto* child : c.getChildren())
+        {
+            if (auto* t = dynamic_cast<T*> (child))
+                return t;
+            if (auto* t = findChild<T> (*child))
+                return t;
+        }
+        return nullptr;
+    }
+
     static PrismAudioProcessorEditor* findPrismEditor (juce::Component& c)
     {
         if (auto* e = dynamic_cast<PrismAudioProcessorEditor*> (&c))
@@ -1481,6 +1510,7 @@ public:
         const float scale = juce::jmin (1.0f, (float) area.getWidth() / natural.getWidth(), (float) area.getHeight() / natural.getHeight());
         centreWithSize (juce::roundToInt (natural.getWidth() * scale), juce::roundToInt (natural.getHeight() * scale));
         setVisible (true);
+        useSoftwareRenderer (*this); // Windows : pas de Direct2D sous les vues OpenGL (écran noir au survol)
     }
 
     LiveContent* getContent() { return dynamic_cast<LiveContent*> (getContentComponent()); }
