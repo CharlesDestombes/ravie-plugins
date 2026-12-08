@@ -158,10 +158,9 @@ void OrbitAudioProcessor::prepareToPlay (double sr, int)
     delaySlew = 1.0f - std::exp (-1.0f / (0.08f * (float) sr));
     wowPhase = 0.0f;
     freePhase = 0.0;
-    duckEnv = 0.0f;
     lastLowCut = -1.0f;
-    duckAttack = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
-    duckRelease = 1.0f - std::exp (-1.0f / (0.3f * (float) sr));
+    // relâchement 150 ms : l'effet a le temps de revenir entre deux kicks à 128 BPM et plus
+    duckFollower.prepare (sr, 0.002f, 0.15f);
     limiter.prepare (sr, 0.95f, 200.0f);
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     for (auto* s : { &mixSmooth, &outSmooth, &dLevelSmooth, &vLevelSmooth, &feedbackSmooth })
@@ -250,9 +249,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         // Ducking : le retour baisse tant que le son sec joue, remonte dans les trous
         const float peak = scL != nullptr ? juce::jmax (std::abs (scL[i]), std::abs (scR[i])) : juce::jmax (std::abs (inL), std::abs (inR));
-        duckEnv += (peak - duckEnv) * (peak > duckEnv ? duckAttack : duckRelease);
-        const float envDb = juce::Decibels::gainToDecibels (duckEnv, -100.0f);
-        const float duckGain = 1.0f - 0.92f * duck * juce::jlimit (0.0f, 1.0f, (envDb + 40.0f) / 30.0f);
+        const float duckGain = 1.0f - 0.92f * duck * duckFollower.process (peak);
         duckShown = juce::jmin (duckShown, duckGain);
 
         // --- Délai ---

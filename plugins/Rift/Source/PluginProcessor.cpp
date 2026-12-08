@@ -243,7 +243,7 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
 
     grainCountdown = 0.0f;
     grainNorm = 1.0f;
-    duckEnv = 0.0f;
+    duckFollower.prepare (sampleRate, 0.005f, 0.15f);
     numHeld = 0;
     frozen = pFreeze->load() > 0.5f;
     lastFreezeGrid = -1.0e9;
@@ -381,8 +381,6 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const float chaos = juce::jlimit (0.0f, 1.0f, eff (pChaos) + my * 0.5f);
     const bool keysMode = pKeys->load() > 0.5f;
     const float duck = pDuck->load();
-    const float duckAttack = 1.0f - std::exp (-1.0f / (0.005f * (float) sampleRate));
-    const float duckRelease = 1.0f - std::exp (-1.0f / (0.25f * (float) sampleRate));
     const float stutterChance = eff (pStutter) * (1.0f - 0.85f * haze);
     const bool sync = pSync->load() > 0.5f;
     // FREEZE (bouton ou pédale de sustain) ; en BEAT / BAR il ne bascule que sur le prochain temps / la prochaine mesure
@@ -473,7 +471,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const float inL = left[i];
         const float inR = right[i];
         const float level = juce::jmax (std::abs (inL), std::abs (inR));
-        duckEnv += (level - duckEnv) * (level > duckEnv ? duckAttack : duckRelease);
+        const float duckAmount = duckFollower.process (level);
 
         // Dérives aléatoires (chaos)
         const float d0 = drift[0].next (rng) * chaos;
@@ -637,7 +635,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const float out = outputSmooth.getNextValue();
         const float dryGain = std::cos (mix * 1.5707963f) * out;
         // DUCK : l'effet s'efface quand le son sec joue, et remonte dans les silences
-        const float duckGain = 1.0f - duck * juce::jlimit (0.0f, 1.0f, duckEnv * 4.0f);
+        const float duckGain = 1.0f - duck * duckAmount;
         const float wetGain = std::sin (mix * 1.5707963f) * out * duckGain;
         left[i] = xL * dryGain + wL * wetGain;
         if (numChannels > 1)

@@ -24,7 +24,7 @@ struct KickParams
     // Amplitude
     float attackMs = 0.5f;
     float holdMs = 60.0f;
-    float tailMs = 450.0f;
+    float tailMs = 300.0f;
     float tailShape = 0.5f;     // 0 = gros sustain, 1 = punch
     float wave = 0.2f;          // 0 = sinus pur, 1 = sinus saturé (presque carré)
     float velSens = 0.3f;
@@ -58,7 +58,7 @@ struct KickParams
     float rumbleSize = 0.7f;
     float rumbleToneHz = 160.0f;
     float rumbleDrive = 0.5f;
-    float rumbleDuck = 0.6f;    // la basse (BASS) creuse aussi le rumble
+    float rumbleDuck = 1.0f;    // profondeur du creusement du rumble sous le kick (et sous la basse BASS)
 
     // Basse calée sur le kick (rolling / offbeat), jouée dans la même chaîne de distorsion
     float bassLevel = 0.7f;
@@ -107,6 +107,7 @@ public:
         float drive = 0.0f; // corps (éventuellement saturé) + click → part dans la distorsion
         float sub = 0.0f;   // sinus propre à la même hauteur → ajouté après la distorsion
         float env = 0.0f;   // enveloppe d'amplitude AVANT distorsion (0..1) : sert à creuser le rumble
+        float gain = 0.0f;  // vélocité (et BASS LEVEL) : appliquée APRÈS la distorsion, sinon elle l'efface
     };
 
     void prepare (double sampleRate) noexcept
@@ -177,8 +178,10 @@ public:
         if (t * 1000.0f > p.totalLengthMs())
             active = false;
 
-        const float g = velocityGain * std::max (0.0f, fadeOut);
-        return { (body * amp + clk) * g, sine * amp * g, amp * std::max (0.0f, fadeOut) };
+        // La couche distordue part à pleine force (la vélocité est appliquée après la distorsion,
+        // qui sinon remettait tout à niveau) ; le sub propre, lui, la reçoit directement.
+        const float f = std::max (0.0f, fadeOut);
+        return { (body * amp + clk) * f, sine * amp * velocityGain * f, amp * f, velocityGain };
     }
 
 private:
@@ -218,6 +221,7 @@ public:
         reverb.setSampleRate (fs);
         rumbleHp.setHighpass (fs, 32.0, 0.7071);
         envRelease = 1.0f - std::exp (-1.0f / (0.03f * (float) fs));
+        postGainCoef = 1.0f - std::exp (-1.0f / (0.002f * (float) osRate));
     }
 
     /** Nouveau sample de transitoire (thread message). sampleRate = fréquence du fichier. */
@@ -252,6 +256,7 @@ public:
         rumbleHp.reset();
         kickEnv = 0.0f;
         bassEnvOs = 0.0f;
+        postGain = postGainTarget = 1.0f;
         transientPos = 1.0e12;
     }
 
@@ -355,11 +360,15 @@ public:
         {
             auto a = voices[0].render (params, rng);
             const auto b = voices[1].render (params, rng);
+            // Volume après distorsion : moyenne des vélocités des voix, pondérée par leur enveloppe
+            float wSum = a.env + b.env, gSum = a.env * a.gain + b.env * b.gain;
             if (bassOn)
             {
                 const auto c = bassVoice.render (bassParams, rng);
                 a.drive += c.drive;
                 a.sub += c.sub;
+                wSum += c.env;
+                gSum += c.env * c.gain;
                 const float e = std::abs (c.sub);
                 bassEnvOs = e > bassEnvOs ? e : bassEnvOs + (e - bassEnvOs) * bassEnvRelease;
             }
@@ -370,6 +379,10 @@ public:
                 bassEnvBuf[(size_t) (i >> 2)] = bassEnvOs;
                 kickEnvBuf[(size_t) (i >> 2)] = std::max (a.env, b.env);
             }
+
+            if (wSum > 1.0e-4f)
+                postGainTarget = gSum / wSum;
+            postGain += (postGainTarget - postGain) * postGainCoef;
 
             float s = std::tanh ((a.drive + b.drive) * drive1);   // étage 1
             if (useFocus)
@@ -385,7 +398,7 @@ public:
             float sub = subLp1.process (a.sub + b.sub);
             if (useFocus)
                 sub = subLp2.process (sub);
-            x[i] = s * distLevel + sub * subLevel;
+            x[i] = s * distLevel * postGain + sub * subLevel;
         }
 
         oversampler->processSamplesDown (block);
@@ -446,8 +459,9 @@ public:
                 // du kick presque à fond, le niveau de sortie creusait donc le rumble en permanence.
                 const float a = (size_t) i < kickEnvBuf.size() ? kickEnvBuf[(size_t) i] : 0.0f;
                 kickEnv = a > kickEnv ? a : kickEnv + (a - kickEnv) * envRelease;
-                float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.0f);
-                if (params.rumbleDuck > 0.001f && (size_t) i < bassEnvBuf.size())
+                // RMB DUCK = profondeur du creusement, sous le kick comme sous la basse BASS
+                float duck = 1.0f - params.rumbleDuck * juce::jmin (1.0f, kickEnv * 2.0f);
+                if ((size_t) i < bassEnvBuf.size())
                     duck *= 1.0f - params.rumbleDuck * juce::jmin (1.0f, bassEnvBuf[(size_t) i] * 3.0f);
                 s += wet * params.rumble * 2.0f * duck;
             }
@@ -503,6 +517,7 @@ private:
     juce::Reverb reverb;
     ravie::dsp::Biquad rumbleLp1, rumbleLp2, rumbleHp;
     float lastRumbleTone = -1.0f, kickEnv = 0.0f, envRelease = 0.001f;
+    float postGain = 1.0f, postGainTarget = 1.0f, postGainCoef = 0.01f;
 
     mutable juce::SpinLock transientLock;
     std::vector<float> transient;

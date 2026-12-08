@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/dsp/Biquad.h>
+#include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/ui/FactoryPresets.h>
 
@@ -70,7 +71,7 @@ private:
 
     std::array<orbit::Phaser, 2> phasers;
     double freePhase = 0.0;
-    float duckEnv = 0.0f, duckAttack = 0.1f, duckRelease = 0.001f;
+    ravie::dsp::DuckFollower duckFollower;
     juce::SmoothedValue<float> mixSmooth, outSmooth, dLevelSmooth, vLevelSmooth, feedbackSmooth;
     ravie::dsp::SafetyLimiter limiter;
     std::array<ravie::dsp::Biquad, 2> verbLowCut;

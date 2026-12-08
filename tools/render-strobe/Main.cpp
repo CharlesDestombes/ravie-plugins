@@ -211,6 +211,37 @@ int main (int argc, char* argv[])
         failures += ok ? 0 : 1;
         std::cout << "sidechain : creusement sur le kick " << depthDb << " dB" << (ok ? "  OK" : "  ECHEC") << "\n";
     }
+    {
+        // Sidechain avec un kick plus long et 12 dB plus bas (fader baissé) : creuse quand même, et le son
+        // revient à son niveau avant le kick suivant (avant : creusement plafonné, son jamais revenu)
+        StrobeAudioProcessor p;
+        auto layout = p.getBusesLayout();
+        layout.inputBuses.getReference (1) = juce::AudioChannelSet::stereo();
+        p.setBusesLayout (layout);
+        p.setRateAndBufferSizeDetails (sr, block);
+        setOn (p, "depth", 0.0f);
+        setOn (p, "pdepth", 1.0f);
+        setOn (p, "psource", 1.0f);
+        juce::AudioBuffer<float> io (4, len);
+        const double beat = 60.0 / bpm * sr;
+        for (int i = 0; i < len; ++i)
+        {
+            const double t = std::fmod ((double) i, beat) / sr;
+            const float kick = t < 0.2 ? 0.25f * (float) std::tanh (4.0 * std::sin (2 * juce::MathConstants<double>::pi * 55.0 * t)) : 0.0f;
+            io.setSample (0, i, in.getSample (0, i));
+            io.setSample (1, i, in.getSample (1, i));
+            io.setSample (2, i, kick);
+            io.setSample (3, i, kick);
+        }
+        runFresh (p, io);
+        const int b4 = (int) (4 * beat);
+        const float duck = io.getRMSLevel (0, b4 + (int) (0.02 * sr), (int) (0.1 * sr)) / in.getRMSLevel (0, b4 + (int) (0.02 * sr), (int) (0.1 * sr));
+        const float back = io.getRMSLevel (0, b4 + (int) (0.85 * beat), (int) (0.1 * beat)) / in.getRMSLevel (0, b4 + (int) (0.85 * beat), (int) (0.1 * beat));
+        const float dDb = juce::Decibels::gainToDecibels (duck), bDb = juce::Decibels::gainToDecibels (back);
+        const bool ok = dDb < -15.0f && bDb > -3.0f;
+        failures += ok ? 0 : 1;
+        std::cout << "sidechain kick long a -12 dB : " << dDb << " dB pendant, " << bDb << " dB avant le suivant" << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
 
     // Bandeau commun : UNDO et A/B (via les vrais boutons de l'éditeur)
     {

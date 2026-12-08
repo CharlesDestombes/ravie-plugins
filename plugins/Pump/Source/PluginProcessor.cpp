@@ -172,10 +172,12 @@ void PumpAudioProcessor::prepareToPlay (double sr, int)
     freePhase = 0.0;
     duckGainSmooth = 1.0f;
     duckSlew = 1.0f - coefFor (0.8f, sr);
-    kickEnv = 0.0f;
-    kickRelease = coefFor (30.0f, sr);
-    kickArmed = true;
-    kickHoldoff = 0;
+    kickDetector.prepare (sr);
+    for (auto& f : kickLp)
+    {
+        f.setLowpass (sr, 150.0, 0.707);
+        f.reset();
+    }
     scHeard = 0.0f;
     scSilentSamples = (int) sr;
     histIn = histOut = histGr = 0.0f;
@@ -275,8 +277,8 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     usingSidechain.store (fromSidechain, std::memory_order_relaxed);
     sidechainSilent.store (! scAlive, std::memory_order_relaxed);
 
-    if (trig != trigMidi && trig != trigKick)
-        kickArmed = true;
+    if (trig != trigKick)
+        kickDetector.reset();
 
     float* io[2] = { buffer.getWritePointer (0), buffer.getWritePointer (numCh > 1 ? 1 : 0) };
     const int bufLen = (int) delayBuf[0].size();
@@ -327,17 +329,15 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
         if (trig == trigKick)
         {
-            kickEnv = juce::jmax (peak, kickRelease * kickEnv);
-            if (kickHoldoff > 0)
-                --kickHoldoff;
-            if (kickArmed && kickEnv > sensLin && kickHoldoff == 0)
+            // Le grave seulement : c'est là qu'un kick saturé à longue queue laisse un creux à chaque coup
+            float kL = dL, kR = dR;
+            if (! useLp)
             {
-                phase = 0.0;
-                kickArmed = false;
-                kickHoldoff = (int) (0.06 * sampleRate);
+                kL = kickLp[0].process (kL);
+                kR = kickLp[1].process (kR);
             }
-            else if (! kickArmed && kickEnv < sensLin * 0.5f)
-                kickArmed = true;
+            if (kickDetector.process (juce::jmax (std::abs (kL), std::abs (kR)), sensLin))
+                phase = 0.0;
         }
         float duckTarget = 1.0f;
         double shownPhase = -1.0;

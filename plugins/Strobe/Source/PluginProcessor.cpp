@@ -79,7 +79,7 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
     crossover.prepare (spec);
     crossover.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
-    scEnv = 0.0f;
+    scFollower.prepare (sr, 0.001f, 0.12f);
     lastStep = -1;
     stepPlays = true;
     currentBank = -1;
@@ -152,8 +152,6 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             sc[1] = scBus.getReadPointer (scBus.getNumChannels() > 1 ? 1 : 0);
         }
     }
-    const float scAttack = 1.0f - std::exp (-1.0f / (0.001f * (float) sampleRate));
-    const float scRelease = 1.0f - std::exp (-1.0f / (0.12f * (float) sampleRate));
 
     const float attack = 1.0f - std::exp (-1.0f / (0.5f * smoothMs * 0.001f * (float) sampleRate));
     const float release = 1.0f - std::exp (-1.0f / (smoothMs * 0.001f * (float) sampleRate));
@@ -211,8 +209,8 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (scMode)
             {
                 const float x = sc[0] != nullptr ? juce::jmax (std::abs (sc[0][i]), std::abs (sc[1][i])) : 0.0f;
-                scEnv += (x - scEnv) * (x > scEnv ? scAttack : scRelease);
-                pumpGain = 1.0f - pumpDepth * juce::jlimit (0.0f, 1.0f, scEnv * 2.0f); // à -6 dBFS : creusement maximal
+                // creusement relatif à la crête récente du kick : il respire entre deux coups, quel que soit le fader du kick
+                pumpGain = 1.0f - pumpDepth * scFollower.process (x);
                 if (i == 0)
                     pumpPhase.store (-1.0f, std::memory_order_relaxed);
             }

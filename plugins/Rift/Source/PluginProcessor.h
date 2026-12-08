@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/dsp/SafetyLimiter.h>
@@ -135,7 +136,7 @@ private:
     int numHeld = 0;
     bool pedalFreeze = false, frozen = false;
     double lastFreezeGrid = -1.0e9;
-    float duckEnv = 0.0f;
+    ravie::dsp::DuckFollower duckFollower;
 
     juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth, bloomSmooth;
 

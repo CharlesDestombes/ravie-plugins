@@ -469,6 +469,51 @@ int main (int argc, char* argv[])
         t.check (dip1 < -20.0f && dip3 < -20.0f && std::abs (between) < 0.2f,
                  "KICK : creux " + juce::String (dip1, 1) + " / " + juce::String (dip3, 1) + " dB sur les kicks, " + juce::String (between, 2) + " dB entre");
     }
+    // 11 bis. Ducking KICK avec un kick saturé dont la queue reste à fond jusqu'au suivant (Hammer) :
+    // il ne redescend jamais sous le seuil, chaque coup doit quand même relancer la courbe
+    {
+        PumpAudioProcessor p;
+        neutral (p);
+        setParam (p.apvts, "trig", (float) PumpAudioProcessor::trigKick);
+        setParam (p.apvts, "source", (float) PumpAudioProcessor::sourceSidechain);
+        setParam (p.apvts, "rate", 1.0f);
+        const double bpm = 150.0;
+        const int b150 = (int) (60.0 / bpm * sr);
+        const auto in = sine (sr, 440.0, 0.5f, 6 * b150);
+        juce::AudioBuffer<float> k (2, 6 * b150);
+        for (int i = 0; i < k.getNumSamples(); ++i)
+        {
+            static double ph = 0.0;
+            const int pos = i % b150;
+            if (pos == 0)
+                ph = 0.0;
+            const double t = pos / sr;
+            ph += (50.0 * std::exp2 (36.0 / 12.0 * std::exp (-t / 0.03))) / sr; // +36 demi-tons qui retombent, comme Hammer
+            const float v = 0.97f * (float) std::tanh (30.0 * std::sin (twoPi * ph) * std::exp (-t * 3.0));
+            k.setSample (0, i, v);
+            k.setSample (1, i, v);
+        }
+        const auto r = process (p, in, &k, bpm);
+        bool all = true;
+        juce::String dips;
+        for (int b = 1; b < 6; ++b)
+        {
+            float dip = 0.0f; // creux le plus profond (fenêtres de 5 ms) dans les 150 ms qui suivent le coup
+            int when = 0;
+            for (int w = 0; w < 30; ++w)
+            {
+                const float d = db (rms (r, b * b150 + w * 240, 240)) - db (rms (in, b * b150 + w * 240, 240));
+                if (d < dip)
+                {
+                    dip = d;
+                    when = w * 5;
+                }
+            }
+            all = all && dip < -15.0f && when <= 60;
+            dips << juce::String (dip, 1) << " (" << when << " ms) ";
+        }
+        t.check (all, "KICK sur un kick sature continu (150 BPM) : creux " + dips + "dB a chaque coup");
+    }
     // 12. Multibande « grave seul » : le 60 Hz se creuse, le 6 kHz ne bouge pas
     {
         PumpAudioProcessor p;

@@ -226,7 +226,9 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
     blockStepPos = ppq * stepsPerQuarter[rateIndex];
     stepsPerSample = bpm / 60.0 * stepsPerQuarter[rateIndex] / sampleRate;
     blockLength = juce::jlimit (1, acidfilter::maxSteps, (int) pLength->load());
-    const float sensGain = juce::Decibels::decibelsToGain (pSens->load() * 36.0f - 6.0f);
+    // SENS : -18 à +18 dB, 50 % = 0 dB. (Avant : +12 dB à 50 %, l'enveloppe plafonnait dès -12 dBFS
+    // et restait bloquée à fond sur un son à volume normal : le filtre ne bougeait plus.)
+    const float sensGain = juce::Decibels::decibelsToGain (pSens->load() * 36.0f - 18.0f);
 
     // Banque choisie (paramètre, ou note MIDI C-1..G-1), prise en compte au début du motif suivant
     const int bankParam = juce::jlimit (1, numBanks, (int) pBank->load()) - 1;
