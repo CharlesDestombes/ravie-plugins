@@ -64,7 +64,7 @@ button:active{filter:brightness(1.6)}
 <script>
 const code=new URLSearchParams(location.search).get('code')||'';
 const $=id=>document.getElementById(id);
-function act(a,n){fetch('/api/action?code='+code+'&do='+a+(n!==undefined?'&n='+n:''),{cache:'no-store'}).then(r=>{if(!r.ok)$('err').textContent='CODE REFUSE';}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE';});}
+function act(a,n){fetch('/api/action?code='+code+'&do='+a+(n!==undefined?'&n='+n:''),{cache:'no-store'}).then(r=>{if(!r.ok&&!refused(r))$('err').textContent='CODE REFUSE';}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE';});}
 const looks=$('looks'),looksb=$('looksb');const lookButtons=[];
 for(let i=1;i<=16;i++){const b=document.createElement('button');b.textContent=i;b.onclick=()=>act('look',i);(i<=8?looks:looksb).appendChild(b);lookButtons.push(b);}
 $('fog').onclick=()=>act('fog');
@@ -82,7 +82,8 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)sOff();});
 st.addEventListener('touchstart',sOn);st.addEventListener('touchend',sOff);st.addEventListener('touchcancel',sOff);
 st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>sOff(e));
 function step(s){return s?('LOOK '+s.look+(s.name?'  '+s.name:'')):'';}
-function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(!r.ok)throw 0;return r.json();}).then(s=>{
+function refused(r){if(r.status==403||r.status==429){clearInterval(timer);$('err').textContent=r.status==429?'TROP DE CODES FAUX : ATTENDS 1 MINUTE PUIS RECHARGE':'CODE REFUSE : RESCANNE LE QR CODE SUR L\'ORDINATEUR';return true;}return false;}
+function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(refused(r))throw 1;if(!r.ok)throw 0;return r.json();}).then(s=>{
 $('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF';$('bpm').textContent=s.bpm.toFixed(1);$('src').textContent=s.source;
 document.querySelectorAll('.dots i').forEach((d,i)=>{d.className=i==s.beat?(i==0?'one':'on'):'';});
 lookButtons.forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});$('fog').className=s.fog?'on':'';
@@ -91,8 +92,8 @@ $('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('dro
 const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
 $('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCEE'):'';
 $('next').textContent=n?(s.pos+1<n?'ENSUITE : '+step(s.setlist[s.pos+1]):'FIN DE LA SETLIST'):'';
-}).catch(()=>{$('err').textContent='PRISM INJOIGNABLE (meme wifi ? appli ouverte ?)';});}
-poll();setInterval(poll,400);
+}).catch(e=>{if(e!==1)$('err').textContent='PRISM INJOIGNABLE (meme wifi ? appli ouverte ?)';});}
+const timer=setInterval(poll,400);poll();
 </script></body></html>)HTML";
 
 juce::String jsonEscape (const juce::String& s) { return s.replace ("\\", "\\\\").replace ("\"", "\\\""); }
@@ -215,7 +216,7 @@ juce::StringArray RemoteServer::urls() const
     return out;
 }
 
-juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::String& contentType, int& status)
+juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::String& contentType, int& status, const juce::String& client)
 {
     requests.fetch_add (1);
     const auto path = pathAndQuery.upToFirstOccurrenceOf ("?", false, false);
@@ -227,11 +228,27 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
         return remotePage;
     }
     contentType = "application/json";
+    const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+    auto& strike = strikes[client];
+    if (now < strike.blockedUntil)
+    {
+        status = 429;
+        return "{\"error\":\"bloque\"}";
+    }
     if (queryValue (query, "code") != juce::String (processor.remoteCode.load()))
     {
+        if (++strike.failures >= 5)
+        {
+            strike.failures = 0;
+            strike.blockedUntil = now + 60.0 * (1 << juce::jmin (strike.lockouts++, 5)); // 1, 2, 4... 32 min
+        }
         status = 403;
         return "{\"error\":\"code\"}";
     }
+    strike.failures = 0;
+    if (strikes.size() > 256) // beaucoup d'adresses (réseau public) : on oublie les anciennes
+        for (auto it = strikes.begin(); it != strikes.end();)
+            it = (it->second.blockedUntil < now && it->first != client) ? strikes.erase (it) : std::next (it);
     if (path == "/api/action")
     {
         const auto what = queryValue (query, "do");
@@ -315,9 +332,10 @@ void RemoteServer::run()
         // Requête : on lit jusqu'à la fin des en-têtes (on n'attend pas de corps)
         juce::MemoryBlock data;
         char buffer[2048];
-        for (int tries = 0; tries < 20 && data.getSize() < 16384; ++tries)
+        // 1 s au plus : un téléphone lent ne fait pas attendre les autres (le serveur répond à un à la fois)
+        for (int tries = 0; tries < 8 && data.getSize() < 16384; ++tries)
         {
-            if (client->waitUntilReady (true, 250) <= 0)
+            if (client->waitUntilReady (true, 125) <= 0)
                 continue;
             const int got = client->read (buffer, sizeof (buffer), false);
             if (got <= 0)
@@ -332,10 +350,10 @@ void RemoteServer::run()
         juce::String body, type = "text/plain";
         int status = 400;
         if (parts.size() >= 2 && (parts[0] == "GET" || parts[0] == "POST"))
-            body = handle (parts[1], type, status);
+            body = handle (parts[1], type, status, client->getHostName());
         const auto bodyUtf8 = body.toStdString();
         juce::String header;
-        header << "HTTP/1.1 " << status << (status == 200 ? " OK" : " Error") << "\r\nContent-Type: " << type
+        header << "HTTP/1.1 " << status << (status == 200 ? " OK" : (status == 429 ? " Too Many Requests" : " Error")) << "\r\nContent-Type: " << type
                << "\r\nContent-Length: " << (int) bodyUtf8.size() << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
         const auto headerUtf8 = header.toStdString();
         client->write (headerUtf8.data(), (int) headerUtf8.size());

@@ -35,7 +35,82 @@ namespace prism::live
 {
 using namespace ravie::ui;
 
-/** Réglages audio : entrée (1 ou 2 canaux), sortie facultative, MIDI (pads, contrôleurs). */
+/** Carte son débranchée pendant le set (faux contact, câble tiré).
+    JUCE passe alors tout seul sur l'appareil par défaut (souvent le micro du PC) et n'en revient
+    jamais, même quand la carte est rebranchée. Ici : on coupe l'appareil de secours (le micro fausserait
+    le tempo et les drops), on affiche « CARTE SON PERDUE », et on rouvre la carte choisie dès qu'elle revient.
+    La carte choisie est celle que JUCE garde comme « dernier choix » (createStateXml), donc aussi celle
+    qui est sauvegardée : un débranchement ne change jamais la sauvegarde. */
+class AudioDeviceGuard : private juce::Timer
+{
+public:
+    AudioDeviceGuard (juce::AudioDeviceManager& dm, int ins, int outs) : deviceManager (dm), numIns (ins), numOuts (outs)
+    {
+        startTimer (1000);
+    }
+    ~AudioDeviceGuard() override
+    {
+        stopTimer();
+        lostName().clear();
+    }
+
+    /** Nom de la carte choisie mais absente (vide si tout va bien). Fil de l'interface seulement. */
+    static juce::String& lostName()
+    {
+        static juce::String name;
+        return name;
+    }
+
+private:
+    void timerCallback() override
+    {
+        const auto wanted = deviceManager.createStateXml();
+        if (wanted == nullptr)
+        {
+            lostName().clear();
+            return;
+        }
+        const auto typeName = wanted->getStringAttribute ("deviceType");
+        auto input = wanted->getStringAttribute ("audioInputDeviceName");
+        if (wanted->hasAttribute ("audioDeviceName"))
+            input = wanted->getStringAttribute ("audioDeviceName");
+        if (input.isEmpty())
+        {
+            lostName().clear(); // aucune entrée choisie : rien à surveiller
+            return;
+        }
+        auto* device = deviceManager.getCurrentAudioDevice();
+        if (device != nullptr && deviceManager.getCurrentAudioDeviceType() == typeName
+            && deviceManager.getAudioDeviceSetup().inputDeviceName == input)
+        {
+            lostName().clear();
+            return;
+        }
+
+        // La carte choisie ne tourne pas : plutôt rien que le micro du PC
+        if (device != nullptr)
+            deviceManager.closeAudioDevice();
+        lostName() = input;
+
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        if (now - lastTry < 3000.0)
+            return;
+        lastTry = now;
+        for (auto* type : deviceManager.getAvailableDeviceTypes())
+        {
+            if (type->getTypeName() != typeName)
+                continue;
+            type->scanForDevices(); // ASIO ne prévient pas quand une carte revient
+            if (type->getDeviceNames (type->hasSeparateInputsAndOutputs()).contains (input))
+                deviceManager.initialise (numIns, numOuts, wanted.get(), false); // revenue : on la rouvre telle quelle
+        }
+    }
+
+    juce::AudioDeviceManager& deviceManager;
+    const int numIns, numOuts;
+    double lastTry = -1.0e9;
+};
+
 /** Petit vu-mètre de l'entrée, avec « PAS DE SIGNAL » si rien n'arrive depuis 3 s. */
 class InputMeter : public juce::Component
 {
@@ -226,6 +301,9 @@ private:
                 text = "OK : " + device->getName() + ", " + juce::String (juce::roundToInt (device->getCurrentSampleRate())) + " Hz. "
                        "Lance un morceau : la barre doit bouger. PRISM n'envoie aucun son vers les enceintes.";
         }
+        else if (AudioDeviceGuard::lostName().isNotEmpty())
+            text = "Carte son debranchee : " + AudioDeviceGuard::lostName() + ". Rebranche-la : PRISM la reprend tout seul. "
+                   "Ou choisis-en une autre ci-dessus.";
         else
             text = error.isNotEmpty() ? "La carte son ne s'ouvre pas : " + error : juce::String ("Choisis la carte son qui recoit la table de mixage.");
         channelBox.setTextWhenNothingSelected (device == nullptr ? "-" : "CHOISIS LES ENTREES...");
@@ -916,7 +994,7 @@ public:
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
         for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &spoutButton, &phoneButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
-                         &manualButton, &autoButton, &linkButton })
+                         &manualButton, &autoButton, &linkButton, &lockButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
             b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
@@ -999,6 +1077,14 @@ public:
         checkButton.onClick = [this] { if (onCheck) onCheck(); };
         phoneButton.setTooltip ("Telecommande sur telephone (meme wifi) : looks, setlist, blackout, strobe, drop, tap");
         phoneButton.onClick = [this] { if (onPhone) onPhone(); };
+       #if JUCE_MAC
+        lockButton.setTooltip ("Verrouille le clavier pendant le set (Cmd+L) : seuls ESPACE (TAP), ENTREE (TEMPS 1) et B (BLACKOUT) "
+                               "agissent. Une touche effleuree ne change plus la scene et ne ferme plus le plein ecran.");
+       #else
+        lockButton.setTooltip ("Verrouille le clavier pendant le set (Ctrl+L) : seuls ESPACE (TAP), ENTREE (TEMPS 1) et B (BLACKOUT) "
+                               "agissent. Une touche effleuree ne change plus la scene et ne ferme plus le plein ecran.");
+       #endif
+        lockButton.onClick = [this] { processor.keysLocked.store (! processor.keysLocked.load()); };
         spoutButton.setTooltip ("Sortie SPOUT : l'image de Prism envoyee a OBS, Resolume, TouchDesigner, MadMapper... "
                                 "(source Spout « Prism Live », a la taille de la fenetre ou du plein ecran)");
         spoutButton.onClick = [this] { processor.spoutOut.store (! processor.spoutOut.load()); updateSpout(); };
@@ -1147,6 +1233,8 @@ public:
         r.removeFromRight (6);
         phoneButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 70));
         r.removeFromRight (6);
+        lockButton.setBounds (r.removeFromRight (r.getWidth() > 280 ? 110 : 84));
+        r.removeFromRight (6);
         const bool audio = shownSource == PrismAudioProcessor::sourceAudio;
         halfButton.setVisible (audio);
         doubleButton.setVisible (audio);
@@ -1186,6 +1274,8 @@ private:
         processor.liveBpm.store (prism::TempoDetector::fold (processor.liveBpm.load() * factor, next));
     }
 
+    static double nowSecForBlink() { return juce::Time::getMillisecondCounterHiRes() / 1000.0; }
+
     void updateSpout()
     {
         const bool on = processor.spoutOut.load();
@@ -1211,7 +1301,16 @@ private:
         if (! bpm.isMouseButtonDown() && std::abs (bpm.getValue() - processor.liveBpm.load()) > 0.04)
             bpm.setValue (processor.liveBpm.load(), juce::dontSendNotification);
 
-        // Entrée audio utilisée
+        // Verrou du clavier
+        {
+            const bool locked = processor.keysLocked.load();
+            const juce::String lockText = locked ? "VERROUILLE" : "VERROU";
+            if (lockButton.getButtonText() != lockText)
+                lockButton.setButtonText (lockText);
+            lockButton.setToggleState (locked, juce::dontSendNotification);
+        }
+
+        // Entrée audio utilisée (ou carte débranchée)
         juce::String text = "AUCUNE ENTREE";
         if (auto* device = deviceManager.getCurrentAudioDevice())
         {
@@ -1224,8 +1323,13 @@ private:
             if (! used.isEmpty())
                 text = device->getName() + "  /  " + used.joinIntoString (" + ");
         }
+        const bool lost = AudioDeviceGuard::lostName().isNotEmpty();
+        if (lost)
+            text = "CARTE SON PERDUE : " + AudioDeviceGuard::lostName() + " (REBRANCHE-LA)";
         if (text.toUpperCase() != deviceLabel.getText())
             deviceLabel.setText (text.toUpperCase(), juce::dontSendNotification);
+        deviceLabel.setColour (juce::Label::textColourId, lost && (int) (nowSecForBlink() * 2.0) % 2 == 0 ? juce::Colour (0xffff3b5c)
+                                                                    : (lost ? juce::Colour (0xffff8099) : colours::textDim));
 
         // État du tempo
         juce::String status;
@@ -1306,7 +1410,7 @@ private:
     juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." },
         setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, spoutButton { "SPOUT" }, phoneButton { "TELEPHONE..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
-        manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" };
+        manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" }, lockButton { "VERROU" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
     InputMeter meter;
     juce::Slider bpm { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
@@ -1320,7 +1424,7 @@ class LiveContent : public juce::Component, private juce::ComponentListener
 {
 public:
     LiveContent (PrismAudioProcessor& p, juce::AudioDeviceManager& dm)
-        : bar (p, dm), editor (p.createEditorAndMakeActive())
+        : processor (p), bar (p, dm), editor (p.createEditorAndMakeActive())
     {
         addAndMakeVisible (bar);
         if (editor != nullptr)
@@ -1404,6 +1508,12 @@ public:
 
     bool keyPressed (const juce::KeyPress& key) override
     {
+        // Ctrl+L (Cmd+L sur Mac) : verrou du clavier
+        if (key == juce::KeyPress ('l', juce::ModifierKeys::commandModifier, 0))
+        {
+            processor.keysLocked.store (! processor.keysLocked.load());
+            return true;
+        }
         if (key == juce::KeyPress::F2Key)
         {
             if (bar.onStageMode)
@@ -1482,6 +1592,7 @@ private:
         }
     }
 
+    PrismAudioProcessor& processor;
     LiveBar bar;
     std::unique_ptr<juce::AudioProcessorEditor> editor;
     PrismAudioProcessorEditor* prismEditor = nullptr; // dans editor (le plugin est enveloppé)
@@ -1515,7 +1626,7 @@ public:
 
     LiveContent* getContent() { return dynamic_cast<LiveContent*> (getContentComponent()); }
 
-    void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
+    void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); } // demande confirmation
 
     // La fenêtre a le clavier (au démarrage, en mode SCENE) : les touches vont quand même à Prism
     bool keyPressed (const juce::KeyPress& key) override
@@ -1531,14 +1642,18 @@ private:
 
 /** Plantage : la pile d'appels est écrite dans « RAVIE Prism Live crash.txt », dans le dossier
     temporaire (Windows) ou sur le Bureau (Mac : le dossier temporaire y est introuvable à la main). */
-static void writeCrashReport (void*)
+static juce::File crashReportFile()
 {
    #if JUCE_MAC
-    juce::File::getSpecialLocation (juce::File::userDesktopDirectory)
+    return juce::File::getSpecialLocation (juce::File::userDesktopDirectory).getChildFile ("RAVIE Prism Live crash.txt");
    #else
-    juce::File::getSpecialLocation (juce::File::tempDirectory)
+    return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("RAVIE Prism Live crash.txt");
    #endif
-        .getChildFile ("RAVIE Prism Live crash.txt")
+}
+
+static void writeCrashReport (void*)
+{
+    crashReportFile()
         .replaceWithText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace());
 }
 
@@ -1610,6 +1725,14 @@ public:
         // On écoute l'entrée : jamais coupée (la sortie, elle, est silencieuse)
         holder->getMuteInputValue().setValue (false);
         holder->muteInput = false;
+        audioGuard = std::make_unique<AudioDeviceGuard> (holder->deviceManager, holder->getNumInputChannels(), holder->getNumOutputChannels());
+
+        // Sortie anormale la dernière fois (plantage, appli tuée, coupure de courant) ? « running » est
+        // mis à vrai ici et remis à faux seulement en quittant normalement.
+        auto* settings = appProperties.getUserSettings();
+        const bool endedBadly = settings->getBoolValue ("running", false);
+        settings->setValue ("running", true);
+        settings->saveIfNeeded();
 
         auto* processor = dynamic_cast<PrismAudioProcessor*> (holder->processor.get());
         if (processor == nullptr)
@@ -1623,6 +1746,7 @@ public:
         remote = std::make_unique<RemoteServer> (*processor);
         launchpad = std::make_unique<LaunchpadS> (*processor, &holder->deviceManager);
         launchpad->setEnabled (appProperties.getUserSettings()->getBoolValue ("launchpad", true));
+        processor->keysLocked.store (appProperties.getUserSettings()->getBoolValue ("keysLocked", false));
         if (prism::live::spoutAvailable())
             prism::VisualView::frameSinkFactory() = [] { return prism::live::makeSpoutSink(); };
         if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
@@ -1637,13 +1761,19 @@ public:
             bar.onPhone = [this] { if (remote != nullptr) showRemotePage (*proc(), *remote); };
         }
 
-        // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours
+        // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours.
+        // Après une sortie anormale, le message d'explication passe d'abord (sinon il serait caché derrière).
         auto* device = holder->deviceManager.getCurrentAudioDevice();
         const bool noInput = device == nullptr || device->getActiveInputChannels().isZero();
+        std::function<void()> startupDialog;
         if (! appProperties.getUserSettings()->getBoolValue ("wizardDone", false))
-            juce::MessageManager::callAsync ([this] { showWizard(); }); // premier lancement : l'assistant
+            startupDialog = [this] { showWizard(); }; // premier lancement : l'assistant
         else if (noInput || appProperties.getUserSettings()->getBoolValue ("checkAtStartup", true))
-            juce::MessageManager::callAsync ([this] { showCheck(); });
+            startupDialog = [this] { showCheck(); };
+        if (endedBadly)
+            juce::MessageManager::callAsync ([this, startupDialog] { showEndedBadly (startupDialog); });
+        else if (startupDialog)
+            juce::MessageManager::callAsync (startupDialog);
 
         // Pas d'économiseur d'écran ni de mise en veille de l'écran pendant le set
         juce::Desktop::setScreenSaverEnabled (false);
@@ -1665,11 +1795,33 @@ public:
         remote.reset();
         launchpad.reset(); // Launchpad éteint et rendu à l'entrée MIDI
         dmx.reset(); // trame d'extinction (lumières éteintes), puis le port est fermé
+        audioGuard.reset();
         holder.reset(); // sauvegarde aussi les réglages audio
+        appProperties.getUserSettings()->setValue ("running", false); // sortie normale
         appProperties.saveIfNeeded();
     }
 
-    void systemRequestedQuit() override { quit(); }
+    /** Croix de la fenêtre, Alt+F4, Cmd+Q : on demande d'abord (un clic de travers en plein set
+        couperait le projecteur, les lumières et la télécommande). */
+    void systemRequestedQuit() override
+    {
+        if (quitAsked)
+            return;
+        quitAsked = true;
+        auto options = juce::MessageBoxOptions()
+                           .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                           .withTitle ("Quitter PRISM LIVE ?")
+                           .withMessage ("Les visuels du projecteur, les lumieres et la telecommande vont s'arreter.")
+                           .withButton ("QUITTER")
+                           .withButton ("ANNULER")
+                           .withAssociatedComponent (window.get());
+        juce::AlertWindow::showAsync (options, [this] (int result)
+        {
+            quitAsked = false;
+            if (result == 1)
+                quit();
+        });
+    }
 
 private:
     void save()
@@ -1680,6 +1832,8 @@ private:
         holder->saveAudioDeviceState();
         if (launchpad != nullptr)
             appProperties.getUserSettings()->setValue ("launchpad", launchpad->isEnabled());
+        if (auto* p = proc())
+            appProperties.getUserSettings()->setValue ("keysLocked", p->keysLocked.load());
         appProperties.saveIfNeeded();
     }
     void timerCallback() override { save(); }
@@ -1736,6 +1890,32 @@ private:
         o.launchAsync();
     }
 
+    /** Message au lancement qui suit un plantage : rassurer, et donner le rapport à envoyer. */
+    void showEndedBadly (std::function<void()> then)
+    {
+        const auto report = crashReportFile();
+        const bool fresh = report.existsAsFile() && juce::Time::getCurrentTime() - report.getLastModificationTime() < juce::RelativeTime::days (2);
+        auto options = juce::MessageBoxOptions()
+                           .withIconType (juce::MessageBoxIconType::WarningIcon)
+                           .withTitle ("PRISM LIVE s'est ferme brutalement")
+                           .withMessage ("La derniere fois, PRISM LIVE ne s'est pas ferme normalement (plantage, appli forcee a quitter "
+                                         "ou coupure de courant).\n\nTes reglages, looks et lumieres ont ete recharges : ils sont "
+                                         "sauvegardes toutes les 20 secondes."
+                                         + juce::String (fresh ? "\n\nLe rapport de plantage peut aider a trouver la cause : envoie-le." : ""))
+                           .withAssociatedComponent (window.get());
+        // JUCE : le 1er bouton renvoie 1, le dernier 0 (comme Échap) : OK en dernier
+        if (fresh)
+            options = options.withButton ("VOIR LE RAPPORT");
+        options = options.withButton ("OK");
+        juce::AlertWindow::showAsync (options, [report, fresh, then] (int result)
+        {
+            if (fresh && result == 1)
+                report.revealToUser();
+            if (then)
+                then();
+        });
+    }
+
     void showCheck()
     {
         auto* p = proc();
@@ -1748,6 +1928,8 @@ private:
     juce::ApplicationProperties appProperties;
     std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
     std::unique_ptr<juce::StandalonePluginHolder> holder;
+    std::unique_ptr<AudioDeviceGuard> audioGuard; // détruit avant holder (qui possède la carte son)
+    bool quitAsked = false;
     std::unique_ptr<prism::lights::DmxOutput> dmx;
     std::unique_ptr<RemoteServer> remote;
     std::unique_ptr<LaunchpadS> launchpad;

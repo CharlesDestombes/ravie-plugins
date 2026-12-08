@@ -20,8 +20,36 @@ juce::String formatTime (double seconds)
 const char* prismShortcutHelp = "1-0 SCENES  Z FRACTAL  X BOUNCE  R RUBANS  V FAISCEAUX  A AUTO  P PALETTE  <-> SPEED (MAJ SENS)  HAUT/BAS INTENS. (MAJ TRAILS)  "
                                 "T TEXTE  O CALQUE  F ECRAN  M MAP";
 
+bool prismKeyLocked (const PrismAudioProcessor& p, const juce::KeyPress& key)
+{
+    if (! p.isLive() || ! p.keysLocked.load())
+        return false;
+    const auto mods = key.getModifiers();
+    if (mods.isCommandDown() || mods.isCtrlDown() || mods.isAltDown())
+        return false; // Ctrl+L (déverrouiller), raccourcis du système
+    const int code = key.getKeyCode();
+    if (code == juce::KeyPress::spaceKey || code == juce::KeyPress::returnKey
+        || (code >= juce::KeyPress::F1Key && code <= juce::KeyPress::F12Key))
+        return false;
+    return juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) != 'B';
+}
+
+juce::String prismKeyLockedMessage()
+{
+   #if JUCE_MAC
+    return "CLAVIER VERROUILLE (CMD+L POUR LIBERER)";
+   #else
+    return "CLAVIER VERROUILLE (CTRL+L POUR LIBERER)";
+   #endif
+}
+
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback)
 {
+    if (prismKeyLocked (p, key))
+    {
+        feedback = prismKeyLockedMessage();
+        return true;
+    }
     auto& s = p.apvts;
     auto describe = [&] (juce::RangedAudioParameter* prm)
     { feedback = prm->getName (32).toUpperCase() + "  " + prm->getCurrentValueAsText().toUpperCase(); };
@@ -509,6 +537,9 @@ StageWindow::~StageWindow()
 
 bool StageWindow::keyPressed (const juce::KeyPress& key)
 {
+    // Verrou : Échap, F et M ne ferment ni ne dérèglent le plein écran par accident
+    if (prismKeyLocked (processor, key))
+        return true;
     // Mapping : M règle les coins (souris, flèches), Échap ou M termine le réglage
     if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'M' && ! key.getModifiers().isCommandDown())
     {
@@ -1024,6 +1055,11 @@ void PrismAudioProcessorEditor::closeStage()
 
 bool PrismAudioProcessorEditor::keyPressed (const juce::KeyPress& key)
 {
+    if (prismKeyLocked (processor, key))
+    {
+        showFeedback (prismKeyLockedMessage());
+        return true;
+    }
     if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'F' && ! key.getModifiers().isCommandDown())
     {
         stage != nullptr ? closeStage() : openStage();

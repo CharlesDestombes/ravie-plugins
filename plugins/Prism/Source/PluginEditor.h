@@ -79,6 +79,11 @@ private:
     Renvoie vrai si la touche a servi ; feedback = ce qui a changé (ex. « SPEED 55 % »).
 */
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback);
+/** Appli autonome, clavier verrouillé : vrai si la touche doit être ignorée (tout sauf espace, Entrée, B,
+    les touches F1-F12 et les raccourcis avec Ctrl / Cmd / Alt). */
+bool prismKeyLocked (const PrismAudioProcessor& p, const juce::KeyPress& key);
+/** Message affiché quand une touche est bloquée par le verrou. */
+juce::String prismKeyLockedMessage();
 /** Aide des raccourcis, affichée dans l'interface. */
 extern const char* prismShortcutHelp;
 

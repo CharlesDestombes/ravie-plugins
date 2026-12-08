@@ -124,6 +124,9 @@ public:
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
+    /** Appli autonome : clavier verrouillé (bouton VERROU, Ctrl+L / Cmd+L). Seuls TAP (espace),
+        TEMPS 1 (Entrée) et BLACKOUT (B) passent : une touche effleurée ne change plus la scène. */
+    std::atomic<bool> keysLocked { false };
     /** STROBE des lumières tenu à la main (pad MIDI maintenu, bouton du mode SCENE). */
     std::atomic<bool> lightsStrobe { false };
     /** STROBE tenu sur le téléphone : la page le confirme toutes les 300 ms ; sans confirmation

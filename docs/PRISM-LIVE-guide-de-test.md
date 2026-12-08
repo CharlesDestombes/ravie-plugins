@@ -47,6 +47,7 @@ Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charley
 1. Branche une sortie de la table (REC, BOOTH ou une sortie ligne libre) sur l'entrée de ta carte son.
 2. Clique **ENTREE AUDIO...** : la fenêtre est maintenant en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
 3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
+   - **Carte son débranchée pendant le set** (câble tiré, faux contact) : la barre affiche en rouge **CARTE SON PERDUE : nom (REBRANCHE-LA)**. Prism n'écoute pas le micro du PC à la place (il fausserait le tempo). Rebranche la carte : Prism la reprend tout seul en 3 secondes environ, sans relancer.
 4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
    - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT).
 
@@ -162,7 +163,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
 3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
-4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
+4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre. Après 5 codes faux, le téléphone qui essaie est bloqué 1 minute (puis 2, 4...) : impossible de deviner le code au hasard sur le wifi d'un club. Après un NOUVEAU CODE, l'ancienne page affiche « CODE REFUSE » : rescanne le QR code.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
 
 > Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte, au moins sur les réseaux privés. Sur le wifi d'un club, l'isolation entre appareils peut bloquer la page : passe alors par le partage de connexion du téléphone.
@@ -375,10 +376,17 @@ Clique **DROPS...** dans la barre LIVE.
 
 ---
 
+### Pendant le set : verrou, fermeture, plantage
+
+- **VERROU** (2e ligne de la barre LIVE, ou **Ctrl+L** ; Mac : **Cmd+L**) : seules **Espace** (TAP), **Entrée** (TEMPS 1) et **B** (BLACKOUT) agissent encore. Une touche effleurée ne change plus la scène, et Échap / F ne ferment plus le plein écran du projecteur. La souris, les pads MIDI et le téléphone marchent toujours. Le verrou est gardé d'un lancement à l'autre.
+- **Quitter** (croix, Alt+F4, Cmd+Q) demande confirmation : « Quitter PRISM LIVE ? ». Entrée = QUITTER.
+- Après un **plantage** (ou une coupure de courant, ou l'appli forcée à quitter), le lancement suivant le dit, rappelle que les réglages sont sauvegardés toutes les 20 s, et propose **VOIR LE RAPPORT** s'il y en a un.
+
 ## 10. Dépannage
 
 | Problème | Que faire |
 |---|---|
+| Une touche ne fait rien, « CLAVIER VERROUILLE » | Le VERROU est mis : Ctrl+L (Mac : Cmd+L) ou le bouton VERROUILLE pour le libérer. |
 | Rien ne bouge avec la musique | ENTREE AUDIO : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
 | LINK : « PERSONNE » | Link est-il activé dans rekordbox (mode Performance) ? Les deux ordinateurs sont-ils sur le même réseau ? Le pare-feu autorise-t-il Prism Live (Paramètres Windows > Pare-feu > Autoriser une application) ? |
 | Tempo AUTO double ou moitié | Boutons **/2** ou **x2**. |
