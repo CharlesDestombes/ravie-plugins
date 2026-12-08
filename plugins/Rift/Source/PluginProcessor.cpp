@@ -609,12 +609,19 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         const float bl = bloomSmooth.getNextValue();
         if (bl > 0.0f || bloomSmooth.isSmoothing())
         {
+            if (bloomIdle) // BLOOM rallumé : on repart d'une queue vide (l'ancienne était restée figée dedans)
+            {
+                bloomVerb.clear();
+                bloomIdle = false;
+            }
             float bL, bR;
             bloomVerb.process (bloomInL, bloomInR, bL, bR);
             const float level = 0.55f * std::sqrt (bl);
             wL += bL * level;
             wR += bR * level;
         }
+        else
+            bloomIdle = true;
 
         // --- Tonalité ---
         toneLpL += (wL - toneLpL) * lpA;

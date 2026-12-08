@@ -312,7 +312,7 @@ void HammerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         // Le sample de transitoire voyage avec la session et les presets (pratique pour les partager)
         const juce::ScopedLock sl (layerLock);
         state.setProperty ("layerName", layerName, nullptr);
-        state.setProperty ("layerData", layerFileData.getSize() > 0 ? layerFileData.toBase64Encoding() : juce::String(), nullptr);
+        state.setProperty ("layerData", layerBase64, nullptr);
     }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -377,6 +377,7 @@ bool HammerAudioProcessor::loadLayerData (const juce::MemoryBlock& fileData, con
     engine.setTransientSample (std::move (mono), reader->sampleRate);
     const juce::ScopedLock sl (layerLock);
     layerFileData = fileData;
+    layerBase64 = fileData.toBase64Encoding(); // calculé une fois : l'état est relu souvent (undo, A/B)
     layerName = name;
     return true;
 }
@@ -386,6 +387,7 @@ void HammerAudioProcessor::clearLayer()
     engine.setTransientSample ({}, 44100.0);
     const juce::ScopedLock sl (layerLock);
     layerFileData.reset();
+    layerBase64 = {};
     layerName = {};
 }
 

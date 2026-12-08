@@ -51,6 +51,7 @@ public:
     static double delayBeats (int index) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
+    float wowSmooth = 0.0f, wowSlew = 0.001f;
     std::atomic<int> presetIndex { -1 };
 
     // --- Affichage ---

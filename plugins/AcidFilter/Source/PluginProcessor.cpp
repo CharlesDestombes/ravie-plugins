@@ -155,6 +155,7 @@ void AcidFilterAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
         2, 1, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
     oversampler->initProcessing ((size_t) maxBlockSize);
     setLatencySamples ((int) std::round (oversampler->getLatencyInSamples()));
+    bypassDelay.prepare (2, getLatencySamples());
 
     for (auto& f : filters)
         f.prepare (sampleRate * 2.0);
@@ -180,6 +181,7 @@ void AcidFilterAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
 void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassDelay.record (buffer, getMainBusNumInputChannels());
 
     const int numSamples = buffer.getNumSamples();
     const int numChannels = juce::jmin (2, getTotalNumOutputChannels());

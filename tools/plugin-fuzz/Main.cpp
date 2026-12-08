@@ -88,8 +88,8 @@ static void traceEvent (const char* what)
     rt::inAudio = true;
 }
 extern "C" void* malloc (size_t n) { if (rt::inAudio && rt::countAllocs && fromPluginCode()) { rt::allocs++; traceEvent ("malloc"); } return __libc_malloc (n); }
-extern "C" void* calloc (size_t a, size_t b) { if (rt::inAudio && rt::countAllocs && fromPluginCode()) rt::allocs++; return __libc_calloc (a, b); }
-extern "C" void* realloc (void* p, size_t n) { if (rt::inAudio && rt::countAllocs && fromPluginCode()) rt::allocs++; return __libc_realloc (p, n); }
+extern "C" void* calloc (size_t a, size_t b) { if (rt::inAudio && rt::countAllocs && fromPluginCode()) { rt::allocs++; traceEvent ("malloc (calloc)"); } return __libc_calloc (a, b); }
+extern "C" void* realloc (void* p, size_t n) { if (rt::inAudio && rt::countAllocs && fromPluginCode()) { rt::allocs++; traceEvent ("malloc (realloc)"); } return __libc_realloc (p, n); }
 extern "C" void free (void* p) { if (rt::inAudio && p != nullptr && rt::countAllocs && fromPluginCode()) rt::frees++; __libc_free (p); }
 extern "C" int pthread_mutex_lock (pthread_mutex_t* m)
 {
@@ -418,7 +418,12 @@ int main (int argc, char** argv)
                 if (juce::String (argv[b]) == "--sec") secs = juce::String (argv[b + 1]).getDoubleValue();
                 if (juce::String (argv[b]) == "--tail") tailSecs = juce::String (argv[b + 1]).getDoubleValue();
             }
-            for (auto& kv : juce::StringArray::fromTokens (argv[a + 1], ";", ""))
+            juce::String thenSet;
+            for (int b = 2; b + 1 < argc; ++b)
+                if (juce::String (argv[b]) == "--then") thenSet = argv[b + 1];
+            auto applySet = [&] (const juce::String& setText)
+            {
+            for (auto& kv : juce::StringArray::fromTokens (setText, ";", ""))
             {
                 const auto name = kv.upToFirstOccurrenceOf ("=", false, false).trim();
                 const auto val = kv.fromFirstOccurrenceOf ("=", false, false).trim();
@@ -432,9 +437,29 @@ int main (int argc, char** argv)
                 if (! found)
                     std::printf ("paramètre inconnu : %s\n", name.toRawUTF8());
             }
+            };
+            applySet (argv[a + 1]);
             r.prepare (48000.0, 512);
             std::vector<float> cap;
             auto st = r.render (secs, hasInput, midiIn, false, false, tailSecs, &cap);
+            if (thenSet.isNotEmpty())
+            {
+                // Transition : réglages --set pendant --sec, puis --then sans réinitialiser
+                float before = 0.0f;
+                for (size_t i = cap.size() / 2; i < cap.size(); ++i)
+                    before = juce::jmax (before, std::abs (cap[i]));
+                applySet (thenSet);
+                std::vector<float> c2;
+                r.render (1.0, hasInput, midiIn, false, false, 0.0, &c2);
+                float early = 0.0f, late = 0.0f;
+                int at = 0;
+                for (int i = 0; i < (int) c2.size(); ++i)
+                    if (i < 4800) { if (std::abs (c2[(size_t) i]) > early) { early = std::abs (c2[(size_t) i]); at = i; } }
+                    else if (i > 24000) late = juce::jmax (late, std::abs (c2[(size_t) i]));
+                std::printf ("transition : avant %.1f dBFS, pic %.1f dBFS à %.1f ms, puis %.1f dBFS\n",
+                             juce::Decibels::gainToDecibels (before), juce::Decibels::gainToDecibels (early), at / 48.0, juce::Decibels::gainToDecibels (late));
+                cap.insert (cap.end(), c2.begin(), c2.end());
+            }
             if (tailSecs > 0.0)
             {
                 // niveau par seconde pendant la queue

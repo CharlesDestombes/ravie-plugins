@@ -88,6 +88,7 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     panPos = 0.0f;
     crushPhase = 0.0f;
     crushHeldL = crushHeldR = 0.0f;
+    smoothersReady = false;
 }
 
 void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -115,12 +116,19 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const double swing = get ("swing") / 3.0;       // décalage des pas impairs (jusqu'à 1/3 de pas)
     const float smoothMs = get ("smooth");
     const float duty = get ("duty");
-    const float depth = get ("depth");
+    const float depthTarget = get ("depth");
     const bool stereo = get ("stereo") > 0.5f;
     const double pumpLen = pumpQuarters[juce::jlimit (0, 3, (int) get ("prate"))];
-    const float pumpDepth = get ("pdepth");
-    const float mix = get ("mix");
-    const float outGain = juce::Decibels::decibelsToGain (get ("output"));
+    const float pumpDepthTarget = get ("pdepth");
+    const float mixTarget = get ("mix");
+    const float outGainTarget = juce::Decibels::decibelsToGain (get ("output"));
+    // DEPTH, PUMP DEPTH, MIX et OUTPUT glissent (≈ 10 ms) : plus de clics quand on les automatise
+    const float paramSlew = 1.0f - std::exp (-1.0f / (0.01f * (float) sampleRate));
+    if (! smoothersReady)
+    {
+        depthS = depthTarget; pumpDepthS = pumpDepthTarget; mixS = mixTarget; outGainS = outGainTarget;
+        smoothersReady = true;
+    }
     const int bankParam = juce::jlimit (1, numBanks, (int) get ("bank")) - 1;
     if (bankParam != lastBankParam)
     {
@@ -165,6 +173,11 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     float gL = 1.0f, gR = 1.0f;
     for (int i = 0; i < n; ++i)
     {
+        depthS += (depthTarget - depthS) * paramSlew;
+        pumpDepthS += (pumpDepthTarget - pumpDepthS) * paramSlew;
+        mixS += (mixTarget - mixS) * paramSlew;
+        outGainS += (outGainTarget - outGainS) * paramSlew;
+        const float depth = depthS, pumpDepth = pumpDepthS, mix = mixS, outGain = outGainS;
         float targetL = 1.0f, targetR = 1.0f, pumpGain = 1.0f;
 
         if (host.playing)

@@ -1,6 +1,7 @@
 #include <ravie/KeyLink.h>
 
 #include <atomic>
+#include <chrono>
 
 #if defined(_WIN32)
  #ifndef NOMINMAX
@@ -23,7 +24,18 @@ namespace
 // bits 0-3 : fondamentale, 4-7 : gamme, 31 : valide
 constexpr uint32_t validBit = 1u << 31;
 
-std::atomic<uint32_t> localFallback { 0 };
+std::atomic<uint32_t> localFallback[2] { { 0 }, { 0 } };
+
+// Une tonalité n'est suivie que si Anthem l'a republiée récemment : Anthem supprimé,
+// désactivé ou KEY SEND coupé => les autres plugins reprennent leur propre tonalité.
+constexpr uint32_t staleAfterMs = 3000;
+
+uint32_t nowMs() noexcept
+{
+    return (uint32_t) std::chrono::duration_cast<std::chrono::milliseconds> (
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
 
 std::atomic<uint32_t>* sharedWord() noexcept
 {
@@ -49,7 +61,7 @@ std::atomic<uint32_t>* sharedWord() noexcept
         }
 #endif
         // La mémoire neuve est remplie de zéros = "rien de publié".
-        return mem != nullptr ? reinterpret_cast<std::atomic<uint32_t>*> (mem) : &localFallback;
+        return mem != nullptr ? reinterpret_cast<std::atomic<uint32_t>*> (mem) : localFallback;
     }();
     return word;
 }
@@ -59,15 +71,23 @@ void publish (int root, int scale) noexcept
 {
     const uint32_t v = validBit | ((uint32_t) (((root % 12) + 12) % 12)) | ((uint32_t) (scale & 0xF) << 4);
     auto* w = sharedWord();
-    if (w->load (std::memory_order_relaxed) != v)
-        w->store (v, std::memory_order_relaxed);
+    if (w[0].load (std::memory_order_relaxed) != v)
+        w[0].store (v, std::memory_order_relaxed);
+    w[1].store (nowMs(), std::memory_order_relaxed); // battement de coeur
+}
+
+void clear() noexcept
+{
+    sharedWord()[0].store (0, std::memory_order_relaxed);
 }
 
 Key current() noexcept
 {
-    const uint32_t v = sharedWord()->load (std::memory_order_relaxed);
+    auto* w = sharedWord();
+    const uint32_t v = w[0].load (std::memory_order_relaxed);
+    const uint32_t age = nowMs() - w[1].load (std::memory_order_relaxed);
     Key k;
-    k.valid = (v & validBit) != 0;
+    k.valid = (v & validBit) != 0 && age < staleAfterMs;
     k.root = (int) (v & 0xF) % 12;
     k.scale = (int) ((v >> 4) & 0xF);
     if (k.scale >= numScales)

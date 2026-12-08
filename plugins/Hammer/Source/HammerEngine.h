@@ -210,6 +210,7 @@ public:
             1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
         oversampler->initProcessing ((size_t) juce::jmax (1, maxBlockSize));
         osRate = fs * 4.0;
+        eqGlide = 1.0f - std::exp (-32.0f / (0.015f * (float) osRate));
         for (auto& v : voices)
             v.prepare (osRate);
         bassVoice.prepare (osRate);
@@ -264,9 +265,7 @@ public:
 
     void setParams (const KickParams& p) noexcept
     {
-        const bool eqChanged = ! coefsValid || std::abs (p.bite - params.bite) > 1.0e-4f
-                            || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f
-                            || std::abs (p.focusHz - params.focusHz) > 0.01f;
+        const bool eqChanged = ! coefsValid;
         params = p;
 
         // La basse : un coup court, sans grand balayage de hauteur ni click, dans la même chaîne
@@ -280,19 +279,11 @@ public:
         bassParams.tailMs = p.bassDecayMs;
         bassParams.tailShape = 0.55f;
         bassParams.click = p.click * 0.25f;
-        if (eqChanged)
+        if (eqChanged && ! coefsValid)
         {
-            biteEq.setPeak (osRate, p.biteFreq, 0.9, p.bite * 18.0);
-            toneLp.setLowpass (osRate, p.toneHz, 0.707);
-
-            // FOCUS = filtre de séparation Linkwitz-Riley 4e ordre (2 Butterworth en cascade) :
-            // la couche distordue passe par le passe-haut, le sub par le passe-bas.
-            // Les deux sorties sont en phase à toutes les fréquences → aucune annulation.
-            const double split = p.focusHz > 25.0f ? p.focusHz : 160.0;
-            focusHp1.setHighpass (osRate, split, 0.7071);
-            focusHp2.setHighpass (osRate, split, 0.7071);
-            subLp1.setLowpass (osRate, split, 0.7071);
-            subLp2.setLowpass (osRate, split, 0.7071);
+            // premier réglage (ou après reset) : on part directement des bonnes valeurs
+            eqNow = { p.bite, p.biteFreq, p.toneHz, p.focusHz };
+            updateEqCoefs();
             coefsValid = true;
         }
         if (std::abs (p.rumbleToneHz - lastRumbleTone) > 0.01f)
@@ -335,6 +326,46 @@ public:
         bassVoice.trigger (hz, gain);
     }
 
+    /** BITE / TONE / FOCUS glissent vers leur réglage (≈ 15 ms) au lieu de sauter :
+        un biquad dont les coefficients changent d'un coup peut sortir un pic de +20 dB. */
+    struct EqState { float bite, biteFreq, toneHz, focusHz; };
+
+    void glideEq() noexcept
+    {
+        auto logGlide = [this] (float& now, float target)
+        {
+            const float lt = std::log (std::max (1.0f, target)), ln = std::log (std::max (1.0f, now));
+            const float d = lt - ln;
+            if (std::abs (d) < 1.0e-4f) { now = target; return false; }
+            now = std::exp (ln + d * eqGlide);
+            return true;
+        };
+        bool changed = logGlide (eqNow.biteFreq, params.biteFreq);
+        changed = logGlide (eqNow.toneHz, params.toneHz) || changed;
+        // FOCUS : sous 25 Hz = coupé (le filtre de séparation reste à 160 Hz pour le sub)
+        const float focusTarget = params.focusHz > 25.0f ? params.focusHz : 160.0f;
+        changed = logGlide (eqNow.focusHz, focusTarget) || changed;
+        const float db = params.bite - eqNow.bite;
+        if (std::abs (db) > 1.0e-4f) { eqNow.bite += db * eqGlide; changed = true; }
+        else eqNow.bite = params.bite;
+        if (changed)
+            updateEqCoefs();
+    }
+
+    void updateEqCoefs() noexcept
+    {
+        biteEq.setPeak (osRate, eqNow.biteFreq, 0.9, eqNow.bite * 18.0);
+        toneLp.setLowpass (osRate, eqNow.toneHz, 0.707);
+        // FOCUS = filtre de séparation Linkwitz-Riley 4e ordre (2 Butterworth en cascade) :
+        // la couche distordue passe par le passe-haut, le sub par le passe-bas.
+        // Les deux sorties sont en phase à toutes les fréquences → aucune annulation.
+        const double split = eqNow.focusHz > 25.0f ? eqNow.focusHz : 160.0;
+        focusHp1.setHighpass (osRate, split, 0.7071);
+        focusHp2.setHighpass (osRate, split, 0.7071);
+        subLp1.setLowpass (osRate, split, 0.7071);
+        subLp2.setLowpass (osRate, split, 0.7071);
+    }
+
     bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive() || bassVoice.isActive(); }
 
     /** Rend numSamples échantillons mono dans out (écrase son contenu). */
@@ -358,6 +389,8 @@ public:
 
         for (int i = 0; i < n; ++i)
         {
+            if ((i & 31) == 0)
+                glideEq();
             auto a = voices[0].render (params, rng);
             const auto b = voices[1].render (params, rng);
             // Volume après distorsion : moyenne des vélocités des voix, pondérée par leur enveloppe
@@ -513,6 +546,8 @@ private:
     int holdCounter = 0;
     float heldSample = 0.0f;
     bool coefsValid = false;
+    EqState eqNow { 0.0f, 1000.0f, 9000.0f, 160.0f };
+    float eqGlide = 0.1f; // par pas de 32 échantillons suréchantillonnés
 
     juce::Reverb reverb;
     ravie::dsp::Biquad rumbleLp1, rumbleLp2, rumbleHp;

@@ -203,20 +203,21 @@ inline const juce::StringArray& rhythmNames()
     return n;
 }
 
-inline std::vector<Hit> rhythmHits (int rhythm)
+/** Rythme n° rhythm (tables construites une fois : aucune allocation sur le fil audio). */
+inline const std::vector<Hit>& rhythmHits (int rhythm)
 {
-    switch (rhythm)
-    {
-        case 1: return { { 2, 2 }, { 6, 2 }, { 10, 2 }, { 14, 2 } };                                    // stabs sur les contretemps
-        case 2: return { { 0, 1 }, { 2, 1 }, { 4, 1 }, { 6, 1 }, { 8, 1 }, { 10, 1 }, { 12, 1 }, { 14, 1 } };
-        case 3: return { { 0, 3 }, { 4, 3 }, { 8, 3 }, { 12, 3 } };
-        case 4: return { { 0, 2 }, { 3, 2 }, { 6, 2 }, { 8, 2 }, { 11, 2 }, { 14, 2 } };              // 3-3-2 trance
-        case 5: return { { 0, 1 }, { 3, 1 }, { 6, 1 }, { 10, 1 }, { 12, 1 } };
-        case 6: return { { 0, 1 }, { 2, 1 }, { 3, 1 }, { 4, 1 }, { 6, 1 }, { 7, 1 },                    // galop : croche + 2 doubles
-                         { 8, 1 }, { 10, 1 }, { 11, 1 }, { 12, 1 }, { 14, 1 }, { 15, 1 } };
-        case 7: return { { 0, 2 }, { 3, 1 }, { 6, 2 }, { 9, 1 }, { 11, 2 }, { 14, 1 } };               // syncopé
-        case 8: return { { 0, 7 }, { 8, 7 } };                                                         // blanches
-        default: return { { 0, 0 } };                                                                 // 0 = tenu tout l'accord
-    }
+    static const std::vector<Hit> table[] = {
+        { { 0, 0 } },                                                                               // 0 = tenu tout l'accord
+        { { 2, 2 }, { 6, 2 }, { 10, 2 }, { 14, 2 } },                                              // stabs sur les contretemps
+        { { 0, 1 }, { 2, 1 }, { 4, 1 }, { 6, 1 }, { 8, 1 }, { 10, 1 }, { 12, 1 }, { 14, 1 } },
+        { { 0, 3 }, { 4, 3 }, { 8, 3 }, { 12, 3 } },
+        { { 0, 2 }, { 3, 2 }, { 6, 2 }, { 8, 2 }, { 11, 2 }, { 14, 2 } },                          // 3-3-2 trance
+        { { 0, 1 }, { 3, 1 }, { 6, 1 }, { 10, 1 }, { 12, 1 } },
+        { { 0, 1 }, { 2, 1 }, { 3, 1 }, { 4, 1 }, { 6, 1 }, { 7, 1 },                              // galop : croche + 2 doubles
+          { 8, 1 }, { 10, 1 }, { 11, 1 }, { 12, 1 }, { 14, 1 }, { 15, 1 } },
+        { { 0, 2 }, { 3, 1 }, { 6, 2 }, { 9, 1 }, { 11, 2 }, { 14, 1 } },                          // syncopé
+        { { 0, 7 }, { 8, 7 } },                                                                    // blanches
+    };
+    return table[rhythm >= 1 && rhythm <= 8 ? rhythm : 0];
 }
 } // namespace anthem

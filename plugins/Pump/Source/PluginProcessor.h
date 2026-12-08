@@ -1,6 +1,8 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/BypassDelay.h>
+#include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/dsp/Biquad.h>
 #include <ravie/dsp/KickDetector.h>
 #include <ravie/ui/FactoryPresets.h>
@@ -30,6 +32,11 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        bypassDelay.process (buffer, getMainBusNumInputChannels(), getLatencySamples()); // même retard que l'effet
+    }
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -59,6 +66,7 @@ public:
     enum Trigger { trigOff = 0, trigTempo, trigMidi, trigKick };
 
     juce::AudioProcessorValueTreeState apvts;
+    float mbFade = 0.0f, mbSlew = 0.01f;
     pump::DuckCurve curve;
     pump::History history;
     std::atomic<int> presetIndex { -1 }, curvePreset { 0 };
@@ -68,6 +76,8 @@ public:
     std::atomic<bool> usingSidechain { false }, sidechainSilent { true };
 
 private:
+    ravie::BypassDelay bypassDelay;
+    ravie::dsp::SafetyLimiter limiter;
     void updateLatency (int samples);
 
     double sampleRate = 44100.0;

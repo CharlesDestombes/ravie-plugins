@@ -7,6 +7,7 @@
 #include "AcidVoice.h"
 #include "Pattern.h"
 #include <ravie/dsp/PingPongDelay.h>
+#include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/dsp/Random.h>
 
 #include <climits>
@@ -30,7 +31,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 0.2; }
+    double getTailLengthSeconds() const override { return 30.0; } // delay ping-pong réinjecté
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
@@ -76,6 +77,7 @@ public:
     std::atomic<int> linkedRoot { -1 };   // fondamentale imposée par KEY LINK (-1 = aucune)
 
 private:
+    ravie::dsp::SafetyLimiter limiter;
     void renderChunk (float* oversampled, int startSample, int numSamples,
                       juce::MidiBufferIterator& midiIt, const juce::MidiBufferIterator& midiEnd);
     void handleMidi (const juce::MidiMessage&);

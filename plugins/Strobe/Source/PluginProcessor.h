@@ -37,6 +37,8 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
+    float depthS = 1.0f, pumpDepthS = 0.0f, mixS = 1.0f, outGainS = 1.0f;
+    bool smoothersReady = false;
     static constexpr int numBanks = 8;
     std::array<strobe::GatePattern, numBanks> banks;
     strobe::GatePattern& gate = banks[0]; // banque A (compatibilité des anciens réglages et des outils de test)

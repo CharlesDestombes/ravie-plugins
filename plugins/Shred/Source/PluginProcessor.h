@@ -44,6 +44,7 @@ public:
     void releaseGesture() noexcept { gestureRelease.store (true); }
 
     juce::AudioProcessorValueTreeState apvts;
+    juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative> outSmooth { 1.0f };
     std::array<shred::Pattern, shred::numBanks> banks;
     shred::Pattern& pattern = banks[0];
     std::atomic<int> playingBank { 0 }; // pattern joué (ou choisi, à l'arrêt)

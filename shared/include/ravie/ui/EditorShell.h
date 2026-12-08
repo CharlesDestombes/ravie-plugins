@@ -91,9 +91,16 @@ public:
         stable = current;
         refreshButtons();
         startTimer (350);
+        // On écoute la souris sur toute la fenêtre du plug-in : un changement d'état qui arrive
+        // sans geste de l'utilisateur (automation d'Ableton) n'entre pas dans l'historique.
+        juce::Desktop::getInstance().addGlobalMouseListener (this);
     }
 
-    ~PresetStrip() override { stopTimer(); }
+    ~PresetStrip() override
+    {
+        juce::Desktop::getInstance().removeGlobalMouseListener (this);
+        stopTimer();
+    }
 
     void showScale (float s)
     {
@@ -154,6 +161,9 @@ public:
     /** Appelé par la coque juste après un chargement d'état venu d'ailleurs. */
     void resync() { resyncPending = true; }
 
+    /** Signale un geste de l'utilisateur fait hors souris (tests, raccourcis) : le prochain changement entre dans UNDO. */
+    void noteUserEdit() noexcept { lastGestureMs = juce::Time::getMillisecondCounter(); }
+
 private:
     juce::MemoryBlock snapshot() const
     {
@@ -172,6 +182,37 @@ private:
         stable = mb;
     }
 
+    void noteUserGesture (const juce::MouseEvent& e)
+    {
+        if (auto* top = getTopLevelComponent())
+            if (e.eventComponent != nullptr && (e.eventComponent == top || top->isParentOf (e.eventComponent)))
+                lastGestureMs = juce::Time::getMillisecondCounter();
+    }
+    void mouseDown (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseUp (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails&) override { noteUserGesture (e); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { noteUserGesture (e); }
+
+    bool userTouchedRecently() const
+    {
+        return juce::Time::getMillisecondCounter() - lastGestureMs < 1500u;
+    }
+
+    /** L'historique garde au plus ~48 Mo (états avec samples) et 60 pas. */
+    void trimHistory()
+    {
+        auto total = [] (const std::deque<juce::MemoryBlock>& d)
+        {
+            size_t n = 0;
+            for (auto& b : d)
+                n += b.getSize();
+            return n;
+        };
+        while (undoStack.size() > 60 || (undoStack.size() > 1 && total (undoStack) + total (redoStack) > (size_t) 48 * 1024 * 1024))
+            undoStack.pop_front();
+    }
+
     // Historique : on enregistre un pas quand l'état a changé puis est resté stable un instant,
     // pour qu'un geste de potard complet ne compte que pour un seul "annuler".
     void timerCallback() override
@@ -187,16 +228,21 @@ private:
         if (now != stable)
         {
             stable = std::move (now);
-            dirty = true;
-            refreshButtons();
+            if (userTouchedRecently())
+                changedByUser = true;
             return;
         }
         if (stable != current)
         {
-            undoStack.push_back (current);
-            if (undoStack.size() > 60)
-                undoStack.pop_front();
-            redoStack.clear();
+            // Changement venu d'ailleurs (automation, contrôleur MIDI mappé) : on suit sans l'empiler
+            if (changedByUser || userTouchedRecently())
+            {
+                undoStack.push_back (current);
+                trimHistory();
+                redoStack.clear();
+                dirty = true;
+            }
+            changedByUser = false;
             current = stable;
             refreshButtons();
         }
@@ -207,6 +253,7 @@ private:
         if (undoStack.empty())
             return;
         redoStack.push_back (current);
+        trimHistory();
         auto prev = undoStack.back();
         undoStack.pop_back();
         restore (prev);
@@ -218,6 +265,7 @@ private:
         if (redoStack.empty())
             return;
         undoStack.push_back (current);
+        trimHistory();
         auto next = redoStack.back();
         redoStack.pop_back();
         restore (next);
@@ -258,6 +306,7 @@ private:
                 return false;
         undoStack.push_back (snapshot());
         redoStack.clear();
+        trimHistory();
         restore (mb);
         currentFile = f;
         dirty = false;
@@ -395,7 +444,8 @@ private:
     std::deque<juce::MemoryBlock> undoStack, redoStack;
     std::array<juce::MemoryBlock, 2> slots;
     int activeSlot = 0;
-    bool resyncPending = false, dirty = false;
+    bool resyncPending = false, dirty = false, changedByUser = false;
+    juce::uint32 lastGestureMs = 0;
     juce::File currentFile;
     int compareLabelX = 0, historyLabelX = 0, sizeLabelX = 0;
 

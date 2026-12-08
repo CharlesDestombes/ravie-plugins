@@ -157,6 +157,8 @@ void OrbitAudioProcessor::prepareToPlay (double sr, int)
     delaySamples = delayTarget = 0.0f;
     delaySlew = 1.0f - std::exp (-1.0f / (0.08f * (float) sr));
     wowPhase = 0.0f;
+    wowSmooth = apvts.getRawParameterValue ("dwow")->load() * 0.004f * (float) sr;
+    wowSlew = 1.0f - std::exp (-1.0f / (0.1f * (float) sr));
     freePhase = 0.0;
     lastLowCut = -1.0f;
     // relâchement 150 ms : l'effet a le temps de revenir entre deux kicks à 128 BPM et plus
@@ -256,7 +258,8 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         delaySamples += (delayTarget - delaySamples) * delaySlew;
         wowPhase += 0.55f / fs;
         wowPhase -= std::floor (wowPhase);
-        const float wobble = wow * (0.5f + 0.5f * std::sin (orbit::twoPi * wowPhase));
+        wowSmooth += (wow - wowSmooth) * wowSlew; // WOW glisse : changer d'un coup faisait sauter la lecture du délai
+        const float wobble = wowSmooth * (0.5f + 0.5f * std::sin (orbit::twoPi * wowPhase));
         const float readL = delayLines[0].read (delaySamples + offL + wobble);
         const float readR = delayLines[1].read (delaySamples + offR + wobble * 0.85f);
         const float fb = feedbackSmooth.getNextValue();

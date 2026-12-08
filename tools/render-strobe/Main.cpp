@@ -5,6 +5,7 @@
 #include "PluginProcessor.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <ravie/ui/EditorShell.h>
 
 #include <iostream>
 
@@ -258,7 +259,18 @@ int main (int argc, char* argv[])
         };
         auto wait = [] { juce::MessageManager::getInstance()->runDispatchLoopUntil (900); };
         auto depth = [&] { return p.apvts.getRawParameterValue ("depth")->load(); };
+        std::function<ravie::ui::PresetStrip* (juce::Component&)> findStrip = [&] (juce::Component& c) -> ravie::ui::PresetStrip*
+        {
+            if (auto* s = dynamic_cast<ravie::ui::PresetStrip*> (&c))
+                return s;
+            for (auto* child : c.getChildren())
+                if (auto* r = findStrip (*child))
+                    return r;
+            return nullptr;
+        };
+        auto touch = [&] { if (auto* s = findStrip (*ed)) s->noteUserEdit(); }; // l'UNDO n'enregistre que les gestes de l'utilisateur
         wait();
+        touch();
         setOn (p, "depth", 0.3f);
         p.gate.set (3, 0.5f);
         wait();
@@ -270,6 +282,7 @@ int main (int argc, char* argv[])
         const bool redoOk = std::abs (depth() - 0.3f) < 0.01f;
         find (*ed, "B")->triggerClick();
         wait();
+        touch();
         setOn (p, "depth", 0.7f);
         wait();
         find (*ed, "A")->triggerClick();

@@ -164,6 +164,7 @@ void PumpAudioProcessor::prepareToPlay (double sr, int)
         xHighAllpass[c].reset();
     }
     delayWrite = 0;
+    bypassDelay.prepare (2, (int) (maxLookaheadMs * 0.001 * sr) + 8);
     lastXLow = lastXHigh = -1.0f;
     rmsState = 0.0f;
     rmsCoef = coefFor (10.0f, sr);
@@ -172,7 +173,10 @@ void PumpAudioProcessor::prepareToPlay (double sr, int)
     freePhase = 0.0;
     duckGainSmooth = 1.0f;
     duckSlew = 1.0f - coefFor (0.8f, sr);
+    mbSlew = 1.0f - std::exp (-1.0f / (0.01f * (float) sr));
+    mbFade = apvts.getRawParameterValue ("mband")->load() > 0.5f ? 1.0f : 0.0f;
     kickDetector.prepare (sr);
+    limiter.prepare (sr, 0.99f, 120.0f);
     for (auto& f : kickLp)
     {
         f.setLowpass (sr, 150.0, 0.707);
@@ -197,6 +201,7 @@ void PumpAudioProcessor::prepareToPlay (double sr, int)
 void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassDelay.record (buffer, getMainBusNumInputChannels());
     const int n = buffer.getNumSamples();
     auto mainIn = getBusBuffer (buffer, true, 0);
     const int numCh = juce::jmin (2, mainIn.getNumChannels(), getMainBusNumOutputChannels());
@@ -231,7 +236,7 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     const float depth = get ("depth");
     const float sensLin = juce::Decibels::decibelsToGain (get ("sens"));
     const bool mband = get ("mband") > 0.5f;
-    if (mband)
+    if (mband || mbFade > 0.0f)
     {
         const float xl = get ("xlow"), xh = juce::jmax (get ("xhigh"), get ("xlow") * 2.0f);
         if (std::abs (xl - lastXLow) > 0.01f || std::abs (xh - lastXHigh) > 0.01f)
@@ -380,7 +385,12 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
         float wetL, wetR;
         const float makeup = makeupSmooth.getNextValue();
-        if (mband)
+        // MULTIBAND : fondu de 10 ms entre les deux traitements (le passage d'un coup claquait)
+        mbFade += ((mband ? 1.0f : 0.0f) - mbFade) * mbSlew;
+        if (! mband && mbFade < 1.0e-4f) mbFade = 0.0f;
+        if (mband && mbFade > 0.9999f) mbFade = 1.0f;
+        wetL = wetR = 0.0f;
+        if (mbFade > 0.0f)
         {
             const float gLow = juce::Decibels::decibelsToGain (totalDb * amtLow, -120.0f);
             const float gMid = juce::Decibels::decibelsToGain (totalDb * amtMid, -120.0f);
@@ -395,14 +405,14 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 low = xHighAllpass[c].allpass (low); // même rotation de phase que mid + high
                 y[c] = low * gLow + mid * gMid + high * gHigh;
             }
-            wetL = y[0] * makeup;
-            wetR = y[1] * makeup;
+            wetL = y[0] * makeup * mbFade;
+            wetR = y[1] * makeup * mbFade;
         }
-        else
+        if (mbFade < 1.0f)
         {
-            const float g = juce::Decibels::decibelsToGain (totalDb, -120.0f) * makeup;
-            wetL = xL * g;
-            wetR = xR * g;
+            const float g = juce::Decibels::decibelsToGain (totalDb, -120.0f) * makeup * (1.0f - mbFade);
+            wetL += xL * g;
+            wetR += xR * g;
         }
         if (listen)
         {
@@ -411,8 +421,9 @@ void PumpAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
 
         const float mix = mixSmooth.getNextValue(), out = outSmooth.getNextValue();
-        const float oL = (xL * (1.0f - mix) + wetL * mix) * out;
-        const float oR = (xR * (1.0f - mix) + wetR * mix) * out;
+        float oL = (xL * (1.0f - mix) + wetL * mix) * out;
+        float oR = (xR * (1.0f - mix) + wetR * mix) * out;
+        limiter.process (oL, oR); // sécurité : MAKEUP sans compression (sidechain vide) ne dépasse plus 0 dBFS
         io[0][i] = oL;
         if (numCh > 1)
             io[1][i] = oR;
