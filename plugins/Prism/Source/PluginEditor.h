@@ -82,10 +82,12 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
 /** Appli autonome, clavier verrouillé : vrai si la touche doit être ignorée (tout sauf espace, Entrée, B,
     les touches F1-F12 et les raccourcis avec Ctrl / Cmd / Alt). */
 bool prismKeyLocked (const PrismAudioProcessor& p, const juce::KeyPress& key);
+/** Police intégrée (JetBrains Mono) pour tout Prism : à appeler avant de créer l'interface. */
+void prismUseEmbeddedFont();
 /** Message affiché quand une touche est bloquée par le verrou. */
 juce::String prismKeyLockedMessage();
 /** Aide des raccourcis, affichée dans l'interface. */
-extern const char* prismShortcutHelp;
+extern const juce::String prismShortcutHelp;
 
 /** Windows : fenêtre dessinée par le rendu logiciel (GDI) au lieu de Direct2D, pour les fenêtres de
     Prism Live qui contiennent une vue OpenGL (sans effet ailleurs). */

@@ -74,7 +74,7 @@ public:
         {
             g.setColour (colours::textDim);
             g.setFont (monoFont (12.0f, true));
-            g.drawText ("AJOUTE TES APPAREILS (A DROITE) : ILS APPARAISSENT ICI", area, juce::Justification::centred);
+            g.drawText ("AJOUTE TES APPAREILS (À DROITE) : ILS APPARAISSENT ICI"_fr, area, juce::Justification::centred);
             return;
         }
         const float step = (area.getWidth() - 40.0f) / (float) n;
@@ -242,9 +242,9 @@ public:
         juce::StringArray roles;
         for (int r = 0; r < (int) Role::numRoles; ++r)
             roles.add (roleName ((Role) r));
-        help.setText ("Un canal par ligne, dans l'ordre du manuel de l'appareil. Roles : " + roles.joinIntoString (", ")
-                          + ". Un nombre apres le role = sa valeur (FIXE 0 : canal toujours a 0 ; STROBE 10 : debut de la plage "
-                            "strobe ; LASER MODE 200 : valeur qui allume le laser en mode DMX ; ROUE COULEURS / GOBO : decalage).",
+        help.setText ("Un canal par ligne, dans l'ordre du manuel de l'appareil. Rôles : "_fr + roles.joinIntoString (", ")
+                          + ". Un nombre après le rôle = sa valeur (FIXE 0 : canal toujours a 0 ; STROBE 10 : début de la plage "
+                            "strobe ; LASER MODE 200 : valeur qui allume le laser en mode DMX ; ROUE COULEURS / GOBO : décalage)."_fr,
                       juce::dontSendNotification);
         help.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (help);
@@ -368,7 +368,7 @@ private:
         for (const auto& f : working.fixtures)
             if (f.profile == editing)
             {
-                showMessage ("Un appareil utilise ce profil (" + f.name + ") : change-le d'abord.");
+                showMessage ("Un appareil utilise ce profil ("_fr + f.name + ") : change-le d'abord.");
                 return;
             }
         auto& list = working.customProfiles;
@@ -401,7 +401,7 @@ private:
             const auto r = roleFromName (role);
             if (r == Role::fixed && role != roleName (Role::fixed))
             {
-                showMessage ("Ligne " + juce::String (lineNo) + " : role inconnu « " + role + " »");
+                showMessage ("Ligne " + juce::String (lineNo) + " : rôle inconnu « "_fr + role + " »");
                 return;
             }
             p.channels.push_back ({ r, value });
@@ -425,7 +425,7 @@ private:
                 f.profile = p.name; // renommé : les appareils suivent
         save (working);
         refreshList (p.name);
-        showMessage ("Enregistre (" + juce::String ((int) p.channels.size()) + " canaux).", true);
+        showMessage ("Enregistré ("_fr + juce::String ((int) p.channels.size()) + " canaux).", true);
     }
 
     /** Ligne de message sous l'éditeur : en vert quand c'est réussi, en rouge pour une erreur. */
@@ -460,27 +460,27 @@ public:
             addAndMakeVisible (*b);
         }
         blackoutButton.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xffff3b5c));
-        blackoutButton.setTooltip ("Tout eteindre tout de suite (touche B)");
+        blackoutButton.setTooltip ("Tout éteindre tout de suite (touche B)"_fr);
         blackoutButton.onClick = [this] { processor.lightsBlackout.store (! processor.lightsBlackout.load()); };
         lasersButton.setClickingTogglesState (true);
         strobeButton.setClickingTogglesState (true);
         invertButton.setClickingTogglesState (true);
         testButton.setClickingTogglesState (true);
-        lasersButton.setTooltip ("Lasers autorises (jamais en ambiance CALME, ni pendant un blackout)");
-        strobeButton.setTooltip ("Strobe autorise sur les drops. Avec FLASH SAFE (plugin), jamais plus de 3 eclairs par seconde "
-                                 "et le canal strobe des appareils n'est pas utilise.");
-        testButton.setTooltip ("Test de l'appareil choisi : blanc plein qui clignote (lyre au centre, laser allume), meme pendant un blackout");
-        invertButton.setTooltip ("Lyre en miroir : mouvements inverses (montee a l'envers, ou pour faire des symetries)");
+        lasersButton.setTooltip ("Lasers autorisés (jamais en ambiance CALME, ni pendant un blackout)"_fr);
+        strobeButton.setTooltip ("Strobe autorisé sur les drops. Avec FLASH SAFE (plugin), jamais plus de 3 éclairs par seconde "
+                                 "et le canal strobe des appareils n'est pas utilisé."_fr);
+        testButton.setTooltip ("Test de l'appareil choisi : blanc plein qui clignote (lyre au centre, laser allume), même pendant un blackout"_fr);
+        invertButton.setTooltip ("Lyre en miroir : mouvements inversés (montée à l'envers, ou pour faire des symétries)"_fr);
         lasersButton.onClick = [this] { rig.lasers = lasersButton.getToggleState(); commit(); };
         strobeButton.onClick = [this] { rig.strobe = strobeButton.getToggleState(); commit(); };
         refreshButton.onClick = [this] { refreshPorts(); };
-        refreshButton.setTooltip ("Relister les ports (apres avoir branche le boitier)");
+        refreshButton.setTooltip ("Relister les ports (après avoir branché le boîtier)"_fr);
         portBox.onChange = [this]
         {
             rig.port = portBox.getSelectedId() <= 1 ? juce::String() : portBox.getText();
             commit();
         };
-        portBox.setTooltip ("Le boitier Enttec DMX USB Pro apparait comme un port COM (pilote FTDI). SIMULATEUR : rien n'est envoye.");
+        portBox.setTooltip ("Le boîtier Enttec DMX USB Pro apparaît comme un port COM (pilote FTDI). SIMULATEUR : rien n'est envoyé."_fr);
         addAndMakeVisible (portBox);
 
         styleBox.addItemList (styleNames(), 1);
@@ -509,9 +509,9 @@ public:
         // Fumée : machine à fumée ou hazer (profil MACHINE A FUMEE / HAZER)
         for (int m = 0; m < (int) FogSettings::numModes; ++m)
             fogModeBox.addItem (fogModeName (m), m + 1);
-        fogModeBox.setTooltip ("FUMEE. AUTO : une bouffee reguliere (les faisceaux restent visibles) et une grosse pendant le break, "
-                               "pour que le drop tombe dans la fumee. A LA MAIN : seulement le bouton, le pad MIDI FUMEE, le telephone ou la touche H. "
-                               "OFF : jamais (detecteurs de fumee de la salle !)");
+        fogModeBox.setTooltip ("FUMÉE. AUTO : une bouffée régulière (les faisceaux restent visibles) et une grosse pendant le break, "
+                               "pour que le drop tombe dans la fumée. À LA MAIN : seulement le bouton, le pad MIDI FUMÉE, le téléphone ou la touche H. "
+                               "OFF : jamais (détecteurs de fumée de la salle !)"_fr);
         fogModeBox.onChange = [this] { rig.fog.mode = fogModeBox.getSelectedId() - 1; commit(); };
         addAndMakeVisible (fogModeBox);
         for (auto* sl : { &fogLevelSlider, &fogPuffSlider, &fogEverySlider })
@@ -520,28 +520,28 @@ public:
             addAndMakeVisible (*sl);
         }
         fogLevelSlider.setRange (5.0, 100.0, 1.0);
-        fogLevelSlider.setTextValueSuffix (" % DEBIT");
-        fogLevelSlider.setTooltip ("Debit de la machine pendant une bouffee");
+        fogLevelSlider.setTextValueSuffix (" % DÉBIT"_fr);
+        fogLevelSlider.setTooltip ("Débit de la machine pendant une bouffée"_fr);
         fogLevelSlider.onValueChange = [this] { rig.fog.level = (float) fogLevelSlider.getValue() / 100.0f; commit(); };
         fogPuffSlider.setRange (1.0, 15.0, 0.5);
-        fogPuffSlider.setTextValueSuffix (" S / BOUFFEE");
-        fogPuffSlider.setTooltip ("Duree d'une bouffee reguliere (AUTO)");
+        fogPuffSlider.setTextValueSuffix (" S / BOUFFÉE"_fr);
+        fogPuffSlider.setTooltip ("Durée d'une bouffée régulière (AUTO)"_fr);
         fogPuffSlider.onValueChange = [this] { rig.fog.puff = (float) fogPuffSlider.getValue(); commit(); };
         fogEverySlider.setRange (15.0, 300.0, 5.0);
         fogEverySlider.textFromValueFunction = [] (double v) { return "TOUTES LES " + juce::String (juce::roundToInt (v)) + " S"; };
-        fogEverySlider.setTooltip ("Temps entre deux bouffees regulieres (AUTO). Un hazer : souvent 30 a 60 s ; une machine a fumee : plus espace.");
+        fogEverySlider.setTooltip ("Temps entre deux bouffées régulières (AUTO). Un hazer : souvent 30 a 60 s ; une machine a fumée : plus espace."_fr);
         fogEverySlider.onValueChange = [this] { rig.fog.every = (float) fogEverySlider.getValue(); commit(); };
         fogDropButton.setClickingTogglesState (true);
-        fogDropButton.setTooltip ("AUTO : grosse bouffee pendant le break (DROP PRET), arretee au drop");
+        fogDropButton.setTooltip ("AUTO : grosse bouffée pendant le break (DROP PRÊT), arrêtée au drop"_fr);
         fogDropButton.onClick = [this] { rig.fog.beforeDrop = fogDropButton.getToggleState(); commit(); };
-        fogNowButton.setTooltip ("Fumee tant que le bouton est enfonce");
+        fogNowButton.setTooltip ("Fumée tant que le bouton est enfoncé"_fr);
         fogNowButton.onStateChange = [this] { processor.fogHeld.store (fogNowButton.isDown()); };
         for (auto* b : { &fogDropButton, &fogNowButton })
         {
             styleButton (*b);
             addAndMakeVisible (*b);
         }
-        fogLabel.setText ("FUMEE", juce::dontSendNotification);
+        fogLabel.setText ("FUMÉE"_fr, juce::dontSendNotification);
 
         for (auto* s : { &masterSlider, &moveSlider })
         {
@@ -551,17 +551,17 @@ public:
             addAndMakeVisible (*s);
         }
         masterSlider.onValueChange = [this] { rig.master = (float) masterSlider.getValue() / 100.0f; commit(); };
-        masterSlider.setTooltip ("Niveau general des lumieres (FADE et INTENSITY du plugin s'appliquent aussi)");
+        masterSlider.setTooltip ("Niveau général des lumières (FADE et INTENSITY du plugin s'appliquent aussi)"_fr);
 
         // Lyres : trajectoire générale ou par LOOK
-        motionTarget.addItem ("GENERAL", 1);
+        motionTarget.addItem ("GÉNÉRAL"_fr, 1);
         for (int i = 1; i <= Rig::numLooks; ++i)
             motionTarget.addItem ("LOOK " + juce::String (i), i + 1);
         motionTarget.setSelectedId (1, juce::dontSendNotification);
-        motionTarget.setTooltip ("Reglage general, ou propre a un LOOK (suit le look actif). Un look reste sur = tant qu'on ne change rien.");
+        motionTarget.setTooltip ("Réglage général, ou propre à un LOOK (suit le look actif). Un look reste sur = tant qu'on ne change rien."_fr);
         motionTarget.onChange = [this] { refreshMotion(); };
         moveBox.setTooltip ("Trajectoire des lyres. AUTO : selon l'ambiance (huit, 4 coins, cercle lent, centre au drop). "
-                            "= : comme le reglage general.");
+                            "= : comme le réglage général."_fr);
         moveBox.onChange = [this]
         {
             const int id = moveBox.getSelectedId();
@@ -574,9 +574,9 @@ public:
         };
         for (int i = 0; i < (int) std::size (cycleBeats); ++i)
             cycleBox.addItem (cycleNames[i], i + 1);
-        cycleBox.setTooltip ("Duree d'un tour, calee sur le tempo");
+        cycleBox.setTooltip ("Durée d'un tour, calée sur le tempo"_fr);
         cycleBox.onChange = [this] { editMotion().beats = cycleBeats[(size_t) juce::jmax (0, cycleBox.getSelectedId() - 1)]; commit(); refreshMotion(); };
-        moveSlider.setTooltip ("Amplitude des mouvements des lyres (le reglage general regle aussi les lasers)");
+        moveSlider.setTooltip ("Amplitude des mouvements des lyres (le réglage général règle aussi les lasers)"_fr);
         moveSlider.onValueChange = [this]
         {
             if (motionTarget.getSelectedId() <= 1)
@@ -594,14 +594,14 @@ public:
         }
         aimPanSlider.setTextValueSuffix (" PAN");
         aimTiltSlider.setTextValueSuffix (" TILT");
-        aimPanSlider.setTooltip ("Ou visent les lyres : decalage gauche / droite autour de leur position de repos (double-clic : 0)");
-        aimTiltSlider.setTooltip ("Ou visent les lyres : decalage haut / bas (vers le public, le plafond, la boule...) (double-clic : 0)");
+        aimPanSlider.setTooltip ("Ou visent les lyres : décalage gauche / droite autour de leur position de repos (double-clic : 0)"_fr);
+        aimTiltSlider.setTooltip ("Ou visent les lyres : décalage haut / bas (vers le public, le plafond, la boule...) (double-clic : 0)"_fr);
         aimPanSlider.setDoubleClickReturnValue (true, 0.0);
         aimTiltSlider.setDoubleClickReturnValue (true, 0.0);
         aimPanSlider.onValueChange = [this] { editMotion().pan = (float) aimPanSlider.getValue() / 100.0f; commit(); refreshMotion(); };
         aimTiltSlider.onValueChange = [this] { editMotion().tilt = (float) aimTiltSlider.getValue() / 100.0f; commit(); refreshMotion(); };
         spreadButton.setClickingTogglesState (true);
-        spreadButton.setTooltip ("Lyres decalees les unes des autres (vague) au lieu de bouger ensemble");
+        spreadButton.setTooltip ("Lyres décalées les unes des autres (vague) au lieu de bouger ensemble"_fr);
         spreadButton.onClick = [this] { editMotion().spread = spreadButton.getToggleState(); commit(); refreshMotion(); };
         styleButton (spreadButton);
         for (juce::Component* c : { (juce::Component*) &motionTarget, (juce::Component*) &moveBox, (juce::Component*) &cycleBox,
@@ -615,13 +615,13 @@ public:
             addAndMakeVisible (*l);
         }
         styleLabel (statusLabel, 12.0f, colours::text);
-        portLabel.setText ("BOITIER", juce::dontSendNotification);
+        portLabel.setText ("BOÎTIER"_fr, juce::dontSendNotification);
         styleLabel_.setText ("AMBIANCE", juce::dontSendNotification);
         looksLabel.setText ("PAR LOOK", juce::dontSendNotification);
         masterLabel.setText ("MASTER", juce::dontSendNotification);
         moveLabel.setText ("TAILLE", juce::dontSendNotification);
         headsLabel.setText ("LYRES", juce::dontSendNotification);
-        aimLabel.setText ("VISEE", juce::dontSendNotification);
+        aimLabel.setText ("VISÉE"_fr, juce::dontSendNotification);
         fixturesLabel.setText ("APPAREILS", juce::dontSendNotification);
         nameLabel.setText ("NOM", juce::dontSendNotification);
         profileLabel.setText ("PROFIL", juce::dontSendNotification);
@@ -640,7 +640,7 @@ public:
         removeButton.onClick = [this] { removeFixture(); };
         testButton.onClick = [this] { output.testFixture.store (testButton.getToggleState() ? list.getSelectedRow() : -1); };
         profilesButton.onClick = [this] { openProfiles(); };
-        profilesButton.setTooltip ("Creer un profil pour un appareil qui n'est pas dans la liste (d'apres son manuel)");
+        profilesButton.setTooltip ("Créer un profil pour un appareil qui n'est pas dans la liste (d'après son manuel)"_fr);
 
         nameBox.setFont (monoFont (12.0f, true));
         nameBox.onTextChange = [this] { if (auto* f = selected()) { f->name = nameBox.getText().substring (0, 24); commit(); list.repaint(); } };
@@ -653,7 +653,7 @@ public:
             addAndMakeVisible (*s);
         }
         addressSlider.setRange (1.0, 512.0, 1.0);
-        addressSlider.setTooltip ("Adresse DMX de l'appareil (le premier canal, reglee sur l'appareil : d001, A001...)");
+        addressSlider.setTooltip ("Adresse DMX de l'appareil (le premier canal, réglée sur l'appareil : d001, A001...)"_fr);
         panSlider.setRange (0.0, 100.0, 1.0);
         tiltSlider.setRange (0.0, 100.0, 1.0);
         panSlider.setTextValueSuffix (" %");
@@ -846,7 +846,7 @@ private:
         {
             const int look = shownBank * 8 + i + 1;
             lookBoxes[i]->setSelectedId (rig.lookStyle[(size_t) look - 1] + 1, juce::dontSendNotification);
-            lookBoxes[i]->setTooltip ("Ambiance des lumieres quand le LOOK " + juce::String (look) + " est actif (= : l'ambiance generale)");
+            lookBoxes[i]->setTooltip ("Ambiance des lumières quand le LOOK "_fr + juce::String (look) + " est actif (= : l'ambiance générale)"_fr);
         }
         for (int b = 0; b < bankButtons.size(); ++b)
             bankButtons[b]->setToggleState (b == shownBank, juce::dontSendNotification);
@@ -893,7 +893,7 @@ private:
         const Motion& m = look ? rig.motionFor (target) : rig.motion;
         moveBox.clear (juce::dontSendNotification);
         if (look)
-            moveBox.addItem ("= GENERAL", 1);
+            moveBox.addItem ("= GÉNÉRAL"_fr, 1);
         for (int i = 0; i < (int) Move::numMoves; ++i)
             moveBox.addItem (moveName ((Move) i), i + 2);
         moveBox.setSelectedId (look && ! m.own ? 1 : (int) m.move + 2, juce::dontSendNotification);
@@ -967,7 +967,7 @@ private:
             for (const auto& other : rig.fixtures)
                 if (const auto* op = rig.findProfile (other.profile); op != nullptr && op->kind == p.kind)
                     ++sameKind;
-            f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : p.kind == Kind::fog ? "FUMEE " : "PAR ")
+            f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : p.kind == Kind::fog ? "FUMÉE "_fr : "PAR ")
                      + juce::String (sameKind);
             rig.fixtures.push_back (f);
             commit();
@@ -1107,11 +1107,11 @@ private:
     juce::ComboBox fogModeBox;
     juce::Slider fogLevelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, fogPuffSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         fogEverySlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
-    juce::TextButton fogDropButton { "AVANT LE DROP" }, fogNowButton { "FUMEE !" };
+    juce::TextButton fogDropButton { "AVANT LE DROP" }, fogNowButton { "FUMÉE !"_fr };
     juce::Label fogLabel, fogNow;
     juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE" },
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
-        profilesButton { "PROFILS..." }, spreadButton { "DECALEES" };
+        profilesButton { "PROFILS..." }, spreadButton { "DÉCALÉES"_fr };
     juce::Slider masterSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, moveSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         addressSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, panSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         tiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, aimPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },

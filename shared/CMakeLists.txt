@@ -15,7 +15,8 @@ option(RAVIE_LTO "Optimisation à l'édition de liens (LTO) en Release" ON)
 add_library(ravie_build_flags INTERFACE)
 
 if(CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
-    target_compile_options(ravie_build_flags INTERFACE $<IF:$<CONFIG:Debug>,/Od,/Ox> /EHsc)
+    # /utf-8 : les fichiers sont en UTF-8 ; sans lui, MSVC lit les accents des textes avec la page de code de Windows
+    target_compile_options(ravie_build_flags INTERFACE $<IF:$<CONFIG:Debug>,/Od,/Ox> /EHsc /utf-8)
     if(RAVIE_LTO)
         target_compile_options(ravie_build_flags INTERFACE $<$<CONFIG:Release>:/GL>)
         target_link_options(ravie_build_flags INTERFACE $<$<CONFIG:Release>:/LTCG>)

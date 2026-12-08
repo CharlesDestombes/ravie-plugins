@@ -35,6 +35,57 @@ namespace prism::live
 {
 using namespace ravie::ui;
 
+/** Style RΛVIE pour toute l'appli (barre LIVE, fenêtres de réglage, boîtes de dialogue), pas seulement
+    pour l'interface du plugin : une seule police, des boutons carrés, pas de gris-bleu de JUCE. */
+class LiveLookAndFeel : public PrismLookAndFeel
+{
+public:
+    LiveLookAndFeel()
+    {
+        using namespace colours;
+        setColour (juce::AlertWindow::backgroundColourId, panel);
+        setColour (juce::AlertWindow::textColourId, colours::text);
+        setColour (juce::AlertWindow::outlineColourId, accent);
+        setColour (juce::DocumentWindow::backgroundColourId, panel);
+        setColour (juce::TooltipWindow::backgroundColourId, panelLight);
+        setColour (juce::TooltipWindow::textColourId, colours::text);
+        setColour (juce::TooltipWindow::outlineColourId, outlineStrong);
+        setColour (juce::TextEditor::backgroundColourId, panelLight);
+        setColour (juce::TextEditor::outlineColourId, outlineStrong);
+        setColour (juce::TextEditor::focusedOutlineColourId, accent);
+        setColour (juce::TextEditor::textColourId, colours::text);
+        setColour (juce::ListBox::backgroundColourId, background);
+        setColour (juce::ScrollBar::thumbColourId, outlineStrong);
+        auto scheme = getCurrentColourScheme();
+        scheme.setUIColour (ColourScheme::windowBackground, panel);
+        scheme.setUIColour (ColourScheme::widgetBackground, panelLight);
+        scheme.setUIColour (ColourScheme::menuBackground, panel);
+        scheme.setUIColour (ColourScheme::outline, outlineStrong);
+        scheme.setUIColour (ColourScheme::defaultText, colours::text);
+        scheme.setUIColour (ColourScheme::defaultFill, accent);
+        scheme.setUIColour (ColourScheme::highlightedText, highlight);
+        scheme.setUIColour (ColourScheme::highlightedFill, accent);
+        scheme.setUIColour (ColourScheme::menuText, colours::text);
+        setColourScheme (scheme);
+    }
+
+    /** Boîte de dialogue : panneau sombre, liseré violet à gauche, sans la grande icône de JUCE. */
+    void drawAlertBox (juce::Graphics& g, juce::AlertWindow& alert, const juce::Rectangle<int>& textArea, juce::TextLayout& layout) override
+    {
+        using namespace colours;
+        auto r = alert.getLocalBounds().toFloat();
+        g.setColour (panel);
+        g.fillRect (r);
+        g.setColour (alert.getAlertType() == juce::MessageBoxIconType::WarningIcon ? juce::Colour (0xffffb020) : accent);
+        g.fillRect (r.removeFromLeft (5.0f));
+        g.setColour (outlineStrong);
+        g.drawRect (alert.getLocalBounds().toFloat(), 1.0f);
+        g.setColour (colours::text);
+        layout.draw (g, juce::Rectangle<float> (28.0f, (float) textArea.getY(), (float) alert.getWidth() - 56.0f, (float) textArea.getHeight()));
+    }
+    int getAlertBoxWindowFlags() override { return juce::ComponentPeer::windowAppearsOnTaskbar | juce::ComponentPeer::windowHasDropShadow; }
+};
+
 /** Carte son débranchée pendant le set (faux contact, câble tiré).
     JUCE passe alors tout seul sur l'appareil par défaut (souvent le micro du PC) et n'en revient
     jamais, même quand la carte est rebranchée. Ici : on coupe l'appareil de secours (le micro fausserait
@@ -173,8 +224,8 @@ public:
         for (auto* b : { &driverBox, &inputBox, &channelBox })
             addAndMakeVisible (*b);
         driverBox.setTooltip ("Windows : Windows Audio convient presque toujours ; ASIO pour une carte son pro. Mac : CoreAudio.");
-        inputBox.setTooltip ("La carte son qui recoit la sortie de la table de mixage (REC OUT, BOOTH ou sortie master).");
-        channelBox.setTooltip ("Les entrees ou arrive le cable de la table (souvent 1 + 2).");
+        inputBox.setTooltip ("La carte son qui reçoit la sortie de la table de mixage (REC OUT, BOOTH ou sortie master)."_fr);
+        channelBox.setTooltip ("Les entrées où arrive le câble de la table (souvent 1 + 2)."_fr);
         driverBox.onChange = [this]
         {
             const auto name = driverBox.getText();
@@ -270,7 +321,7 @@ private:
                     inputBox.setSelectedId (i + 1, juce::dontSendNotification);
             }
         }
-        inputBox.setTextWhenNothingSelected (inputBox.getNumItems() == 0 ? "AUCUNE CARTE SON TROUVEE" : "CHOISIS LA CARTE SON...");
+        inputBox.setTextWhenNothingSelected (inputBox.getNumItems() == 0 ? "AUCUNE CARTE SON TROUVÉE"_fr : "CHOISIS LA CARTE SON...");
 
         channelBox.clear (juce::dontSendNotification);
         auto* device = deviceManager.getCurrentAudioDevice();
@@ -282,9 +333,9 @@ private:
             const auto active = device->getActiveInputChannels();
             for (int i = 0; i < names.size(); i += 2)
             {
-                juce::String label = "ENTREE " + juce::String (i + 1);
+                juce::String label = "ENTRÉE "_fr + juce::String (i + 1);
                 if (i + 1 < names.size())
-                    label = "ENTREES " + juce::String (i + 1) + " + " + juce::String (i + 2);
+                    label = "ENTRÉES "_fr + juce::String (i + 1) + " + " + juce::String (i + 2);
                 if (names[i].isNotEmpty() && ! names[i].containsOnly ("0123456789 "))
                     label << "  (" << names[i] << ")";
                 channelBox.addItem (label, i / 2 + 1);
@@ -294,19 +345,19 @@ private:
             }
             ok = ! active.isZero();
             if (names.isEmpty())
-                text = "Cette carte son n'a pas d'entree : choisis celle qui recoit la table de mixage.";
+                text = "Cette carte son n'a pas d'entrée : choisis celle qui reçoit la table de mixage."_fr;
             else if (! ok)
-                text = "Aucune entree ouverte : choisis les entrees ou arrive le cable de la table.";
+                text = "Aucune entrée ouverte : choisis les entrées où arrive le câble de la table."_fr;
             else
                 text = "OK : " + device->getName() + ", " + juce::String (juce::roundToInt (device->getCurrentSampleRate())) + " Hz. "
                        "Lance un morceau : la barre doit bouger. PRISM n'envoie aucun son vers les enceintes.";
         }
         else if (AudioDeviceGuard::lostName().isNotEmpty())
-            text = "Carte son debranchee : " + AudioDeviceGuard::lostName() + ". Rebranche-la : PRISM la reprend tout seul. "
+            text = "Carte son débranchée : "_fr + AudioDeviceGuard::lostName() + ". Rebranche-la : PRISM la reprend tout seul. "
                    "Ou choisis-en une autre ci-dessus.";
         else
-            text = error.isNotEmpty() ? "La carte son ne s'ouvre pas : " + error : juce::String ("Choisis la carte son qui recoit la table de mixage.");
-        channelBox.setTextWhenNothingSelected (device == nullptr ? "-" : "CHOISIS LES ENTREES...");
+            text = error.isNotEmpty() ? "La carte son ne s'ouvre pas : " + error : juce::String ("Choisis la carte son qui reçoit la table de mixage."_fr);
+        channelBox.setTextWhenNothingSelected (device == nullptr ? "-" : "CHOISIS LES ENTRÉES..."_fr);
         status.setText (text, juce::dontSendNotification);
         status.setColour (juce::Label::textColourId, ok ? colours::text : juce::Colour (0xffffb020));
         resized();
@@ -342,7 +393,7 @@ private:
 
     juce::AudioDeviceManager& deviceManager;
     PrismAudioProcessor* processor;
-    juce::Label driverLabel { {}, "PILOTE" }, inputLabel { {}, "CARTE SON" }, channelLabel { {}, "ENTREES" }, status;
+    juce::Label driverLabel { {}, "PILOTE" }, inputLabel { {}, "CARTE SON" }, channelLabel { {}, "ENTRÉES"_fr }, status;
     juce::ComboBox driverBox, inputBox, channelBox;
     InputMeter meter;
     juce::String error;
@@ -354,8 +405,8 @@ class AudioSettings : public juce::Component
 public:
     AudioSettings (juce::AudioDeviceManager& dm, PrismAudioProcessor* p) : card (dm, p), selector (dm, 1, 2, 0, 2, true, false, true, false)
     {
-        help.setText ("Choisis la carte son qui recoit la sortie de la table (REC OUT / BOOTH / sortie master), "
-                      "puis les entrees ou arrive le cable. PRISM n'envoie aucun son.",
+        help.setText ("Choisis la carte son qui reçoit la sortie de la table (REC OUT / BOOTH / sortie master), "
+                      "puis les entrées où arrive le câble. PRISM n'envoie aucun son."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
@@ -366,7 +417,7 @@ public:
         advanced.setColour (juce::TextButton::buttonColourId, colours::panelLight);
         advanced.setColour (juce::TextButton::buttonOnColourId, colours::accent);
         advanced.setColour (juce::TextButton::textColourOffId, colours::text);
-        advanced.setTooltip ("Frequence d'echantillonnage, taille du tampon, sortie... (fenetre de JUCE, en anglais)");
+        advanced.setTooltip ("Fréquence d'échantillonnage, taille du tampon, sortie... (fenêtre de JUCE, en anglais)"_fr);
         advanced.onClick = [this]
         {
             selector.setVisible (advanced.getToggleState());
@@ -391,7 +442,7 @@ public:
 private:
     juce::Label help;
     SoundCardPanel card;
-    juce::TextButton advanced { "AVANCE (EN ANGLAIS)..." };
+    juce::TextButton advanced { "AVANCÉ (EN ANGLAIS)..."_fr };
     juce::AudioDeviceSelectorComponent selector;
 };
 
@@ -499,13 +550,13 @@ private:
     void show (int s)
     {
         step = juce::jlimit (0, numSteps - 1, s);
-        static const char* titles[] = { "BIENVENUE DANS PRISM LIVE", "1. LE SON DE LA TABLE", "2. LE TEMPO", "3. LE VIDEOPROJECTEUR",
-                                        "4. LUMIERES ET CONTROLEUR", "C'EST PRET !" };
+        static const juce::String titles[] = { "BIENVENUE DANS PRISM LIVE", "1. LE SON DE LA TABLE", "2. LE TEMPO", "3. LE VIDÉOPROJECTEUR"_fr,
+                                        "4. LUMIÈRES ET CONTRÔLEUR"_fr, "C'EST PRÊT !"_fr };
         title.setText (titles[step], juce::dontSendNotification);
-        stepLabel.setText (step == 0 ? juce::String ("PREMIER LANCEMENT") : "ETAPE " + juce::String (step) + " SUR " + juce::String (numSteps - 2),
+        stepLabel.setText (step == 0 ? juce::String ("PREMIER LANCEMENT") : "ÉTAPE "_fr + juce::String (step) + " SUR " + juce::String (numSteps - 2),
                            juce::dontSendNotification);
         if (step == numSteps - 1)
-            stepLabel.setText ("TERMINE", juce::dontSendNotification);
+            stepLabel.setText ("TERMINÉ"_fr, juce::dontSendNotification);
         card.setVisible (step == 1);
         for (auto* b : { &manualButton, &autoButton, &linkButton })
             b->setVisible (step == 2);
@@ -532,57 +583,57 @@ private:
         switch (step)
         {
             case 0:
-                t = "PRISM ecoute la musique de la table de mixage et fait danser l'image du videoprojecteur "
-                    "(et les lumieres, si tu as un boitier DMX) en rythme.\n\n"
-                    "En 4 etapes, on verifie que tout est branche :\n"
-                    "  1. le son de la table\n  2. le tempo\n  3. le videoprojecteur\n  4. les lumieres et le controleur\n\n"
-                    "Tu pourras tout changer plus tard (bouton VERIF de la barre du haut).";
+                t = "PRISM écoute la musique de la table de mixage et fait danser l'image du vidéoprojecteur "
+                    "(et les lumières, si tu as un boîtier DMX) en rythme.\n\n"
+                    "En 4 étapes, on vérifie que tout est branché :\n"
+                    "  1. le son de la table\n  2. le tempo\n  3. le vidéoprojecteur\n  4. les lumières et le contrôleur\n\n"
+                    "Tu pourras tout changer plus tard (bouton VÉRIF de la barre du haut)."_fr;
                 break;
             case 1:
-                t = "Branche la sortie de la table (REC OUT, BOOTH ou master) sur l'entree de la carte son. "
-                    "Choisis-la ci-dessous, puis lance un morceau : la barre doit bouger.";
+                t = "Branche la sortie de la table (REC OUT, BOOTH ou master) sur l'entrée de la carte son. "
+                    "Choisis-la ci-dessous, puis lance un morceau : la barre doit bouger."_fr;
                 break;
             case 2:
             {
                 updateTempo();
                 const int src = processor.liveSource.load();
-                t = "D'ou vient le tempo (pour caler les images et les lumieres sur les temps) ?\n\n"
-                    "MANUEL : tu tapes le tempo sur TAP (ou la barre d'espace), ou tu le regles a la main.\n"
-                    "AUTO : PRISM le trouve tout seul dans le son. Ideal avec des vinyles.\n"
-                    "LINK : Ableton Link (rekordbox, Ableton, Traktor sur le meme reseau) donne le tempo exact.\n\n";
+                t = "D'ou vient le tempo (pour caler les images et les lumières sur les temps) ?\n\n"
+                    "MANUEL : tu tapes le tempo sur TAP (ou la barre d'espace), ou tu le règles à la main.\n"
+                    "AUTO : PRISM le trouvé tout seul dans le son. Idéal avec des vinyles.\n"
+                    "LINK : Ableton Link (rekordbox, Ableton, Traktor sur le même réseau) donne le tempo exact.\n\n"_fr;
                 t << "CHOIX ACTUEL : " << (src == PrismAudioProcessor::sourceAudio ? "AUTO" : (src == PrismAudioProcessor::sourceLink ? "LINK" : "MANUEL"));
                 break;
             }
             case 3:
             {
                 const int screens = juce::Desktop::getInstance().getDisplays().displays.size();
-                t = screens > 1 ? "Videoprojecteur detecte : " + juce::String (screens) + " ecrans.\n\n"
-                                : juce::String ("Un seul ecran pour l'instant : branche le videoprojecteur (HDMI) et "
-                                                "regle l'ordinateur en ecran ETENDU (pas en duplication).\n\n");
-                t << "Pour envoyer l'image : bouton PLEIN ECRAN de PRISM, puis choisis l'ecran du projecteur. "
-                     "Echap pour en sortir.\n\n"
-                     "Le projecteur est de biais ou l'image deborde ? Touche M en plein ecran : tu tires les 4 coins "
-                     "pour la caler sur le mur.";
+                t = screens > 1 ? "Vidéoprojecteur détecté : "_fr + juce::String (screens) + " écrans.\n\n"_fr
+                                : juce::String ("Un seul écran pour l'instant : branche le vidéoprojecteur (HDMI) et "
+                                                "règle l'ordinateur en écran ÉTENDU (pas en duplication).\n\n"_fr);
+                t << "Pour envoyer l'image : bouton PLEIN ÉCRAN de PRISM, puis choisis l'écran du projecteur. "
+                     "Échap pour en sortir.\n\n"
+                     "Le projecteur est de biais ou l'image déborde ? Touche M en plein écran : tu tirés les 4 coins "
+                     "pour la caler sur le mur."_fr;
                 break;
             }
             case 4:
             {
-                t = "LUMIERES : avec un boitier Enttec DMX USB Pro, ouvre LUMIERES, choisis le port et ajoute tes projecteurs, "
-                    "lyres, lasers et machine a fumee. Sans boitier, un simulateur montre ce qu'elles feraient.\n\n"
-                    "CONTROLEUR : ";
+                t = "LUMIÈRES : avec un boîtier Enttec DMX USB Pro, ouvre LUMIÈRES, choisis le port et ajoute tes projecteurs, "
+                    "lyres, lasers et machine a fumée. Sans boîtier, un simulateur montre ce qu'elles feraient.\n\n"
+                    "CONTRÔLEUR : "_fr;
                 auto* lp = prism::live::LaunchpadS::instance();
                 if (lp != nullptr && lp->isConnected())
-                    t << lp->getDeviceName() << " branche : il est pret, sans rien regler (rangees du haut = LOOKS).";
+                    t << lp->getDeviceName() << " branché : il est prêt, sans rien régler (rangées du haut = LOOKS)."_fr;
                 else
-                    t << "un Launchpad S se configure tout seul des qu'il est branche. Un autre controleur : page MIDI, bouton APPRENDRE.";
-                t << "\n\nTELEPHONE : bouton TELEPHONE de la barre du haut, scanne le QR code (meme wifi).";
+                    t << "un Launchpad S se configure tout seul dès qu'il est branché. Un autre contrôleur : page MIDI, bouton APPRENDRE."_fr;
+                t << "\n\nTELEPHONE : bouton TÉLÉPHONE de la barre du haut, scanne le QR code (même wifi)."_fr;
                 break;
             }
             default:
             {
-                t = "Tout est pret. Resume :\n\n";
+                t = "Tout est prêt. Résumé :\n\n"_fr;
                 for (auto& line : runChecks (processor, &deviceManager, dmx))
-                    t << (line.level == 0 ? "OK     " : (line.level == 1 ? "A VOIR " : "PROBLEME ")) << line.name << " : " << line.value << "\n";
+                    t << (line.level == 0 ? "OK     " : (line.level == 1 ? "À VOIR "_fr : "PROBLÈME "_fr)) << line.name << " : " << line.value << "\n";
                 break;
             }
         }
@@ -611,8 +662,8 @@ private:
     LiveActions actions;
     std::function<void()> onFinished;
     juce::Label title, body, stepLabel;
-    juce::TextButton backButton { "PRECEDENT" }, nextButton { "SUIVANT" }, manualButton { "MANUEL / TAP" }, autoButton { "AUTO (DANS LE SON)" },
-        linkButton { "LINK" }, lightsButton { "OUVRIR LUMIERES..." };
+    juce::TextButton backButton { "PRÉCÉDENT"_fr }, nextButton { "SUIVANT" }, manualButton { "MANUEL / TAP" }, autoButton { "AUTO (DANS LE SON)" },
+        linkButton { "LINK" }, lightsButton { "OUVRIR LUMIÈRES..."_fr };
     int step = 0;
     bool done = false;
 };
@@ -625,9 +676,9 @@ public:
 
     explicit MidiMapPage (PrismAudioProcessor& p) : processor (p)
     {
-        help.setText ("Clique APPRENDRE puis appuie sur un pad (note) ou un bouton (CC) du controleur. "
-                      "X : oublier. STROBE agit tant que le pad est tenu (limite par FLASH SAFE). "
-                      "Un look vide est ignore.",
+        help.setText ("Clique APPRENDRE puis appuie sur un pad (note) ou un bouton (CC) du contrôleur. "
+                      "X : oublier. STROBE agit tant que le pad est tenu (limité par FLASH SAFE). "
+                      "Un look vide est ignoré."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
@@ -640,8 +691,8 @@ public:
         notesButton.setColour (juce::TextButton::textColourOffId, colours::text);
         notesButton.setColour (juce::TextButton::textColourOnId, colours::highlight);
         notesButton.setWantsKeyboardFocus (false);
-        notesButton.setTooltip ("Allume : une note non apprise choisit la scene (C a G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour). "
-                                "Laisse eteint avec un controleur DJ : ses boutons envoient aussi des notes.");
+        notesButton.setTooltip ("Allume : une note non apprise choisit la scène (C a G, A = RÉTRO, A# = TEXT, B = FRACTAL, G# = retour). "
+                                "Laisse éteint avec un contrôleur DJ : ses boutons envoient aussi des notes."_fr);
         notesButton.onClick = [this] { processor.midiNotesScenes.store (notesButton.getToggleState()); };
         addAndMakeVisible (notesButton);
 
@@ -652,10 +703,10 @@ public:
         launchpadButton.setColour (juce::TextButton::textColourOffId, colours::text);
         launchpadButton.setColour (juce::TextButton::textColourOnId, colours::highlight);
         launchpadButton.setWantsKeyboardFocus (false);
-        launchpadButton.setTooltip ("Novation Launchpad S (ou Launchpad / Mini 1re et 2e generation) : rangees 1-2 LOOKS 1 a 16, rangee 3 OFF / "
-                                    "look precedent / suivant / setlist, rangees 4-5 SCENES, 6 PALETTES + TEXTE, 7 TRANSITIONS + CALQUE "
-                                    "(+ temoin FLASH SAFE), 8 BLACKOUT, STROBE, FUMEE, DROP, TAP, TEMPS 1. Ronds du haut : les temps et "
-                                    "DROP PRET. Ronds de droite : INTENSITY. Eteint : le Launchpad redevient un controleur ordinaire (APPRENDRE).");
+        launchpadButton.setTooltip ("Novation Launchpad S (ou Launchpad / Mini 1re et 2e génération) : rangées 1-2 LOOKS 1 a 16, rangée 3 OFF / "
+                                    "look précédent / suivant / setlist, rangées 4-5 SCÈNES, 6 PALETTES + TEXTE, 7 TRANSITIONS + CALQUE "
+                                    "(+ témoin FLASH SAFE), 8 BLACKOUT, STROBE, FUMÉE, DROP, TAP, TEMPS 1. Ronds du haut : les temps et "
+                                    "DROP PRÊT. Ronds de droite : INTENSITY. Éteint : le Launchpad redevient un contrôleur ordinaire (APPRENDRE)."_fr);
         launchpadButton.onClick = [this]
         {
             if (auto* lp = LaunchpadS::instance())
@@ -779,8 +830,8 @@ private:
             const bool on = lp != nullptr && lp->isEnabled();
             launchpadButton.setToggleState (on, juce::dontSendNotification);
             launchpadButton.setEnabled (lp != nullptr);
-            const auto text = ! on ? juce::String ("MODE LAUNCHPAD : ETEINT")
-                                   : (lp->isConnected() ? "MODE LAUNCHPAD : " + lp->getDeviceName().toUpperCase() + " PRET"
+            const auto text = ! on ? juce::String ("MODE LAUNCHPAD : ÉTEINT"_fr)
+                                   : (lp->isConnected() ? "MODE LAUNCHPAD : " + lp->getDeviceName().toUpperCase() + " PRÊT"_fr
                                                         : juce::String ("MODE LAUNCHPAD : EN ATTENTE (BRANCHE-LE)"));
             if (launchpadButton.getButtonText() != text)
                 launchpadButton.setButtonText (text);
@@ -815,7 +866,7 @@ private:
 
     PrismAudioProcessor& processor;
     juce::Label help;
-    juce::TextButton notesButton { "NOTES NON APPRISES = SCENES" };
+    juce::TextButton notesButton { "NOTES NON APPRISES = SCÈNES"_fr };
     juce::OwnedArray<Row> rows;
     juce::Array<int> order; // action de chaque ligne (-1 = TAP)
     int seenCount = -1, flashRow = -1;
@@ -830,7 +881,7 @@ public:
     {
         help.setText ("Un break : plus de kick pendant quelques mesures, mais de la musique. Au retour du kick (le drop), "
                       "Prism lance le look du drop pendant quelques mesures puis revient au look d'avant, "
-                      "avec un eclair et une rafale des lumieres (FLASH SAFE respecte).",
+                      "avec un éclair et une rafale des lumières (FLASH SAFE respecté)."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
@@ -854,10 +905,10 @@ public:
         enabledButton.onClick = [this] { processor.dropEnabled.store (enabledButton.getToggleState()); };
         flashButton.onClick = [this] { processor.dropFlash.store (flashButton.getToggleState()); };
         realignButton.onClick = [this] { processor.dropRealign.store (realignButton.getToggleState()); };
-        enabledButton.setTooltip ("Detecter les drops tout seul (sinon : seulement le bouton ou le pad MIDI DROP)");
-        flashButton.setTooltip ("Eclair des visuels et rafale STROBE DROP des lumieres pendant une mesure");
-        realignButton.setTooltip ("Le drop tombe sur un « 1 » : on recale les mesures dessus (pas en LINK, qui donne deja les mesures)");
-        dropNowButton.setTooltip ("Lancer le drop maintenant (aussi au pad MIDI : DROP (A LA MAIN))");
+        enabledButton.setTooltip ("Détecter les drops tout seul (sinon : seulement le bouton ou le pad MIDI DROP)"_fr);
+        flashButton.setTooltip ("Éclair des visuels et rafale STROBE DROP des lumières pendant une mesure"_fr);
+        realignButton.setTooltip ("Le drop tombe sur un « 1 » : on recale les mesures dessus (pas en LINK, qui donne déjà les mesures)"_fr);
+        dropNowButton.setTooltip ("Lancer le drop maintenant (aussi au pad MIDI : DROP (À LA MAIN))"_fr);
         dropNowButton.onClick = [this] { processor.triggerDrop(); };
 
         breakBox.addItemList ({ "1 MESURE", "2 MESURES", "4 MESURES", "8 MESURES" }, 1);
@@ -869,11 +920,11 @@ public:
             lookBox.addItem ("LOOK " + juce::String (i) + (processor.hasLook (i) ? "" : "  (VIDE)"), i + 1);
         lookBox.setSelectedId (processor.dropLook.load() + 1, juce::dontSendNotification);
         lookBox.onChange = [this] { processor.dropLook.store (lookBox.getSelectedId() - 1); };
-        lookBox.setTooltip ("Le look a lancer sur le drop (memorise-le d'abord dans LOOKS : un look vide est ignore)");
+        lookBox.setTooltip ("Le look a lancer sur le drop (mémorise-le d'abord dans LOOKS : un look vide est ignoré)"_fr);
         barsBox.addItemList ({ "4 MESURES", "8 MESURES", "16 MESURES", "32 MESURES" }, 1);
         barsBox.setSelectedId (indexOf (barsChoices, processor.dropBars.load()) + 1, juce::dontSendNotification);
         barsBox.onChange = [this] { processor.dropBars.store (barsChoices[(size_t) barsBox.getSelectedId() - 1]); };
-        barsBox.setTooltip ("Duree du look du drop, puis retour au look d'avant (sauf si tu en as choisi un autre entre-temps)");
+        barsBox.setTooltip ("Durée du look du drop, puis retour au look d'avant (sauf si tu en as choisi un autre entre-temps)"_fr);
         for (auto* c : { &breakBox, &lookBox, &barsBox })
         {
             c->setWantsKeyboardFocus (false);
@@ -958,7 +1009,7 @@ private:
             colour = colours::highlight;
         }
         else if (! processor.dropEnabled.load())
-            text = "DETECTION COUPEE (BOUTON / PAD SEULEMENT)";
+            text = "DÉTECTION COUPEE (BOUTON / PAD SEULEMENT)"_fr;
         else
             switch ((prism::DropDetector::State) processor.dropState.load())
             {
@@ -967,7 +1018,7 @@ private:
                     colour = colours::accentBright;
                     break;
                 case prism::DropDetector::State::waiting: text = "PLUS DE KICK..."; break;
-                case prism::DropDetector::State::playing: text = "A L'ECOUTE"; break;
+                case prism::DropDetector::State::playing: text = "À L'ÉCOUTE"_fr; break;
             }
         if (text != stateLabel.getText())
             stateLabel.setText (text, juce::dontSendNotification);
@@ -977,7 +1028,7 @@ private:
 
     PrismAudioProcessor& processor;
     juce::Label help, breakLabel, lookLabel, barsLabel, stateLabel;
-    juce::TextButton enabledButton { "DETECTION AUTO" }, flashButton { "ECLAIR + RAFALE" }, realignButton { "DROP = TEMPS 1" },
+    juce::TextButton enabledButton { "DÉTECTION AUTO"_fr }, flashButton { "ÉCLAIR + RAFALE"_fr }, realignButton { "DROP = TEMPS 1" },
         dropNowButton { "DROP MAINTENANT" };
     juce::ComboBox breakBox, lookBox, barsBox;
     int seenDrops = 0;
@@ -1003,9 +1054,9 @@ public:
             b->setWantsKeyboardFocus (false); // la barre d'espace reste au TAP
             addAndMakeVisible (*b);
         }
-        audioButton.setTooltip ("Carte son, canaux d'entree et appareils MIDI");
+        audioButton.setTooltip ("Carte son, canaux d'entrée et appareils MIDI"_fr);
         audioButton.onClick = [this] { showAudioSettings(); };
-        lightsButton.setTooltip ("Lumieres DMX : boitier Enttec, appareils, ambiance, visualiseur (simulateur sans boitier)");
+        lightsButton.setTooltip ("Lumières DMX : boîtier Enttec, appareils, ambiance, visualiseur (simulateur sans boîtier)"_fr);
         lightsButton.onClick = [this] { if (onLights) onLights(); };
 
         // D'où vient le tempo
@@ -1020,11 +1071,11 @@ public:
         manualButton.setConnectedEdges (juce::Button::ConnectedOnRight);
         autoButton.setConnectedEdges (juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
         linkButton.setConnectedEdges (juce::Button::ConnectedOnLeft);
-        manualButton.setTooltip ("Tempo regle a la main : BPM, TAP (barre d'espace ou pad MIDI) et TEMPS 1");
-        autoButton.setTooltip ("Tempo detecte dans le son (vinyles, table sans Link). Les temps se recalent tout seuls ; "
-                               "TEMPS 1 dit ou commence la mesure.");
-        linkButton.setTooltip ("Ableton Link : suit le tempo et les mesures de rekordbox (mode Performance, Link active), "
-                               "Ableton, Traktor... sur le meme reseau (wifi ou cable)");
+        manualButton.setTooltip ("Tempo réglé à la main : BPM, TAP (barre d'espace ou pad MIDI) et TEMPS 1"_fr);
+        autoButton.setTooltip ("Tempo détecté dans le son (vinyles, table sans Link). Les temps se recalent tout seuls ; "
+                               "TEMPS 1 dit où commence la mesure."_fr);
+        linkButton.setTooltip ("Ableton Link : suit le tempo et les mesures de rekordbox (mode Performance, Link activé), "
+                               "Ableton, Traktor... sur le même réseau (wifi ou câble)"_fr);
 
         for (auto* l : { &deviceLabel, &statusLabel, &tempoLabel })
         {
@@ -1045,48 +1096,48 @@ public:
         bpm.setColour (juce::Slider::textBoxOutlineColourId, colours::outlineStrong);
         bpm.setValue (processor.liveBpm.load(), juce::dontSendNotification);
         bpm.setWantsKeyboardFocus (false);
-        bpm.setTooltip ("Tempo du set (glisser, double-clic pour taper une valeur). Les changements de scene, d'image "
-                        "et les mouvements cales sur le tempo le suivent.");
+        bpm.setTooltip ("Tempo du set (glisser, double-clic pour taper une valeur). Les changements de scène, d'image "
+                        "et les mouvements calés sur le tempo le suivent."_fr);
         bpm.onValueChange = [this] { setManualBpm (bpm.getValue()); };
         addAndMakeVisible (bpm);
         minusButton.onClick = [this] { setManualBpm (processor.liveBpm.load() - 1.0); };
         plusButton.onClick = [this] { setManualBpm (processor.liveBpm.load() + 1.0); };
         minusButton.setTooltip ("-1 BPM");
         plusButton.setTooltip ("+1 BPM");
-        downbeatButton.setTooltip ("Recaler : clique sur le premier temps d'une mesure, le « 1 » (touche Entree)");
+        downbeatButton.setTooltip ("Recaler : clique sur le premier temps d'une mesure, le « 1 » (touche Entrée)"_fr);
         downbeatButton.onClick = [this] { processor.liveDownbeat.store (true); };
         tapButton.setTooltip ("Tape sur chaque temps (barre d'espace, ou un pad MIDI : bouton PAD). 2 appuis ou plus "
                               "donnent le tempo, chaque appui recale le temps.");
         tapButton.setTriggeredOnMouseDown (true);
         tapButton.onClick = [this] { processor.tap(); };
-        halfButton.setTooltip ("Le tempo detecte est le double du vrai : on divise par 2 (plage de detection plus basse)");
-        doubleButton.setTooltip ("Le tempo detecte est la moitie du vrai : on multiplie par 2 (plage plus haute, ex. gabber)");
+        halfButton.setTooltip ("Le tempo détecté est le double du vrai : on divise par 2 (plage de détection plus basse)"_fr);
+        doubleButton.setTooltip ("Le tempo détecté est la moitié du vrai : on multiplie par 2 (plage plus haute, ex. gabber)"_fr);
         halfButton.onClick = [this] { shiftRange (0.5); };
         doubleButton.onClick = [this] { shiftRange (2.0); };
-        learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / precedent, STROBE (tenu), BLACKOUT, TEMPS 1, DROP, "
-                                "SETLIST suivant / precedent. "
-                                "Clique APPRENDRE puis appuie sur le pad du controleur.");
+        learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / précédent, STROBE (tenu), BLACKOUT, TEMPS 1, DROP, "
+                                "SETLIST suivant / précédent. "
+                                "Clique APPRENDRE puis appuie sur le pad du contrôleur."_fr);
         learnButton.onClick = [this] { showMidiMap(); };
-        dropButton.setTooltip ("Drops : au retour du kick apres un break, look du drop, eclair et rafale des lumieres");
+        dropButton.setTooltip ("Drops : au retour du kick après un break, look du drop, éclair et rafale des lumières"_fr);
         dropButton.onClick = [this] { showDrops(); };
-        setlistButton.setTooltip ("Setlist : l'enchainement des looks de ton set (touche N ou pad MIDI pour passer au suivant)");
+        setlistButton.setTooltip ("Setlist : l'enchaînement des looks de ton set (touche N ou pad MIDI pour passer au suivant)"_fr);
         setlistButton.onClick = [this] { showSetlistEditor (processor); };
-        stageButton.setTooltip ("Mode SCENE : gros boutons lisibles dans le noir, look en cours et suivant (F2)");
+        stageButton.setTooltip ("Mode SCÈNE : gros boutons lisibles dans le noir, look en cours et suivant (F2)"_fr);
         stageButton.onClick = [this] { if (onStageMode) onStageMode(); };
-        checkButton.setTooltip ("Verification : entree audio, tempo, boitier DMX, controleur MIDI, projecteur, looks");
+        checkButton.setTooltip ("Vérification : entrée audio, tempo, boîtier DMX, contrôleur MIDI, projecteur, looks"_fr);
         checkButton.onClick = [this] { if (onCheck) onCheck(); };
-        phoneButton.setTooltip ("Telecommande sur telephone (meme wifi) : looks, setlist, blackout, strobe, drop, tap");
+        phoneButton.setTooltip ("Télécommande sur téléphone (même wifi) : looks, setlist, blackout, strobe, drop, tap"_fr);
         phoneButton.onClick = [this] { if (onPhone) onPhone(); };
        #if JUCE_MAC
-        lockButton.setTooltip ("Verrouille le clavier pendant le set (Cmd+L) : seuls ESPACE (TAP), ENTREE (TEMPS 1) et B (BLACKOUT) "
-                               "agissent. Une touche effleuree ne change plus la scene et ne ferme plus le plein ecran.");
+        lockButton.setTooltip ("Verrouillé le clavier pendant le set (Cmd+L) : seuls ESPACE (TAP), ENTRÉE (TEMPS 1) et B (BLACKOUT) "
+                               "agissent. Une touche effleurée ne change plus la scène et ne ferme plus le plein écran."_fr);
        #else
-        lockButton.setTooltip ("Verrouille le clavier pendant le set (Ctrl+L) : seuls ESPACE (TAP), ENTREE (TEMPS 1) et B (BLACKOUT) "
-                               "agissent. Une touche effleuree ne change plus la scene et ne ferme plus le plein ecran.");
+        lockButton.setTooltip ("Verrouillé le clavier pendant le set (Ctrl+L) : seuls ESPACE (TAP), ENTRÉE (TEMPS 1) et B (BLACKOUT) "
+                               "agissent. Une touche effleurée ne change plus la scène et ne ferme plus le plein écran."_fr);
        #endif
         lockButton.onClick = [this] { processor.keysLocked.store (! processor.keysLocked.load()); };
-        spoutButton.setTooltip ("Sortie SPOUT : l'image de Prism envoyee a OBS, Resolume, TouchDesigner, MadMapper... "
-                                "(source Spout « Prism Live », a la taille de la fenetre ou du plein ecran)");
+        spoutButton.setTooltip ("Sortie SPOUT : l'image de Prism envoyée a OBS, Resolume, TouchDesigner, MadMapper... "
+                                "(source Spout « Prism Live », à la taille de la fenêtre ou du plein écran)"_fr);
         spoutButton.onClick = [this] { processor.spoutOut.store (! processor.spoutOut.load()); updateSpout(); };
         spoutButton.setVisible (prism::live::spoutAvailable());
 
@@ -1103,7 +1154,7 @@ public:
     {
         juce::DialogWindow::LaunchOptions o;
         o.content.setOwned (new AudioSettings (deviceManager, &processor));
-        o.dialogTitle = "PRISM LIVE - Entree audio";
+        o.dialogTitle = "PRISM LIVE - Entrée audio"_fr;
         o.dialogBackgroundColour = colours::panel;
         o.escapeKeyTriggersCloseButton = true;
         o.useNativeTitleBar = true;
@@ -1304,14 +1355,14 @@ private:
         // Verrou du clavier
         {
             const bool locked = processor.keysLocked.load();
-            const juce::String lockText = locked ? "VERROUILLE" : "VERROU";
+            const juce::String lockText = locked ? "VERROUILLÉ"_fr : "VERROU";
             if (lockButton.getButtonText() != lockText)
                 lockButton.setButtonText (lockText);
             lockButton.setToggleState (locked, juce::dontSendNotification);
         }
 
         // Entrée audio utilisée (ou carte débranchée)
-        juce::String text = "AUCUNE ENTREE";
+        juce::String text = "AUCUNE ENTRÉE"_fr;
         if (auto* device = deviceManager.getCurrentAudioDevice())
         {
             const auto names = device->getInputChannelNames();
@@ -1341,10 +1392,10 @@ private:
                 const double d = processor.detectedBpm.load();
                 const double lo = processor.tempoDetector.minBpm.load();
                 if (d <= 0.0 || meter.isSilent())
-                    status = "ECOUTE... (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
+                    status = "ÉCOUTE... ("_fr + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
                 else
                 {
-                    status = "SON " + juce::String (d, 1) + "  " + (processor.detectedLocked.load() ? "CALE" : "INCERTAIN")
+                    status = "SON " + juce::String (d, 1) + "  " + (processor.detectedLocked.load() ? "CALÉ"_fr : "INCERTAIN")
                              + "  (" + juce::String (juce::roundToInt (lo)) + "-" + juce::String (juce::roundToInt (2 * lo)) + ")";
                     colour = processor.detectedLocked.load() ? colours::accentBright : colours::textDim;
                 }
@@ -1359,13 +1410,13 @@ private:
                     colour = colours::accentBright;
                 }
                 else
-                    status = "LINK : PERSONNE (active Link dans rekordbox, meme reseau)";
+                    status = "LINK : PERSONNE (active Link dans rekordbox, même réseau)"_fr;
                 break;
             }
             default:
             {
                 const int taps = processor.tapCount.load();
-                status = taps >= 2 ? "TAP x" + juce::String (taps) : "ESPACE = TAP  ENTREE = TEMPS 1";
+                status = taps >= 2 ? "TAP x" + juce::String (taps) : "ESPACE = TAP  ENTRÉE = TEMPS 1"_fr;
                 break;
             }
         }
@@ -1397,7 +1448,7 @@ private:
             dropShownUntil = nowSec + 2.0;
         }
         const bool armed = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
-        const juce::String dropText = nowSec < dropShownUntil ? "DROP !" : (armed ? "DROP PRET" : "DROPS...");
+        const juce::String dropText = nowSec < dropShownUntil ? "DROP !" : (armed ? "DROP PRÊT"_fr : "DROPS...");
         if (dropButton.getButtonText() != dropText)
             dropButton.setButtonText (dropText);
         dropButton.setToggleState (nowSec < dropShownUntil || armed, juce::dontSendNotification);
@@ -1407,8 +1458,8 @@ private:
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, dropButton { "DROPS..." },
-        setlistButton { "SETLIST..." }, stageButton { "MODE SCENE" }, checkButton { "VERIF" }, spoutButton { "SPOUT" }, phoneButton { "TELEPHONE..." }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+    juce::TextButton audioButton { "ENTRÉE AUDIO..."_fr }, lightsButton { "LUMIÈRES..."_fr }, dropButton { "DROPS..." },
+        setlistButton { "SETLIST..." }, stageButton { "MODE SCÈNE"_fr }, checkButton { "VÉRIF"_fr }, spoutButton { "SPOUT" }, phoneButton { "TÉLÉPHONE..."_fr }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" }, lockButton { "VERROU" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -1662,7 +1713,7 @@ class LightsWindow : public juce::DocumentWindow
 {
 public:
     LightsWindow (prism::lights::DmxOutput& dmx, PrismAudioProcessor& p)
-        : juce::DocumentWindow ("PRISM LIVE - Lumieres DMX", juce::Colours::black, juce::DocumentWindow::allButtons), processor (p)
+        : juce::DocumentWindow ("PRISM LIVE - Lumières DMX"_fr, juce::Colours::black, juce::DocumentWindow::allButtons), processor (p)
     {
         setUsingNativeTitleBar (true);
         setContentOwned (prism::lights::createLightsPage (dmx, p).release(), true);
@@ -1718,6 +1769,8 @@ public:
 
     void initialise (const juce::String&) override
     {
+        prismUseEmbeddedFont();
+        juce::LookAndFeel::setDefaultLookAndFeel (&lookAndFeel);
         juce::SystemStats::setApplicationCrashHandler (writeCrashReport);
         // Ouvre la carte son (réglages de la dernière fois) et tous les appareils MIDI branchés
         holder = std::make_unique<juce::StandalonePluginHolder> (appProperties.getUserSettings(), false, juce::String(), nullptr,
@@ -1797,6 +1850,7 @@ public:
         dmx.reset(); // trame d'extinction (lumières éteintes), puis le port est fermé
         audioGuard.reset();
         holder.reset(); // sauvegarde aussi les réglages audio
+        juce::LookAndFeel::setDefaultLookAndFeel (nullptr);
         appProperties.getUserSettings()->setValue ("running", false); // sortie normale
         appProperties.saveIfNeeded();
     }
@@ -1811,7 +1865,7 @@ public:
         auto options = juce::MessageBoxOptions()
                            .withIconType (juce::MessageBoxIconType::QuestionIcon)
                            .withTitle ("Quitter PRISM LIVE ?")
-                           .withMessage ("Les visuels du projecteur, les lumieres et la telecommande vont s'arreter.")
+                           .withMessage ("Les visuels du projecteur, les lumières et la télécommande vont s'arrêter."_fr)
                            .withButton ("QUITTER")
                            .withButton ("ANNULER")
                            .withAssociatedComponent (window.get());
@@ -1895,25 +1949,26 @@ private:
     {
         const auto report = crashReportFile();
         const bool fresh = report.existsAsFile() && juce::Time::getCurrentTime() - report.getLastModificationTime() < juce::RelativeTime::days (2);
-        auto options = juce::MessageBoxOptions()
-                           .withIconType (juce::MessageBoxIconType::WarningIcon)
-                           .withTitle ("PRISM LIVE s'est ferme brutalement")
-                           .withMessage ("La derniere fois, PRISM LIVE ne s'est pas ferme normalement (plantage, appli forcee a quitter "
-                                         "ou coupure de courant).\n\nTes reglages, looks et lumieres ont ete recharges : ils sont "
-                                         "sauvegardes toutes les 20 secondes."
-                                         + juce::String (fresh ? "\n\nLe rapport de plantage peut aider a trouver la cause : envoie-le." : ""))
-                           .withAssociatedComponent (window.get());
-        // JUCE : le 1er bouton renvoie 1, le dernier 0 (comme Échap) : OK en dernier
+        juce::String message = "La dernière fois, PRISM LIVE ne s'est pas fermé normalement (plantage, appli forcée à quitter "
+                               "ou coupure de courant).\n\nTes réglages, looks et lumières ont été rechargés : ils sont "
+                               "sauvegardés toutes les 20 secondes."_fr;
         if (fresh)
-            options = options.withButton ("VOIR LE RAPPORT");
-        options = options.withButton ("OK");
-        juce::AlertWindow::showAsync (options, [report, fresh, then] (int result)
+            message << "\n\n"_fr << "Le rapport de plantage peut aider à trouver la cause : envoie-le."_fr;
+        // Fenêtre faite à la main : Entrée et Échap = OK (le rapport ne s'ouvre que sur demande)
+        auto* alert = new juce::AlertWindow ("PRISM LIVE s'est fermé brutalement"_fr, message, juce::MessageBoxIconType::WarningIcon, window.get());
+        alert->addButton ("OK", 0, juce::KeyPress (juce::KeyPress::returnKey), juce::KeyPress (juce::KeyPress::escapeKey));
+        if (fresh)
+            alert->addButton ("VOIR LE RAPPORT", 1);
+        for (auto* c : alert->getChildren()) // Entrée ne doit jamais ouvrir le rapport
+            if (auto* b = dynamic_cast<juce::Button*> (c))
+                b->setWantsKeyboardFocus (false);
+        alert->enterModalState (true, juce::ModalCallbackFunction::create ([report, then] (int result)
         {
-            if (fresh && result == 1)
+            if (result == 1)
                 report.revealToUser();
             if (then)
                 then();
-        });
+        }), true);
     }
 
     void showCheck()
@@ -1925,6 +1980,7 @@ private:
                        [this] (bool on) { appProperties.getUserSettings()->setValue ("checkAtStartup", on); });
     }
 
+    LiveLookAndFeel lookAndFeel; // construit avant toutes les fenêtres, détruit après
     juce::ApplicationProperties appProperties;
     std::unique_ptr<PrismAudioProcessor::ExternalClock> link; // détruit après le processeur
     std::unique_ptr<juce::StandalonePluginHolder> holder;

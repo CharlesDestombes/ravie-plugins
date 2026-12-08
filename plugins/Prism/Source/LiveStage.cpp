@@ -262,7 +262,7 @@ private:
         }
         const bool armed = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
         setToggle (dropButton, nowMs < dropUntilMs || armed);
-        const juce::String dropSub = nowMs < dropUntilMs ? "DROP !" : (armed ? "PRET" : "");
+        const juce::String dropSub = nowMs < dropUntilMs ? "DROP !" : (armed ? "PRÊT"_fr : "");
         if (dropButton.subText != dropSub)
         {
             dropButton.subText = dropSub;
@@ -273,7 +273,7 @@ private:
         const bool hasSetlist = length > 0;
         prevButton.dim = nextButton.dim = ! hasSetlist;
         const auto title = hasSetlist ? "SETLIST  " + juce::String (pos + 1) + " / " + juce::String (length) : juce::String ("SETLIST VIDE");
-        const auto now = hasSetlist ? (pos >= 0 ? stepText (processor, pos) : juce::String ("PAS COMMENCEE")) : juce::String ("A PREPARER : BOUTON SETLIST");
+        const auto now = hasSetlist ? (pos >= 0 ? stepText (processor, pos) : juce::String ("PAS COMMENCÉE"_fr)) : juce::String ("A PRÉPARER : BOUTON SETLIST"_fr);
         const auto next = hasSetlist ? (pos + 1 < length ? "ENSUITE : " + stepText (processor, pos + 1) : juce::String ("FIN DE LA SETLIST")) : juce::String();
         nextButton.subText = hasSetlist && pos + 1 < length ? lookName (processor.setlist[(size_t) pos + 1].load()) : juce::String();
 
@@ -296,10 +296,10 @@ private:
                         snap.status == S::sending ? stageGreen : (snap.status == S::simulator ? stageAmber : stageRed) });
         st.push_back ({ juce::String ("FLASH SAFE ") + (processor.value ("safe") > 0.5f ? "ON" : "OFF"),
                         processor.value ("safe") > 0.5f ? stageGreen : stageAmber });
-        st.push_back ({ processor.dropEnabled.load() ? (armed ? "BREAK : DROP PRET" : "DROPS AUTO") : "DROPS A LA MAIN", armed ? stageAmber : stageDim });
+        st.push_back ({ processor.dropEnabled.load() ? (armed ? "BREAK : DROP PRÊT"_fr : "DROPS AUTO") : "DROPS À LA MAIN"_fr, armed ? stageAmber : stageDim });
         // Spout : l'aperçu est arrêté en mode SCENE, l'image ne part que depuis le plein écran
         if (processor.spoutOut.load() && prism::VisualView::frameSinkStatus().load() == 3)
-            st.push_back ({ "SPOUT EN PAUSE (PLEIN ECRAN : F)", stageAmber });
+            st.push_back ({ "SPOUT EN PAUSE (PLEIN ÉCRAN : F)"_fr, stageAmber });
 
         if (cur != currentText || bpm != bpmText || beat != beatInBar || source != sourceText || title != setlistTitle || now != setlistNow
             || next != setlistNext || st != status)
@@ -332,9 +332,9 @@ private:
     lights::DmxOutput& dmx;
     LiveActions actions;
     juce::OwnedArray<BigButton> looks;
-    BigButton offButton { "OFF" }, prevButton { "< PREC" }, nextButton { "SUIVANT >", stageGreen.darker (0.3f) },
+    BigButton offButton { "OFF" }, prevButton { "< PRÉC"_fr }, nextButton { "SUIVANT >", stageGreen.darker (0.3f) },
         blackoutButton { "BLACKOUT", stageRed }, strobeButton { "STROBE", juce::Colours::white.darker (0.2f) },
-        fogButton { "FUMEE", juce::Colour (0xff9fb6c8) },
+        fogButton { "FUMÉE"_fr, juce::Colour (0xff9fb6c8) },
         dropButton { "DROP", stageAmber.darker (0.2f) }, tapButton { "TAP" }, downbeatButton { "TEMPS 1" }, setlistButton { "SETLIST" },
         leaveButton { "QUITTER" };
     juce::Rectangle<int> header, tempoArea, setlistArea, statusArea, previewArea;
@@ -355,8 +355,8 @@ public:
         for (int i = 0; i < processor.setlistLength.load(); ++i)
             steps.push_back ({ processor.setlist[(size_t) i].load(), i < processor.setlistNames.size() ? processor.setlistNames[i] : juce::String() });
 
-        help.setText ("L'enchainement des looks de ton set. Pendant le set : SUIVANT (touche N, pad MIDI SETLIST SUIVANT, "
-                      "mode SCENE) lance l'etape suivante. MAJ+N : etape precedente. Double-clic sur une etape : y aller.",
+        help.setText ("L'enchaînement des looks de ton set. Pendant le set : SUIVANT (touche N, pad MIDI SETLIST SUIVANT, "
+                      "mode SCÈNE) lance l'étape suivante. MAJ+N : étape précédente. Double-clic sur une étape : y aller."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
@@ -376,7 +376,7 @@ public:
         lookBox.onChange = [this] { if (auto* s = selected()) { s->look = lookBox.getSelectedId(); commit(); } };
         addAndMakeVisible (lookBox);
         nameBox.setFont (monoFont (13.0f, true));
-        nameBox.setTextToShowWhenEmpty ("NOM DE L'ETAPE (INTRO, DROP 1...)", colours::textDim);
+        nameBox.setTextToShowWhenEmpty ("NOM DE L'ÉTAPE (INTRO, DROP 1...)"_fr, colours::textDim);
         nameBox.onTextChange = [this] { if (auto* s = selected()) { s->name = nameBox.getText().substring (0, 30).toUpperCase(); commit(); } };
         addAndMakeVisible (nameBox);
 
@@ -573,7 +573,7 @@ public:
         auto r = getLocalBounds().reduced (16).withTrimmedBottom (80);
         g.setFont (monoFont (11.0f, true));
         g.setColour (colours::textDim);
-        g.drawText ("AVANT DE JOUER : TOUT EST BRANCHE ?", r.removeFromTop (24), juce::Justification::centredLeft);
+        g.drawText ("AVANT DE JOUER : TOUT EST BRANCHÉ ?"_fr, r.removeFromTop (24), juce::Justification::centredLeft);
         for (const auto& line : lines)
         {
             auto row = r.removeFromTop (34);
@@ -623,8 +623,8 @@ private:
     LiveActions actions;
     std::function<void (bool)> setShowAtStart;
     std::vector<CheckLine> lines;
-    juce::TextButton audioButton { "ENTREE AUDIO..." }, lightsButton { "LUMIERES..." }, wizardButton { "ASSISTANT..." }, goButton { "C'EST PARTI" };
-    juce::ToggleButton startButton { "AFFICHER A CHAQUE DEMARRAGE" };
+    juce::TextButton audioButton { "ENTRÉE AUDIO..."_fr }, lightsButton { "LUMIÈRES..."_fr }, wizardButton { "ASSISTANT..." }, goButton { "C'EST PARTI" };
+    juce::ToggleButton startButton { "AFFICHER À CHAQUE DÉMARRAGE"_fr };
 };
 
 //==============================================================================
@@ -673,16 +673,16 @@ class RemotePage : public juce::Component, private juce::Timer
 public:
     RemotePage (PrismAudioProcessor& p, RemoteServer& r) : processor (p), server (r)
     {
-        help.setText ("Telephone sur le meme wifi que ce PC : scanne le QR code avec l'appareil photo, ou tape l'adresse dans le navigateur. "
-                      "Gros boutons : LOOKS, setlist, BLACKOUT, STROBE, DROP, TAP. Le code evite qu'un autre telephone du wifi "
-                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le reseau : accepte (reseau prive). "
-                      "Rien ne s'ouvre ? Essaie ADRESSE SUIVANTE : l'adresse de ta box commence en general par 192.168.",
+        help.setText ("Téléphone sur le même wifi que ce PC : scanne le QR code avec l'appareil photo, ou tape l'adresse dans le navigateur. "
+                      "Gros boutons : LOOKS, setlist, BLACKOUT, STROBE, DROP, TAP. Le code évite qu'un autre téléphone du wifi "
+                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte (réseau privé). "
+                      "Rien ne s'ouvre ? Essaie ADRESSE SUIVANTE : l'adresse de ta box commence en général par 192.168."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
         help.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (help);
-        nextAddressButton.setTooltip ("Le QR code passe a l'adresse suivante de ce PC (si le PC a plusieurs cartes reseau)");
+        nextAddressButton.setTooltip ("Le QR code passe à l'adresse suivante de ce PC (si le PC a plusieurs cartes réseau)"_fr);
         nextAddressButton.onClick = [this]
         {
             ++urlIndex;
@@ -759,7 +759,7 @@ public:
 private:
     void refresh()
     {
-        enableButton.setButtonText (server.isRunning() ? "TELECOMMANDE ACTIVEE" : "ACTIVER LA TELECOMMANDE");
+        enableButton.setButtonText (server.isRunning() ? "TÉLÉCOMMANDE ACTIVÉE"_fr : "ACTIVER LA TÉLÉCOMMANDE"_fr);
         enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
         if (server.isRunning())
         {
@@ -773,7 +773,7 @@ private:
                     rotated.add (urls[(first + i) % urls.size()]);
                 urls = rotated;
             }
-            urlLabel.setText (urls.isEmpty() ? "AUCUN RESEAU (wifi connecte ?)" : urls.joinIntoString ("\n"), juce::dontSendNotification);
+            urlLabel.setText (urls.isEmpty() ? "AUCUN RÉSEAU (wifi connecté ?)"_fr : urls.joinIntoString ("\n"), juce::dontSendNotification);
             qr.setText (urls.isEmpty() ? juce::String() : urls[0]);
             qr.setVisible (! urls.isEmpty());
             nextAddressButton.setVisible (urls.size() > 1);
@@ -791,8 +791,8 @@ private:
     void timerCallback() override
     {
         const auto text = server.isRunning() ? "CODE " + juce::String (processor.remoteCode.load()) + "   -   "
-                                                   + juce::String (server.requests.load()) + " REQUETES RECUES"
-                                             : juce::String ("ARRETEE");
+                                                   + juce::String (server.requests.load()) + " REQUÊTES REÇUES"_fr
+                                             : juce::String ("ARRÊTÉE"_fr);
         if (text != stateLabel.getText())
             stateLabel.setText (text, juce::dontSendNotification);
     }
@@ -844,14 +844,14 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
     std::vector<CheckLine> out;
     // Son
     {
-        CheckLine l { "ENTREE AUDIO", {}, 2 };
+        CheckLine l { "ENTRÉE AUDIO"_fr, {}, 2 };
         auto* device = dm != nullptr ? dm->getCurrentAudioDevice() : nullptr;
         if (device == nullptr || device->getActiveInputChannels().isZero())
-            l.value = "AUCUNE ENTREE CHOISIE";
+            l.value = "AUCUNE ENTRÉE CHOISIE"_fr;
         else
         {
             const bool signal = p.features.level.load() > 2.0e-3f;
-            l.value = device->getName() + (signal ? "  -  SON RECU" : "  -  PAS DE SON (la table joue ?)");
+            l.value = device->getName() + (signal ? "  -  SON REÇU"_fr : "  -  PAS DE SON (la table joue ?)");
             l.level = signal ? 0 : 1;
         }
         out.push_back (l);
@@ -864,12 +864,12 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         {
             const int peers = p.externalClock.load() != nullptr ? p.externalClock.load()->numPeers() : 0;
             l.value = peers > 0 ? "LINK : " + juce::String (peers) + " APPLI(S), " + juce::String (p.liveBpm.load(), 1) + " BPM"
-                                : juce::String ("LINK : PERSONNE (Link active dans rekordbox ? meme reseau ?)");
+                                : juce::String ("LINK : PERSONNE (Link activé dans rekordbox ? même réseau ?)"_fr);
             l.level = peers > 0 ? 0 : 1;
         }
         else if (src == PrismAudioProcessor::sourceAudio)
         {
-            l.value = "AUTO : " + (p.detectedLocked.load() ? juce::String (p.liveBpm.load(), 1) + " BPM CALE" : juce::String ("EN ECOUTE"));
+            l.value = "AUTO : " + (p.detectedLocked.load() ? juce::String (p.liveBpm.load(), 1) + " BPM CALÉ"_fr : juce::String ("EN ÉCOUTE"_fr));
             l.level = p.detectedLocked.load() ? 0 : 1;
         }
         else
@@ -879,7 +879,7 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
     // Lumières
     if (dmx != nullptr)
     {
-        CheckLine l { "LUMIERES DMX", {}, 0 };
+        CheckLine l { "LUMIÈRES DMX"_fr, {}, 0 };
         const auto snap = dmx->snapshot();
         const auto rig = dmx->getRig();
         using S = lights::DmxOutput::Status;
@@ -888,12 +888,12 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
             l.value = rig.port + " : OK, " + count;
         else if (snap.status == S::simulator)
         {
-            l.value = "SIMULATEUR (aucun boitier choisi), " + count;
+            l.value = "SIMULATEUR (aucun boîtier choisi), "_fr + count;
             l.level = 1;
         }
         else
         {
-            l.value = snap.message.isNotEmpty() ? snap.message : "BOITIER INTROUVABLE";
+            l.value = snap.message.isNotEmpty() ? snap.message : "BOÎTIER INTROUVABLE"_fr;
             l.level = 2;
         }
         bool overlap = false;
@@ -908,7 +908,7 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
     }
     // MIDI
     {
-        CheckLine l { "CONTROLEUR MIDI", {}, 1 };
+        CheckLine l { "CONTRÔLEUR MIDI"_fr, {}, 1 };
         juce::StringArray enabled;
         if (dm != nullptr)
             for (const auto& d : juce::MidiInput::getAvailableDevices())
@@ -919,7 +919,7 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
             pads += a.load() != 0 ? 1 : 0;
         if (auto* lp = LaunchpadS::instance(); lp != nullptr && lp->isConnected())
             enabled.add (lp->getDeviceName() + " (MODE LAUNCHPAD)");
-        l.value = (enabled.isEmpty() ? juce::String ("AUCUN ACTIVE") : enabled.joinIntoString (", ")) + "  -  " + juce::String (pads)
+        l.value = (enabled.isEmpty() ? juce::String ("AUCUN ACTIVÉ"_fr) : enabled.joinIntoString (", ")) + "  -  " + juce::String (pads)
                   + " PAD(S) APPRIS";
         l.level = enabled.isEmpty() ? 1 : 0;
         out.push_back (l);
@@ -929,14 +929,14 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         CheckLine l { "PROJECTEUR", {}, 0 };
         const int screens = juce::Desktop::getInstance().getDisplays().displays.size();
        #if JUCE_MAC
-        const juce::String extend = "Reglages Systeme > Moniteurs";
+        const juce::String extend = "Réglages Système > Moniteurs"_fr;
        #else
-        const juce::String extend = "Windows+P > Etendre";
+        const juce::String extend = "Windows+P > Étendre"_fr;
        #endif
-        l.value = screens > 1 ? juce::String (screens) + " ECRANS (PLEIN ECRAN : touche F)" : "UN SEUL ECRAN (projecteur branche ? " + extend + ")";
+        l.value = screens > 1 ? juce::String (screens) + " ÉCRANS (PLEIN ÉCRAN : touche F)"_fr : "UN SEUL ÉCRAN (projecteur branché ? "_fr + extend + ")";
         l.level = screens > 1 ? 0 : 1;
         if (p.mappingActive())
-            l.value << "  -  MAPPING REGLE";
+            l.value << "  -  MAPPING RÉGLÉ"_fr;
         out.push_back (l);
     }
     // Looks, setlist, sécurité
@@ -944,14 +944,14 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         int stored = 0;
         for (int i = 1; i <= PrismAudioProcessor::numLooks; ++i)
             stored += p.hasLook (i) ? 1 : 0;
-        CheckLine l { "LOOKS", juce::String (stored) + " LOOK(S) MEMORISE(S)", stored > 0 ? 0 : 1 };
+        CheckLine l { "LOOKS", juce::String (stored) + " LOOK(S) MÉMORISÉ(S)"_fr, stored > 0 ? 0 : 1 };
         const int length = p.setlistLength.load();
         if (length > 0)
         {
             int missing = 0;
             for (int i = 0; i < length; ++i)
                 missing += p.hasLook (p.setlist[(size_t) i].load()) ? 0 : 1;
-            l.value << "  -  SETLIST DE " << length << " ETAPE(S)";
+            l.value << "  -  SETLIST DE " << length << " ÉTAPE(S)"_fr;
             if (missing > 0)
             {
                 l.value << ", " << missing << " SUR UN LOOK VIDE";
@@ -960,7 +960,7 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         }
         out.push_back (l);
         const bool safe = p.value ("safe") > 0.5f;
-        out.push_back ({ "FLASH SAFE", safe ? "ACTIVE (3 flashs/s au plus)" : "COUPE : attention au public", safe ? 0 : 1 });
+        out.push_back ({ "FLASH SAFE", safe ? "ACTIVÉ (3 flashs/s au plus)"_fr : "COUPE : attention au public", safe ? 0 : 1 });
     }
     return out;
 }
@@ -970,13 +970,13 @@ std::unique_ptr<juce::Component> createStagePanel (PrismAudioProcessor& p, juce:
     return std::make_unique<StagePanel> (p, dm, d, std::move (a));
 }
 
-void showRemotePage (PrismAudioProcessor& p, RemoteServer& r) { launch (new RemotePage (p, r), "PRISM LIVE - Telecommande"); }
+void showRemotePage (PrismAudioProcessor& p, RemoteServer& r) { launch (new RemotePage (p, r), "PRISM LIVE - Télécommande"_fr); }
 
 void showSetlistEditor (PrismAudioProcessor& p) { launch (new SetlistPage (p), "PRISM LIVE - Setlist"); }
 
 void showCheckPage (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, lights::DmxOutput& d, LiveActions a, bool atStart,
                     std::function<void (bool)> setAtStart)
 {
-    launch (new CheckPage (p, dm, d, std::move (a), atStart, std::move (setAtStart)), "PRISM LIVE - Verification");
+    launch (new CheckPage (p, dm, d, std::move (a), atStart, std::move (setAtStart)), "PRISM LIVE - Vérification"_fr);
 }
 } // namespace prism::live

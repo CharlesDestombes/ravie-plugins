@@ -15,6 +15,12 @@ ravie_add_plugin(Prism CODE Psm1 PRODUCT "RAVIE Prism" NAME "PRISM - Audio Visua
         LOCAL_NETWORK_PERMISSION_ENABLED TRUE
         LOCAL_NETWORK_PERMISSION_TEXT "Prism Live suit le tempo Ableton Link (rekordbox, Ableton...) et recoit la telecommande du telephone.")
 target_link_libraries(Prism PRIVATE juce::juce_opengl)
+# Police intégrée (JetBrains Mono, licence OFL : Resources/fonts/OFL-JetBrainsMono.txt) : même rendu sous
+# Windows et Mac, avec les accents et le Λ de RΛVIE (sinon : Courier New sous Windows, Menlo sur Mac)
+juce_add_binary_data(PrismFonts NAMESPACE PrismFonts SOURCES
+    Resources/fonts/JetBrainsMonoNL-Regular.ttf Resources/fonts/JetBrainsMonoNL-Bold.ttf)
+set_target_properties(PrismFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(Prism PRIVATE PrismFonts)
 if(APPLE)
     target_sources(Prism PRIVATE Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm Source/MacWindow.mm)
     set_source_files_properties(Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm

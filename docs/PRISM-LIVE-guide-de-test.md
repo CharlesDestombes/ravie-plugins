@@ -88,13 +88,13 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
 - **RUBANS** (nouvelle scène, touche **R**) : des rubans de lumière ondulent en rythme, gonflent avec les basses et se resserrent au drop. Ils prennent les couleurs de la palette ; TRAILS allonge les traînées.
 - **FAISCEAUX** (nouvelle scène, touche **V**) : des faisceaux de lumière dans la fumée. **Avec des lumières DMX déclarées** (page Lumières), chaque faisceau suit un vrai appareil : position sur le pont, angle des lyres (pan), couleur et niveau, strobe compris. Sans lumières, la scène invente 6 faisceaux qui balaient en rythme. À vérifier : bouger une lyre (TESTER, ou trajectoire CERCLE) et voir le faisceau correspondant bouger à l'écran.
-- **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **CUT** coupe net ; **FADE BEAT** fondu sur un temps (par défaut) ; **FADE BAR** sur une mesure ; **WIPE** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
+- **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **COUPE** coupe net ; **FONDU TEMPS** fondu sur un temps (par défaut) ; **FONDU MESURE** sur une mesure ; **VOLET** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop de la page DROPS (détecté ou lancé à la main), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
 - **MOSAIC** (panneau IMAGE FX, choix IMAGE FX = MOSAIC, scène IMAGE) : ton image ou ton logo répété en grille de petites vignettes. Réglages sur la ligne MOSAIC :
   - **GRID** : BEAT change la grille en rythme sur les kicks (2×2, 4×4, 8×8, 4×4...) et revient à 2×2 au drop. SPEED choisit le rythme : toutes les 4 kicks (bas), toutes les 2 (milieu) ou à chaque kick (haut). 2×2 à 8×8 fixent la grille.
-  - **MOVE** : STILL immobile, SCROLL les lignes défilent en sens opposé, SPIN chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), WAVE une vague de zoom part du centre à chaque temps.
+  - **MOUVEMENT** : FIXE immobile, DÉFILE les lignes défilent en sens opposé, TOURNE chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), VAGUE une vague de zoom part du centre à chaque temps.
   - **MIRROR** : les vignettes voisines se reflètent, comme dans un kaléidoscope.
   - Sur le kick, quelques vignettes s'allument ; les médiums colorent quelques vignettes aux couleurs de la palette. BANDS et la transition de DROP s'appliquent par-dessus. MIX passe maintenant aussi par MOSAIC. GRID, MOVE et MIRROR sont mémorisés dans les looks.
 - **CLIPS VIDÉO** (panneau IMAGES / CLIPS) : mets tes clips **MP4 ou MOV** dans le dossier d'images, à côté des photos. Ils se mélangent aux images (même ordre par nom de fichier, mêmes CHANGE, SHOW, IMAGE FX, OVERLAY). Les vignettes des clips ont un ▶ et leur durée. La lecture d'un clip prend quelques secondes (« LECTURE 2/5 40 % » à côté du nom du dossier) : prépare le dossier avant la soirée. Chaque clip est gardé en 854 px, 30 images/s, **30 secondes au plus** (au-delà, seul le début est gardé). Ligne **CLIPS** :
@@ -107,7 +107,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - SPEED, CUT, TINT et le mélange sont mémorisés dans les looks.
 - **COULEUR et FLOU** (panneau IMAGE FX / OVERLAY, sous la ligne CLIPS) : filtres des images, des clips et de la caméra (aussi sur le calque, jamais sur le logo).
   - **COULEUR** : OFF, **N&B**, **SEPIA**, **NEGATIF** (permanent, en plus du négatif du drop), **DUOTONE** (ombres et clairs aux deux couleurs de la palette). **SAT** : 0 % = gris, 100 % = normal, 200 % = couleurs poussées. **CONTRAST** : 100 % = normal.
-  - **FLOU** : **MOTION** (traînée de mouvement qui tourne lentement, plus longue quand la musique pousse), **KICK** (flou radial qui aspire vers le centre sur chaque kick), **BASS** (flou doux qui respire avec les basses). **BLUR** règle la force (0 % = net). Le flou s'applique à la scène IMAGE.
+  - **FLOU** : **MOUVEMENT** (traînée de mouvement qui tourne lentement, plus longue quand la musique pousse), **KICK** (flou radial qui aspire vers le centre sur chaque kick), **BASS** (flou doux qui respire avec les basses). **BLUR** règle la force (0 % = net). Le flou s'applique à la scène IMAGE.
   - À tester : chaque effet sur un clip et sur la caméra, BLUR à 100 % en plein écran 1080p (fluidité), et que tout se mémorise dans un LOOK et s'automatise dans Ableton.
   - Windows lit le MP4 (H.264) sans rien installer. Les vidéos d'iPhone en HEVC demandent l'extension « HEVC Video Extensions » du Microsoft Store (ou exporte-les en H.264). Sur Mac, tout ce que QuickTime lit marche.
 - **CAMERA EN DIRECT** (panneau IMAGES / CLIPS, bouton **CAMERA** et menu de la caméra à droite) : une webcam, ou une **carte d'acquisition HDMI / USB** (elle se présente comme une webcam : caméra, console, autre PC...), remplace les images du dossier dans la scène IMAGE et dans le calque, avec tous les effets (IMAGE FX, TINT, SCREEN / MASK, TRAILS, négatif au drop). Le menu choisit la caméra (la liste se met à jour toute seule quand on en branche une). À côté du nom du dossier : « CAM 30 IMG/S » quand l'image arrive, « PAS DE SIGNAL » sinon.
@@ -294,7 +294,7 @@ Branche le **Novation Launchpad S** (marche aussi avec le Launchpad et le Launch
 | 4 | Scènes TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE |
 | 5 | Scènes RETRO, TEXT, FRACTAL, BOUNCE, RUBANS, FAISCEAUX, AUTO |
 | 6 | Les 7 palettes, puis TEXTE par-dessus |
-| 7 | Les 6 transitions (CUT, FADE BEAT, FADE BAR, WIPE, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
+| 7 | Les 6 transitions (COUPE, FONDU TEMPS, FONDU MESURE, VOLET, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
 | 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1 |
 | Ronds du haut | Les 4 temps de la mesure (le 1 en rouge), puis DROP PRET qui clignote pendant le break (appui = drop) |
 | Ronds de droite | INTENSITY comme un fader : en haut 100 %, en bas 12 % |
@@ -315,7 +315,7 @@ Clique **DROPS...** dans la barre LIVE.
   - **DROP = TEMPS 1** : les mesures sont recalées pour que le drop tombe sur un « 1 » (sauf en LINK, qui donne déjà les mesures) ;
   - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant, sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
   - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté ;
-  - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en ON DROP, image en ON DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
+  - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en AU DROP, image en AU DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
 - **Contrôles** :
   - **DETECTION AUTO** coupée : seuls le bouton **DROP MAINTENANT**, le pad MIDI DROP et le bouton DROP (mode SCENE, téléphone) déclenchent, visuels et lumières compris ;
   - pendant le break, la fenêtre et le bouton de la barre affichent **DROP PRET**, puis **DROP !** au moment du drop.
@@ -359,7 +359,7 @@ Clique **DROPS...** dans la barre LIVE.
 **Nouveautés (16 looks, transitions, fumée, Launchpad, téléphone)**
 - [ ] 16 looks : mémoriser un look en banque B (bouton B, puis clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
 - [ ] Aperçu : il montre le look suivant de la setlist ; en survolant un look de la rangée, il montre celui-là.
-- [ ] TRANSITION : FADE BEAT et FADE BAR fondent en rythme, IRIS et WIPE s'ouvrent, CUT coupe net ; au drop, toujours une coupe nette.
+- [ ] TRANSITION : FONDU TEMPS et FONDU MESURE fondent en rythme, IRIS et VOLET s'ouvrent, COUPE coupe net ; au drop, toujours une coupe nette.
 - [ ] RUBANS et FAISCEAUX en plein écran 1080p : fluides. FAISCEAUX avec les lyres branchées : chaque faisceau suit sa lyre.
 - [ ] Fumée : FUMEE ! tenu fait fumer la machine ; AUTO lance une bouffée toutes les N secondes ; pendant un break (DROP PRET), la bouffée part et s'arrête au drop ; BLACKOUT coupe.
 - [ ] Launchpad S : les LOOKS s'allument à leurs couleurs, chaque rangée répond, STROBE et FUMEE n'agissent que tenus, les ronds de droite règlent INTENSITY, les ronds du haut battent la mesure. MODE LAUNCHPAD éteint : il redevient un contrôleur à apprendre.
@@ -367,7 +367,7 @@ Clique **DROPS...** dans la barre LIVE.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).
-- [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
+- [ ] MOSAIC : avec ton logo ou une photo, GRILLE TEMPS passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, VAGUE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
 - [ ] CAMERA : webcam du portable puis carte d'acquisition HDMI : l'image arrive (CAM 30 IMG/S), le menu change de caméra, CUT BEAT fige l'image au rythme, calque SCREEN sur LASERS. CAMERA éteint : le voyant de la webcam s'éteint.
 - [ ] CLIPS : un dossier avec 2 ou 3 clips MP4 (dont une vidéo de téléphone filmée en hauteur : elle doit s'afficher droite). Le clip se lit, pompe sur les kicks en TEMPO, ralentit au break ; CUT BEAT saute dans le clip à chaque temps ; au drop il repart du début en négatif. Calque SCREEN sur LASERS, MASK sur FRACTAL. En plein écran 1080p, ça reste fluide.

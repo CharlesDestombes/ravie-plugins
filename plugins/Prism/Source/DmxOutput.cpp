@@ -1,9 +1,13 @@
 #include "DmxOutput.h"
 
+#include <ravie/ui/RavieLookAndFeel.h>
+
 static_assert (PrismAudioProcessor::numLooks == prism::lights::Rig::numLooks, "Lights.h : une ambiance et une trajectoire par look");
 
 namespace prism::lights
 {
+using ravie::ui::operator""_fr;
+
 DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), processor (p)
 {
     reloadFromProcessor();
@@ -127,7 +131,7 @@ void DmxOutput::run()
     std::array<uint8_t, 512> universe {};
     std::vector<FixtureView> views;
     Status status = Status::simulator;
-    juce::String message = "SIMULATEUR (aucun boitier choisi)";
+    juce::String message = "SIMULATEUR (aucun boîtier choisi)"_fr;
     double fps = 0.0;
 
     while (! threadShouldExit())
@@ -156,7 +160,7 @@ void DmxOutput::run()
         {
             port.close();
             status = Status::simulator;
-            message = "SIMULATEUR (aucun boitier choisi)";
+            message = "SIMULATEUR (aucun boîtier choisi)"_fr;
         }
         else
         {

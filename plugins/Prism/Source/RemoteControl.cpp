@@ -52,12 +52,12 @@ button:active{filter:brightness(1.6)}
 <header><div><div class="small">EN COURS</div><div id="look">-</div></div>
 <div><div class="small" id="src"></div><div id="bpm">-</div><div class="dots"><i></i><i></i><i></i><i></i></div></div></header>
 <div class="set"><div class="small" id="sett">SETLIST</div><div id="now"></div><div id="next"></div></div>
-<div class="grid g2"><button id="prev-b">&lt; PREC</button><button id="next-b">SUIVANT &gt;</button></div>
+<div class="grid g2"><button id="prev-b">&lt; PRÉC</button><button id="next-b">SUIVANT &gt;</button></div>
 <div class="bank">LOOKS 1-8 (BANQUE A)</div><div class="grid g4" id="looks"></div>
 <div class="bank">LOOKS 9-16 (BANQUE B)</div><div class="grid g4" id="looksb"></div>
 <div class="grid g3 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button></div>
-<div class="grid g4 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="fog">FUMEE</button><button id="drop">DROP</button></div>
-<div class="bank">MESSAGE A L'ECRAN (ANNIVERSAIRE, DJ SUIVANT...)</div>
+<div class="grid g4 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="fog">FUMÉE</button><button id="drop">DROP</button></div>
+<div class="bank">MESSAGE A L'ÉCRAN (ANNIVERSAIRE, DJ SUIVANT...)</div>
 <div class="msg"><input id="msg" maxlength="60" placeholder="TON MESSAGE" autocomplete="off"><button id="msg10">10 S</button><button id="msg30">30 S</button><button id="msgon">FIXE</button><button id="msgoff">X</button></div>
 <div id="msgst"></div>
 <div id="err"></div>
@@ -87,10 +87,10 @@ function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(re
 $('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF';$('bpm').textContent=s.bpm.toFixed(1);$('src').textContent=s.source;
 document.querySelectorAll('.dots i').forEach((d,i)=>{d.className=i==s.beat?(i==0?'one':'on'):'';});
 lookButtons.forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});$('fog').className=s.fog?'on':'';
-$('msgst').textContent=s.message?('A L\'ECRAN : '+s.message):($('msgst').textContent=='AFFICHE'?'':$('msgst').textContent);
+$('msgst').textContent=s.message?('A L\'ÉCRAN : '+s.message):($('msgst').textContent=='AFFICHE'?'':$('msgst').textContent);
 $('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('drop').className=s.drop?'on':'';
 const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
-$('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCEE'):'';
+$('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCÉE'):'';
 $('next').textContent=n?(s.pos+1<n?'ENSUITE : '+step(s.setlist[s.pos+1]):'FIN DE LA SETLIST'):'';
 }).catch(e=>{if(e!==1)$('err').textContent='PRISM INJOIGNABLE (meme wifi ? appli ouverte ?)';});}
 const timer=setInterval(poll,400);poll();
@@ -225,7 +225,7 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
     if (path == "/" || path == "/index.html")
     {
         contentType = "text/html; charset=utf-8";
-        return remotePage;
+        return juce::String (juce::CharPointer_UTF8 (remotePage)); // page en UTF-8 (accents)
     }
     contentType = "application/json";
     const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
