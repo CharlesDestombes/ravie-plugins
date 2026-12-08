@@ -12,9 +12,11 @@ Ce guide accompagne le premier essai de **RAVIE Prism Live** avec le vrai matér
    - dernière version : onglet **Actions** du dépôt GitHub, dernier build vert, section *Artifacts*, archive `RAVIE-plugins-Windows` ;
    - ou version publiée : onglet **Releases**.
 2. **Lancer** `RAVIE-plugins-Setup.exe` et laisser cochée la case **Prism Live**.
-   - Windows peut afficher « Windows a protégé votre ordinateur » : clique sur *Informations complémentaires* puis *Exécuter quand même*.
+   - Windows affiche « Windows a protégé votre ordinateur » (SmartScreen) : clique sur *Informations complémentaires* puis *Exécuter quand même*. C'est normal : l'installeur n'est pas signé (la signature coûte un abonnement, on s'en passe). Le message revient à chaque nouvelle version ; il ne veut pas dire que le fichier est dangereux.
+   - Si le navigateur (Edge, Chrome) bloque le téléchargement : menu *...* du téléchargement > *Conserver* > *Conserver quand même*.
 3. L'appli est installée dans `C:\Program Files\RAVIE\RAVIE Prism Live.exe`, avec un raccourci dans le menu Démarrer (et sur le bureau si tu l'as coché).
-4. **Pare-feu** : au premier lancement, Windows demande si Prism Live peut utiliser le réseau. Réponds **Autoriser**, sur les réseaux privés au minimum, sinon Ableton Link ne trouvera pas rekordbox.
+4. **Pare-feu** : l'installeur autorise lui-même Prism Live sur les réseaux **privés** (Ableton Link, télécommande du téléphone) ; les wifi publics restent fermés. Si tu lances le .exe sans passer par l'installeur, Windows pose la question au premier lancement : réponds **Autoriser** sur les réseaux privés.
+5. **Version** : **RÉGLAGES... > À PROPOS** affiche la version (date et numéro, par exemple « VERSION DU 8 DÉCEMBRE 2026 (bb95b26) »). Donne-la quand tu signales un souci.
 
 ### Sur Mac
 
@@ -22,7 +24,7 @@ Prism Live existe aussi pour Mac (puce Apple M1 à M4 ou Intel, macOS 11 ou plus
 
 1. **Récupérer** `RAVIE-Prism-Live-Mac.dmg` : onglet **Actions**, build vert « Prism Live Mac », section *Artifacts* (ou onglet **Releases**).
 2. **Installer** : double-clic sur le .dmg, glisser **RAVIE Prism Live** sur **Applications**.
-3. **Première ouverture** : l'appli n'est pas notarisée par Apple (il faudrait un compte développeur payant), macOS la bloque une fois.
+3. **Première ouverture** : l'appli n'est pas notarisée par Apple (il faudrait un compte développeur à 99 $/an, on s'en passe), macOS la bloque une fois, puis à chaque nouvelle version. Ce n'est pas un virus : c'est le message de toute appli non notarisée.
    - macOS 15 Sequoia et plus récent : double-clic, *Terminé*, puis **Réglages Système > Confidentialité et sécurité**, rubrique *Sécurité* : **Ouvrir quand même**, et confirmer avec le mot de passe.
    - macOS 11 à 14 : **clic droit > Ouvrir** sur l'appli dans Applications, puis **Ouvrir**.
    - En dernier recours (« l'appli est endommagée ») : dans le Terminal, `xattr -dr com.apple.quarantine "/Applications/RAVIE Prism Live.app"`.
@@ -32,7 +34,12 @@ Prism Live existe aussi pour Mac (puce Apple M1 à M4 ou Intel, macOS 11 ou plus
 
 Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas à pas.
 
-**Écran de vérification** : au démarrage, Prism Live affiche une page **VERIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTREE AUDIO... et LUMIERES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VERIF** de la barre LIVE, ou décocher « AFFICHER A CHAQUE DEMARRAGE ».
+**La barre du haut** :
+- 1re ligne : la carte son et son vu-mètre à gauche (un clic dessus ouvre les réglages du son), puis **LUMIÈRES...**, **SPOUT** (Windows), **MODE SCÈNE**, **VÉRIF** et **RÉGLAGES...**.
+- 2e ligne : le tempo (MANUEL / AUTO / LINK, BPM, TAP, TEMPS 1, les 4 temps), puis **DROPS...**, **MIDI...**, **VERROU**, **/2** et **x2**.
+- **RÉGLAGES...** ouvre une seule fenêtre à onglets : SON, PADS MIDI, DROPS, SETLIST, TÉLÉPHONE, LUMIÈRES, À PROPOS. Les anciennes fenêtres ENTRÉE AUDIO, SETLIST et TÉLÉPHONE y sont rangées. Échap la ferme.
+
+**Écran de vérification** : au démarrage, Prism Live affiche une page **VÉRIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTRÉE AUDIO... et LUMIÈRES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VÉRIF** de la barre du haut, ou décocher « AFFICHER À CHAQUE DÉMARRAGE ».
 
 **Sauvegarde automatique** : Prism Live garde tout seul tous les réglages : looks, lumières, pads MIDI, drops, mapping, tempo. Il enregistre toutes les 20 secondes et à la fermeture, puis rouvre la dernière session au démarrage.
 
@@ -42,10 +49,10 @@ Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas 
 
 Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charleys, énergie, tempo).
 
-> **Premier lancement** : un assistant en français s'ouvre (carte son avec vu-mètre, tempo, vidéoprojecteur, lumières et contrôleur, puis un résumé). Il ne revient plus ensuite ; le bouton **ASSISTANT...** de la page VERIF le rouvre.
+> **Premier lancement** : un assistant en français s'ouvre (carte son avec vu-mètre, tempo, vidéoprojecteur, lumières et contrôleur, puis un résumé). Il ne revient plus ensuite ; le bouton **ASSISTANT...** de la page VÉRIF le rouvre. Sa dernière page reprend les pastilles de VÉRIF et dit « C'EST PRÊT » ou « PRESQUE PRÊT : 1 PROBLÈME ».
 
 1. Branche une sortie de la table (REC, BOOTH ou une sortie ligne libre) sur l'entrée de ta carte son.
-2. Clique **ENTREE AUDIO...** : la fenêtre est maintenant en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
+2. Clique sur le nom de la carte en haut à gauche (ou **RÉGLAGES... > SON**) : la page est en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active aussi derrière AVANCÉ (voir la section 7).
 3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
    - **Carte son débranchée pendant le set** (câble tiré, faux contact) : la barre affiche en rouge **CARTE SON PERDUE : nom (REBRANCHE-LA)**. Prism n'écoute pas le micro du PC à la place (il fausserait le tempo). Rebranche la carte : Prism la reprend tout seul en 3 secondes environ, sans relancer.
 4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
@@ -130,7 +137,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **F2** : mode SCENE (entrer et sortir) ;
   - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en vrai plein écran, sans barre de titre ni barre des tâches. F11 à nouveau pour revenir (sur Windows, passer à une autre appli avec Alt+Tab le quitte aussi).
 - **Images par seconde** : en haut à droite de la vue, à côté de la scène (ex. `FRACTAL  60 I/S`), le nombre d'images réellement affichées : celles du plein écran s'il est ouvert. 60 sur un écran à 60 Hz = parfait.
-- **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : les boutons **A** (1 à 8) et **B** (9 à 16) à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
+- **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : dans Prism Live, les 16 sont visibles d'un coup (1 à 8 en haut = banque A, 9 à 16 en bas = banque B), comme en mode SCÈNE et sur le Launchpad ; dans le plug-in, boutons **A** et **B** à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
   - Clic droit : mémoriser à nouveau ou effacer.
@@ -140,7 +147,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ### Setlist (enchaînement de looks)
 
-1. **SETLIST...** dans la barre LIVE : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
+1. **RÉGLAGES... > SETLIST** : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
 2. Pendant le set, la **touche N** (MAJ+N : précédente), le pad MIDI **SETLIST SUIVANT** ou le bouton **SUIVANT** du mode SCENE lancent l'étape suivante. Prism s'arrête à la dernière étape. Une étape sur un look vide ne change rien : la page VERIF le signale.
 
 ### Mode SCENE (pour jouer dans le noir)
@@ -160,7 +167,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 ### Télécommande sur téléphone
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
-2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
+2. **RÉGLAGES... > TÉLÉPHONE**, puis **ACTIVER LA TÉLÉCOMMANDE**. Le code à 4 chiffres s'affiche en grand à côté du QR code. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
 3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre. Après 5 codes faux, le téléphone qui essaie est bloqué 1 minute (puis 2, 4...) : impossible de deviner le code au hasard sur le wifi d'un club. Après un NOUVEAU CODE, l'ancienne page affiche « CODE REFUSE » : rescanne le QR code.
@@ -211,7 +218,9 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 ### 6.3 Déclarer les appareils (patch)
 
-Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d001, A001...) ainsi que le **nombre de canaux**, d'après son manuel. Ensuite :
+Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d001, A001...) ainsi que le **nombre de canaux**, d'après son manuel.
+
+Tant qu'aucun appareil n'est ajouté, la page affiche un accueil avec **AJOUTER UN APPAREIL...** et trois **kits** tout prêts (4 PAR LED ; 4 PAR + 2 LYRES + STROBE ; 2 LYRES + LASER + HAZER). Un kit ajoute les appareils d'un coup, aux adresses qui se suivent : il reste à changer le profil ou l'adresse de ceux qui diffèrent. Ensuite :
 
 1. **AJOUTER...** et choisis le profil : PAR LED RGB 3/7 CH, PAR LED RGBW 8 CH, PAR LED RGBWA+UV 6/10 CH, LYRE SPOT 11 CH, LYRE WASH RGBW 14 CH, LASER DMX 7 CH, STROBE 2 CH ou DIMMER 1 CH.
 2. Prism propose l'adresse libre suivante. Corrige **ADRESSE DMX** pour qu'elle corresponde à celle réglée sur l'appareil. Une adresse en **rouge** chevauche un autre appareil.
@@ -268,7 +277,7 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
 
 ## 7. Le contrôleur MIDI (pads)
 
-1. Branche le contrôleur. Dans **ENTREE AUDIO...**, coche-le dans la liste des entrées MIDI.
+1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
    - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B.
@@ -327,7 +336,7 @@ Clique **DROPS...** dans la barre LIVE.
 **Installation et son**
 - [ ] Premier lancement : l'assistant en français s'ouvre ; la carte son se choisit dans ses menus et le vu-mètre bouge ; il ne revient pas au lancement suivant (ASSISTANT... dans VERIF le rouvre).
 - [ ] Prism Live se lance et affiche la page VERIFICATION. Le pare-feu est autorisé.
-- [ ] ENTREE AUDIO : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
+- [ ] SON : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
 
 **Tempo**
 - [ ] LINK : rekordbox est vu (« LINK : 1 APPLI »), le BPM suit et le 1er point s'allume sur le « 1 ».
@@ -357,7 +366,7 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde. Strobe tenu puis wifi du téléphone coupé : le strobe s'arrête en une seconde.
 
 **Nouveautés (16 looks, transitions, fumée, Launchpad, téléphone)**
-- [ ] 16 looks : mémoriser un look en banque B (bouton B, puis clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
+- [ ] 16 looks : mémoriser un look en banque B (rangée du bas, clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
 - [ ] Aperçu : il montre le look suivant de la setlist ; en survolant un look de la rangée, il montre celui-là.
 - [ ] TRANSITION : FONDU TEMPS et FONDU MESURE fondent en rythme, IRIS et VOLET s'ouvrent, COUPE coupe net ; au drop, toujours une coupe nette.
 - [ ] RUBANS et FAISCEAUX en plein écran 1080p : fluides. FAISCEAUX avec les lyres branchées : chaque faisceau suit sa lyre.
@@ -386,8 +395,9 @@ Clique **DROPS...** dans la barre LIVE.
 
 | Problème | Que faire |
 |---|---|
-| Une touche ne fait rien, « CLAVIER VERROUILLE » | Le VERROU est mis : Ctrl+L (Mac : Cmd+L) ou le bouton VERROUILLE pour le libérer. |
-| Rien ne bouge avec la musique | ENTREE AUDIO : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
+| Une touche ne fait rien, « CLAVIER VERROUILLÉ » | Le VERROU est mis : Ctrl+L (Mac : Cmd+L) ou le bouton VERROUILLÉ pour le libérer. |
+| « Windows a protégé votre ordinateur » | Normal pour une appli non signée : *Informations complémentaires* > *Exécuter quand même* (voir section 1). Mac : section « Sur Mac ». |
+| Rien ne bouge avec la musique | RÉGLAGES... > SON : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
 | LINK : « PERSONNE » | Link est-il activé dans rekordbox (mode Performance) ? Les deux ordinateurs sont-ils sur le même réseau ? Le pare-feu autorise-t-il Prism Live (Paramètres Windows > Pare-feu > Autoriser une application) ? |
 | Tempo AUTO double ou moitié | Boutons **/2** ou **x2**. |
 | Le « 1 » est décalé | **TEMPS 1** (Entrée) sur le premier temps. Avec les drops, active DROP = TEMPS 1. |
@@ -397,7 +407,7 @@ Clique **DROPS...** dans la barre LIVE.
 | Lyre qui part dans le mauvais sens | **MIROIR**, ou ajuste PAN REPOS et TILT REPOS. |
 | Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME ? Vérifie la valeur LASER MODE du profil. |
 | Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
-| Un pad MIDI ne fait rien | Contrôleur coché dans ENTREE AUDIO... ? Assignation visible dans MIDI... ? Réapprends le pad. |
+| Un pad MIDI ne fait rien | Contrôleur coché dans RÉGLAGES... > SON > AVANCÉ ? Assignation visible dans MIDI... ? Réapprends le pad. |
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
 | La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? L'adresse commence-t-elle par 192.168 (sinon **ADRESSE SUIVANTE**) ? Pare-feu Windows : autoriser Prism Live sur les réseaux **privés**, et le wifi de la maison doit être déclaré « réseau privé » (Paramètres > Réseau > Wi-Fi > propriétés). Wifi public ou de club : utilise le partage de connexion du téléphone. |
 | L'interface clignote ou devient noire au survol | Corrigé (rendu logiciel des fenêtres de Prism Live). Si ça revient : mets à jour le pilote de la carte graphique et envoie une vidéo de l'écran. |

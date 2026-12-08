@@ -35,11 +35,35 @@ namespace prism::live
 {
 using namespace ravie::ui;
 
+/** Onglets de la fenêtre RÉGLAGES. */
+enum SettingsTab
+{
+    settingsSound,
+    settingsMidi,
+    settingsDrops,
+    settingsSetlist,
+    settingsPhone,
+    settingsLights,
+    settingsAbout,
+    numSettingsTabs
+};
+
 /** Style RΛVIE pour toute l'appli (barre LIVE, fenêtres de réglage, boîtes de dialogue), pas seulement
     pour l'interface du plugin : une seule police, des boutons carrés, pas de gris-bleu de JUCE. */
 class LiveLookAndFeel : public PrismLookAndFeel
 {
 public:
+    // Fenêtres de l'appli : la taille choisie par setFont est gardée (titres, code de la télécommande...).
+    // Seul un Label laissé à la police par défaut de JUCE prend la police RΛVIE 12.
+    juce::Font getLabelFont (juce::Label& label) override
+    {
+        const auto f = label.getFont();
+        if (std::abs (f.getHeight() - juce::Font (juce::FontOptions()).getHeight()) < 0.01f
+            && f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName())
+            return monoFont (12.0f);
+        return f;
+    }
+
     LiveLookAndFeel()
     {
         using namespace colours;
@@ -509,6 +533,24 @@ public:
             g.setColour (i == step ? colours::accentBright : (i < step ? colours::accent : colours::outlineStrong));
             g.fillEllipse (dots.removeFromLeft (18).toFloat().withSizeKeepingCentre (9.0f, 9.0f));
         }
+        if (step == numSteps - 1)
+        {
+            auto r = summaryArea;
+            for (const auto& line : summary)
+            {
+                auto row = r.removeFromTop (30);
+                const auto c = line.level == 0 ? juce::Colour (0xff3ce08a) : (line.level == 1 ? juce::Colour (0xffffb020) : juce::Colour (0xffff2d55));
+                g.setColour (c);
+                g.fillEllipse (row.removeFromLeft (20).toFloat().withSizeKeepingCentre (11.0f, 11.0f));
+                row.removeFromLeft (6);
+                g.setColour (colours::text);
+                g.setFont (monoFont (11.5f, true));
+                g.drawText (line.name, row.removeFromLeft (150), juce::Justification::centredLeft);
+                g.setColour (line.level == 0 ? colours::highlight : c);
+                g.setFont (monoFont (11.0f));
+                g.drawFittedText (line.value, row, juce::Justification::centredLeft, 2, 0.7f);
+            }
+        }
     }
 
     void resized() override
@@ -541,6 +583,11 @@ public:
         {
             body.setBounds (r.withTrimmedBottom (50));
             lightsButton.setBounds (r.removeFromBottom (36).removeFromLeft (220));
+        }
+        else if (step == numSteps - 1)
+        {
+            body.setBounds (r.removeFromBottom (44));
+            summaryArea = r;
         }
         else
             body.setBounds (r);
@@ -597,9 +644,9 @@ private:
             {
                 updateTempo();
                 const int src = processor.liveSource.load();
-                t = "D'ou vient le tempo (pour caler les images et les lumières sur les temps) ?\n\n"
+                t = "D'où vient le tempo (pour caler les images et les lumières sur les temps) ?\n\n"
                     "MANUEL : tu tapes le tempo sur TAP (ou la barre d'espace), ou tu le règles à la main.\n"
-                    "AUTO : PRISM le trouvé tout seul dans le son. Idéal avec des vinyles.\n"
+                    "AUTO : PRISM le trouve tout seul dans le son. Idéal avec des vinyles.\n"
                     "LINK : Ableton Link (rekordbox, Ableton, Traktor sur le même réseau) donne le tempo exact.\n\n"_fr;
                 t << "CHOIX ACTUEL : " << (src == PrismAudioProcessor::sourceAudio ? "AUTO" : (src == PrismAudioProcessor::sourceLink ? "LINK" : "MANUEL"));
                 break;
@@ -612,28 +659,44 @@ private:
                                                 "règle l'ordinateur en écran ÉTENDU (pas en duplication).\n\n"_fr);
                 t << "Pour envoyer l'image : bouton PLEIN ÉCRAN de PRISM, puis choisis l'écran du projecteur. "
                      "Échap pour en sortir.\n\n"
-                     "Le projecteur est de biais ou l'image déborde ? Touche M en plein écran : tu tirés les 4 coins "
+                     "Le projecteur est de biais ou l'image déborde ? Touche M en plein écran : tu tires les 4 coins "
                      "pour la caler sur le mur."_fr;
                 break;
             }
             case 4:
             {
                 t = "LUMIÈRES : avec un boîtier Enttec DMX USB Pro, ouvre LUMIÈRES, choisis le port et ajoute tes projecteurs, "
-                    "lyres, lasers et machine a fumée. Sans boîtier, un simulateur montre ce qu'elles feraient.\n\n"
+                    "lyres, lasers et machine à fumée. Sans boîtier, un simulateur montre ce qu'elles feraient.\n\n"
                     "CONTRÔLEUR : "_fr;
                 auto* lp = prism::live::LaunchpadS::instance();
                 if (lp != nullptr && lp->isConnected())
                     t << lp->getDeviceName() << " branché : il est prêt, sans rien régler (rangées du haut = LOOKS)."_fr;
                 else
-                    t << "un Launchpad S se configure tout seul dès qu'il est branché. Un autre contrôleur : page MIDI, bouton APPRENDRE."_fr;
-                t << "\n\nTELEPHONE : bouton TÉLÉPHONE de la barre du haut, scanne le QR code (même wifi)."_fr;
+                    t << "un Launchpad S se configure tout seul dès qu'il est branché. Un autre contrôleur : bouton MIDI... de la barre du haut, puis APPRENDRE."_fr;
+                t << "\n\nTÉLÉPHONE : RÉGLAGES... > TÉLÉPHONE, puis scanne le QR code (même wifi)."_fr;
                 break;
             }
             default:
             {
-                t = "Tout est prêt. Résumé :\n\n"_fr;
-                for (auto& line : runChecks (processor, &deviceManager, dmx))
-                    t << (line.level == 0 ? "OK     " : (line.level == 1 ? "À VOIR "_fr : "PROBLÈME "_fr)) << line.name << " : " << line.value << "\n";
+                // Résumé avec les mêmes pastilles que VÉRIF (dessinées dans paint), titre selon le résultat
+                summary = runChecks (processor, &deviceManager, dmx);
+                int problems = 0, toCheck = 0;
+                for (auto& line : summary)
+                {
+                    if (line.level == 2)
+                        ++problems;
+                    else if (line.level == 1)
+                        ++toCheck;
+                }
+                if (problems > 0)
+                    title.setText ("PRESQUE PRÊT : "_fr + juce::String (problems) + (problems > 1 ? " PROBLÈMES"_fr : " PROBLÈME"_fr), juce::dontSendNotification);
+                else if (toCheck > 0)
+                    title.setText ("C'EST PRÊT ("_fr + juce::String (toCheck) + " POINT" + (toCheck > 1 ? "S" : "") + " À VOIR)"_fr, juce::dontSendNotification);
+                else
+                    title.setText ("C'EST PRÊT !"_fr, juce::dontSendNotification);
+                t = problems > 0 ? "Le rouge empêche PRISM de suivre la musique : règle-le avant la soirée (bouton VÉRIF de la barre du haut). "
+                                   "L'orange est facultatif."_fr
+                                 : "L'orange est facultatif : tout fonctionne déjà. Tu retrouves cette liste avec le bouton VÉRIF."_fr;
                 break;
             }
         }
@@ -662,6 +725,8 @@ private:
     LiveActions actions;
     std::function<void()> onFinished;
     juce::Label title, body, stepLabel;
+    std::vector<CheckLine> summary;
+    juce::Rectangle<int> summaryArea;
     juce::TextButton backButton { "PRÉCÉDENT"_fr }, nextButton { "SUIVANT" }, manualButton { "MANUEL / TAP" }, autoButton { "AUTO (DANS LE SON)" },
         linkButton { "LINK" }, lightsButton { "OUVRIR LUMIÈRES..."_fr };
     int step = 0;
@@ -1035,6 +1100,202 @@ private:
     double dropShownUntil = 0.0;
 };
 
+/** À propos : version, d'où viennent les morceaux de l'appli, où sont les fichiers. */
+class AboutPage : public juce::Component
+{
+public:
+    AboutPage()
+    {
+        text.setText (versionText() + "\n\n"
+                      "Prism Live écoute la table de mixage et fait danser le vidéoprojecteur et les lumières en rythme.\n\n"
+                      "Construit avec :\n"
+                      "  JUCE (interface, audio, OpenGL)\n"
+                      "  Ableton Link (tempo partagé) - licence GPL v2 ou plus\n"
+                      "  Spout (sortie vidéo vers OBS, Resolume...) - licence BSD\n"
+                      "  QR Code generator (Nayuki) - licence MIT\n"
+                      "  Police JetBrains Mono - licence SIL Open Font\n\n"
+                      "Réglages, looks et lumières sont sauvegardés toutes les 20 s dans le dossier ci-dessous. "
+                      "Pour tout reprendre sur un autre ordinateur, copie ce dossier :\n"_fr
+                      + settingsFolder().getFullPathName(),
+                      juce::dontSendNotification);
+        text.setFont (monoFont (13.0f));
+        text.setColour (juce::Label::textColourId, colours::text);
+        text.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (text);
+        folderButton.onClick = [] { settingsFolder().revealToUser(); };
+        addAndMakeVisible (folderButton);
+        setSize (760, 420);
+    }
+
+    /** « Version du 8 décembre 2026 (abc1234) » : la date du dernier changement fusionné, qui avance à chaque
+        fusion, et le numéro du commit pour savoir exactement quelle version tourne. */
+    static juce::String versionText()
+    {
+       #if defined (RAVIE_GIT_DATE) && defined (RAVIE_GIT_HASH)
+        const auto parts = juce::StringArray::fromTokens (RAVIE_GIT_DATE, "-", "");
+        static const char* const months[] = { "JANVIER", "FÉVRIER", "MARS", "AVRIL", "MAI", "JUIN", "JUILLET",
+                                               "AOÛT", "SEPTEMBRE", "OCTOBRE", "NOVEMBRE", "DÉCEMBRE" };
+        if (parts.size() == 3)
+        {
+            const int m = juce::jlimit (1, 12, parts[1].getIntValue());
+            return "VERSION DU "_fr + juce::String (parts[2].getIntValue()) + " "
+                   + juce::String (juce::CharPointer_UTF8 (months[m - 1])) + " " + parts[0]
+                   + "  (" RAVIE_GIT_HASH ", " JucePlugin_VersionString ")";
+        }
+       #endif
+        return "VERSION " JucePlugin_VersionString "  (compilée le " __DATE__ ")"_fr;
+    }
+
+    static juce::File settingsFolder()
+    {
+       #if JUCE_MAC
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("Application Support/RAVIE");
+       #elif JUCE_WINDOWS
+        return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("RAVIE");
+       #else
+        return juce::File ("~/.config/RAVIE");
+       #endif
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        g.setColour (colours::highlight);
+        g.setFont (monoFont (24.0f, true));
+        g.drawText (brandName() + " PRISM", 20, 16, 400, 34, juce::Justification::centredLeft);
+        g.setColour (colours::accentBright);
+        g.drawText ("LIVE", 20 + juce::roundToInt (juce::GlyphArrangement::getStringWidth (monoFont (24.0f, true), brandName() + " PRISM ")), 16, 100, 34,
+                    juce::Justification::centredLeft);
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (20);
+        r.removeFromTop (50);
+        folderButton.setBounds (r.removeFromBottom (30).removeFromLeft (300));
+        r.removeFromBottom (10);
+        text.setBounds (r);
+    }
+
+private:
+    juce::Label text;
+    juce::TextButton folderButton { "OUVRIR LE DOSSIER DES RÉGLAGES"_fr };
+};
+
+/** Page LUMIÈRES de la fenêtre RÉGLAGES : la page Lumières a sa propre grande fenêtre. */
+class LightsTab : public juce::Component
+{
+public:
+    explicit LightsTab (std::function<void()> open)
+    {
+        text.setText ("Les lumières DMX (boîtier Enttec DMX USB Pro, appareils, ambiances, lyres, fumée) ont leur propre "
+                      "fenêtre, plus grande, avec le simulateur. Touche B : BLACKOUT, depuis n'importe quelle fenêtre."_fr,
+                      juce::dontSendNotification);
+        text.setFont (monoFont (13.0f));
+        text.setColour (juce::Label::textColourId, colours::text);
+        text.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (text);
+        openButton.onClick = std::move (open);
+        addAndMakeVisible (openButton);
+        setSize (640, 200);
+    }
+    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (20);
+        text.setBounds (r.removeFromTop (70));
+        r.removeFromTop (10);
+        openButton.setBounds (r.removeFromTop (34).removeFromLeft (300));
+    }
+
+private:
+    juce::Label text;
+    juce::TextButton openButton { "OUVRIR LA PAGE LUMIÈRES"_fr };
+};
+
+/** Fenêtre RÉGLAGES : tout ce qui se prépare avant le set, dans une seule fenêtre à onglets
+    (au lieu de 6 petites fenêtres qui s'empilent). */
+class SettingsPage : public juce::Component
+{
+public:
+    SettingsPage (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, RemoteServer* r, std::function<void()> lights)
+        : processor (p), deviceManager (dm), remote (r), openLights (std::move (lights))
+    {
+        static const char* names[] = { "SON", "PADS MIDI", "DROPS", "SETLIST", "TÉLÉPHONE", "LUMIÈRES", "À PROPOS" };
+        for (int i = 0; i < numSettingsTabs; ++i)
+        {
+            auto* b = tabs.add (new juce::TextButton (juce::String (juce::CharPointer_UTF8 (names[i]))));
+            b->setClickingTogglesState (false);
+            b->setWantsKeyboardFocus (false);
+            b->onClick = [this, i] { show (i); };
+            addAndMakeVisible (b);
+        }
+        viewport.setScrollBarsShown (true, true);
+        viewport.setScrollBarThickness (10);
+        addAndMakeVisible (viewport);
+        setSize (1060, 660);
+    }
+
+    void show (int tab)
+    {
+        if (tab < 0)
+            tab = current;
+        current = juce::jlimit (0, numSettingsTabs - 1, tab);
+        std::unique_ptr<juce::Component> page;
+        switch (current)
+        {
+            case settingsSound: page = std::make_unique<AudioSettings> (deviceManager, &processor); break;
+            case settingsMidi: page = std::make_unique<MidiMapPage> (processor); break;
+            case settingsDrops: page = std::make_unique<DropPage> (processor); break;
+            case settingsSetlist: page = createSetlistPage (processor); break;
+            case settingsPhone:
+                if (remote != nullptr)
+                    page = createRemotePage (processor, *remote);
+                break;
+            case settingsLights: page = std::make_unique<LightsTab> (openLights); break;
+            default: page = std::make_unique<AboutPage>(); break;
+        }
+        viewport.setViewedComponent (page.release(), true);
+        for (int i = 0; i < tabs.size(); ++i)
+            tabs[i]->setColour (juce::TextButton::buttonColourId, i == current ? colours::accent : colours::panelLight);
+        repaint();
+    }
+
+    /** La page en cours est détruite quand la fenêtre se cache (MIDI : fin de l'apprentissage). */
+    void clear() { viewport.setViewedComponent (nullptr, true); }
+
+    void paint (juce::Graphics& g) override
+    {
+        // onglets sur le fond sombre, page sur le gris des panneaux (les pages plus petites s'y fondent)
+        g.fillAll (colours::panel);
+        g.setColour (colours::background);
+        g.fillRect (tabArea);
+        g.setColour (colours::outline);
+        g.drawVerticalLine (tabArea.getRight(), 0.0f, (float) getHeight());
+    }
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        tabArea = r.removeFromLeft (200);
+        auto t = tabArea.reduced (12, 16);
+        for (auto* b : tabs)
+        {
+            b->setBounds (t.removeFromTop (36));
+            t.removeFromTop (6);
+        }
+        viewport.setBounds (r);
+    }
+
+private:
+    PrismAudioProcessor& processor;
+    juce::AudioDeviceManager& deviceManager;
+    RemoteServer* remote;
+    std::function<void()> openLights;
+    juce::OwnedArray<juce::TextButton> tabs;
+    juce::Viewport viewport;
+    juce::Rectangle<int> tabArea;
+    int current = settingsSound;
+};
+
 /** Barre LIVE : entrée audio et vu-mètre (1re ligne), tempo (2e ligne). */
 class LiveBar : public juce::Component, private juce::Timer
 {
@@ -1044,7 +1305,7 @@ public:
 
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
-        for (auto* b : { &audioButton, &lightsButton, &dropButton, &setlistButton, &stageButton, &checkButton, &spoutButton, &phoneButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
+        for (auto* b : { &settingsButton, &lightsButton, &dropButton, &stageButton, &checkButton, &spoutButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
                          &manualButton, &autoButton, &linkButton, &lockButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
@@ -1054,8 +1315,14 @@ public:
             b->setWantsKeyboardFocus (false); // la barre d'espace reste au TAP
             addAndMakeVisible (*b);
         }
-        audioButton.setTooltip ("Carte son, canaux d'entrée et appareils MIDI"_fr);
-        audioButton.onClick = [this] { showAudioSettings(); };
+        settingsButton.setTooltip ("Tous les réglages : son, pads MIDI, drops, setlist, téléphone, à propos"_fr);
+        settingsButton.onClick = [this] { if (onSettings) onSettings (-1); };
+        // Clic sur le nom de la carte son ou le vu-mètre : réglages du son
+        for (auto* c : std::initializer_list<juce::Component*> { &deviceLabel, &meter })
+        {
+            c->setInterceptsMouseClicks (false, false);
+            c->setMouseCursor (juce::MouseCursor::PointingHandCursor);
+        }
         lightsButton.setTooltip ("Lumières DMX : boîtier Enttec, appareils, ambiance, visualiseur (simulateur sans boîtier)"_fr);
         lightsButton.onClick = [this] { if (onLights) onLights(); };
 
@@ -1117,17 +1384,13 @@ public:
         learnButton.setTooltip ("Pads MIDI : TAP, LOOKS 1-8, look suivant / précédent, STROBE (tenu), BLACKOUT, TEMPS 1, DROP, "
                                 "SETLIST suivant / précédent. "
                                 "Clique APPRENDRE puis appuie sur le pad du contrôleur."_fr);
-        learnButton.onClick = [this] { showMidiMap(); };
+        learnButton.onClick = [this] { if (onSettings) onSettings (settingsMidi); };
         dropButton.setTooltip ("Drops : au retour du kick après un break, look du drop, éclair et rafale des lumières"_fr);
-        dropButton.onClick = [this] { showDrops(); };
-        setlistButton.setTooltip ("Setlist : l'enchaînement des looks de ton set (touche N ou pad MIDI pour passer au suivant)"_fr);
-        setlistButton.onClick = [this] { showSetlistEditor (processor); };
+        dropButton.onClick = [this] { if (onSettings) onSettings (settingsDrops); };
         stageButton.setTooltip ("Mode SCÈNE : gros boutons lisibles dans le noir, look en cours et suivant (F2)"_fr);
         stageButton.onClick = [this] { if (onStageMode) onStageMode(); };
         checkButton.setTooltip ("Vérification : entrée audio, tempo, boîtier DMX, contrôleur MIDI, projecteur, looks"_fr);
         checkButton.onClick = [this] { if (onCheck) onCheck(); };
-        phoneButton.setTooltip ("Télécommande sur téléphone (même wifi) : looks, setlist, blackout, strobe, drop, tap"_fr);
-        phoneButton.onClick = [this] { if (onPhone) onPhone(); };
        #if JUCE_MAC
         lockButton.setTooltip ("Verrouillé le clavier pendant le set (Cmd+L) : seuls ESPACE (TAP), ENTRÉE (TEMPS 1) et B (BLACKOUT) "
                                "agissent. Une touche effleurée ne change plus la scène et ne ferme plus le plein écran."_fr);
@@ -1147,44 +1410,16 @@ public:
     ~LiveBar() override { stopTimer(); }
 
     /** Ouvre la page Lumières, bascule le mode SCENE, ouvre la vérification (fournis par l'appli). */
-    std::function<void()> onLights, onStageMode, onCheck, onPhone;
+    std::function<void()> onLights, onStageMode, onCheck;
+    /** Ouvre la fenêtre RÉGLAGES sur un onglet (-1 : le dernier ouvert). */
+    std::function<void (int)> onSettings;
+
+    void mouseUp (const juce::MouseEvent& e) override
+    {
+        if ((deviceLabel.getBounds().contains (e.getPosition()) || meter.getBounds().contains (e.getPosition())) && onSettings)
+            onSettings (settingsSound);
+    }
     void setStageMode (bool on) { stageButton.setToggleState (on, juce::dontSendNotification); }
-
-    void showAudioSettings()
-    {
-        juce::DialogWindow::LaunchOptions o;
-        o.content.setOwned (new AudioSettings (deviceManager, &processor));
-        o.dialogTitle = "PRISM LIVE - Entrée audio"_fr;
-        o.dialogBackgroundColour = colours::panel;
-        o.escapeKeyTriggersCloseButton = true;
-        o.useNativeTitleBar = true;
-        o.resizable = false;
-        o.launchAsync();
-    }
-
-    void showDrops()
-    {
-        juce::DialogWindow::LaunchOptions o;
-        o.content.setOwned (new DropPage (processor));
-        o.dialogTitle = "PRISM LIVE - Drops";
-        o.dialogBackgroundColour = colours::panel;
-        o.escapeKeyTriggersCloseButton = true;
-        o.useNativeTitleBar = true;
-        o.resizable = false;
-        o.launchAsync();
-    }
-
-    void showMidiMap()
-    {
-        juce::DialogWindow::LaunchOptions o;
-        o.content.setOwned (new MidiMapPage (processor));
-        o.dialogTitle = "PRISM LIVE - Pads MIDI";
-        o.dialogBackgroundColour = colours::panel;
-        o.escapeKeyTriggersCloseButton = true;
-        o.useNativeTitleBar = true;
-        o.resizable = false;
-        o.launchAsync();
-    }
 
     /** Branche Link selon la source (à l'ouverture et à chaque changement). */
     void applySource()
@@ -1235,27 +1470,23 @@ public:
     void resized() override
     {
         auto all = getLocalBounds().reduced (10, 0);
-        // 1re ligne : titre, entrée audio, nom de la carte (prend la place qui reste), vu-mètre
+        // 1re ligne : titre, la carte son (prend la place qui reste) et son vu-mètre ; à droite : jouer et régler
         auto r = all.removeFromTop (rowHeight).reduced (0, 6);
-        titleArea = r.removeFromLeft (r.getWidth() > 1250 ? 175 : 0);
+        titleArea = r.removeFromLeft (r.getWidth() > 1250 ? 190 : 0);
         const bool narrow = r.getWidth() < 1150;
-        audioButton.setBounds (r.removeFromLeft (narrow ? 110 : 125));
-        r.removeFromLeft (6);
-        lightsButton.setBounds (r.removeFromLeft (narrow ? 96 : 110));
-        r.removeFromLeft (6);
-        dropButton.setBounds (r.removeFromLeft (narrow ? 90 : 110));
-        r.removeFromLeft (6);
-        setlistButton.setBounds (r.removeFromLeft (narrow ? 90 : 110));
-        r.removeFromLeft (6);
-        stageButton.setBounds (r.removeFromLeft (narrow ? 100 : 120));
-        r.removeFromLeft (6);
-        checkButton.setBounds (r.removeFromLeft (narrow ? 60 : 70));
+        settingsButton.setBounds (r.removeFromRight (narrow ? 110 : 130));
+        r.removeFromRight (6);
+        checkButton.setBounds (r.removeFromRight (narrow ? 70 : 80));
+        r.removeFromRight (6);
+        stageButton.setBounds (r.removeFromRight (narrow ? 110 : 130));
+        r.removeFromRight (6);
         if (spoutButton.isVisible())
         {
-            r.removeFromLeft (6);
-            spoutButton.setBounds (r.removeFromLeft (narrow ? 80 : 100));
+            spoutButton.setBounds (r.removeFromRight (narrow ? 90 : 110));
+            r.removeFromRight (6);
         }
-        r.removeFromLeft (10);
+        lightsButton.setBounds (r.removeFromRight (narrow ? 110 : 130));
+        r.removeFromRight (16);
         meter.setBounds (r.removeFromRight (narrow ? 120 : 180).reduced (0, 3));
         r.removeFromRight (10);
         deviceLabel.setBounds (r);
@@ -1280,11 +1511,11 @@ public:
         r.removeFromLeft (8);
         beatArea = r.removeFromLeft (64);
         r.removeFromLeft (8);
-        learnButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 64));
+        lockButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 130 : 84));
         r.removeFromRight (6);
-        phoneButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 120 : 70));
+        learnButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 130 : 70));
         r.removeFromRight (6);
-        lockButton.setBounds (r.removeFromRight (r.getWidth() > 280 ? 110 : 84));
+        dropButton.setBounds (r.removeFromRight (r.getWidth() > 300 ? 110 : 70));
         r.removeFromRight (6);
         const bool audio = shownSource == PrismAudioProcessor::sourceAudio;
         halfButton.setVisible (audio);
@@ -1458,8 +1689,8 @@ private:
 
     PrismAudioProcessor& processor;
     juce::AudioDeviceManager& deviceManager;
-    juce::TextButton audioButton { "ENTRÉE AUDIO..."_fr }, lightsButton { "LUMIÈRES..."_fr }, dropButton { "DROPS..." },
-        setlistButton { "SETLIST..." }, stageButton { "MODE SCÈNE"_fr }, checkButton { "VÉRIF"_fr }, spoutButton { "SPOUT" }, phoneButton { "TÉLÉPHONE..."_fr }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
+    juce::TextButton settingsButton { "RÉGLAGES..."_fr }, lightsButton { "LUMIÈRES..."_fr }, dropButton { "DROPS..." },
+        stageButton { "MODE SCÈNE"_fr }, checkButton { "VÉRIF"_fr }, spoutButton { "SPOUT" }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
         manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" }, lockButton { "VERROU" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
@@ -1478,16 +1709,14 @@ public:
         : processor (p), bar (p, dm), editor (p.createEditorAndMakeActive())
     {
         addAndMakeVisible (bar);
+        if (auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (editor.get()))
+            shell->hidePresetStrip(); // PRESET / HISTORY / SIZE : pour Ableton, pas pour un set
         if (editor != nullptr)
         {
             editorSize = editor->getBounds();
             addAndMakeVisible (*editor);
             editor->addComponentListener (this);
             prismEditor = findPrismEditor (*editor);
-            // Comparaison A / B du bandeau : utile pour régler un son dans Ableton, pas pendant un set
-            // (les LOOKS servent à ça ici)
-            if (auto* strip = findChild<ravie::ui::PresetStrip> (*editor))
-                strip->setCompareVisible (false);
             // Les boutons et listes du plugin ne gardent pas le clavier : sinon Entrée (TEMPS 1)
             // recliquerait le dernier bouton et les flèches changeraient la dernière liste.
             noKeyboardFocus (*editor);
@@ -1708,6 +1937,52 @@ static void writeCrashReport (void*)
         .replaceWithText (juce::Time::getCurrentTime().toString (true, true) + "\n" + juce::SystemStats::getStackBacktrace());
 }
 
+/** Fenêtre RÉGLAGES (se cache sans quitter l'appli). */
+class SettingsWindow : public juce::DocumentWindow
+{
+public:
+    SettingsWindow (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, RemoteServer* r, std::function<void()> lights)
+        : juce::DocumentWindow ("PRISM LIVE - Réglages"_fr, colours::panel, juce::DocumentWindow::closeButton), processor (p)
+    {
+        setUsingNativeTitleBar (true);
+        page = new SettingsPage (p, dm, r, std::move (lights));
+        setContentOwned (page, true);
+        setResizable (true, false);
+        setResizeLimits (820, 520, 10000, 10000);
+        centreWithSize (getWidth(), getHeight());
+    }
+    void showTab (int tab)
+    {
+        page->show (tab);
+        setVisible (true);
+        toFront (true);
+    }
+    void closeButtonPressed() override
+    {
+        page->clear();
+        setVisible (false);
+    }
+    // B : BLACKOUT aussi depuis cette fenêtre (les champs de texte gardent leurs lettres)
+    bool keyPressed (const juce::KeyPress& key) override
+    {
+        if (key == juce::KeyPress::escapeKey)
+        {
+            closeButtonPressed();
+            return true;
+        }
+        if (juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'B' && ! key.getModifiers().isAnyModifierKeyDown())
+        {
+            processor.lightsBlackout.store (! processor.lightsBlackout.load());
+            return true;
+        }
+        return false;
+    }
+
+private:
+    PrismAudioProcessor& processor;
+    SettingsPage* page = nullptr;
+};
+
 /** Fenêtre de la page Lumières (se ferme sans quitter l'appli). */
 class LightsWindow : public juce::DocumentWindow
 {
@@ -1811,7 +2086,7 @@ public:
             bar.onLights = [this] { openLights(); };
             bar.onStageMode = [this] { toggleStage(); };
             bar.onCheck = [this] { showCheck(); };
-            bar.onPhone = [this] { if (remote != nullptr) showRemotePage (*proc(), *remote); };
+            bar.onSettings = [this] (int tab) { showSettings (tab); };
         }
 
         // Écran de vérification au démarrage (désactivable) ; sans entrée audio, il s'affiche toujours.
@@ -1844,6 +2119,7 @@ public:
             if (auto* dialog = dynamic_cast<juce::DialogWindow*> (juce::Desktop::getInstance().getComponent (i)))
                 delete dialog;
         lights.reset();
+        settings.reset();
         window.reset();
         remote.reset();
         launchpad.reset(); // Launchpad éteint et rendu à l'entrée MIDI
@@ -1897,12 +2173,22 @@ private:
     LiveActions actions()
     {
         LiveActions a;
-        a.openAudio = [this] { if (window != nullptr) if (auto* c = window->getContent()) c->getBar().showAudioSettings(); };
+        a.openAudio = [this] { showSettings (settingsSound); };
         a.openLights = [this] { openLights(); };
-        a.openSetlist = [this] { if (auto* p = proc()) showSetlistEditor (*p); };
+        a.openSetlist = [this] { showSettings (settingsSetlist); };
         a.openWizard = [this] { juce::MessageManager::callAsync ([this] { showWizard(); }); };
         a.leaveStage = [this] { juce::MessageManager::callAsync ([this] { toggleStage(); }); };
         return a;
+    }
+
+    void showSettings (int tab)
+    {
+        auto* p = proc();
+        if (p == nullptr || holder == nullptr)
+            return;
+        if (settings == nullptr)
+            settings = std::make_unique<SettingsWindow> (*p, holder->deviceManager, remote.get(), [this] { openLights(); });
+        settings->showTab (tab);
     }
 
     void openLights()
@@ -1991,6 +2277,7 @@ private:
     std::unique_ptr<LaunchpadS> launchpad;
     std::unique_ptr<MainWindow> window;
     std::unique_ptr<LightsWindow> lights;
+    std::unique_ptr<SettingsWindow> settings;
 };
 } // namespace prism::live
 

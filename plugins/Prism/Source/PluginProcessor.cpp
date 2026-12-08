@@ -439,17 +439,17 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         return "LOOK " + juce::String (look);
     switch (action)
     {
-        case midiFog: return "FUMEE (MAINTENU)";
+        case midiFog: return "FUMÉE (MAINTENU)"_fr;
         case midiBankToggle: return "BANQUE A / B";
         case midiLookOff: return "LOOK OFF";
         case midiLookNext: return "LOOK SUIVANT";
-        case midiLookPrev: return "LOOK PRECEDENT";
+        case midiLookPrev: return "LOOK PRÉCÉDENT"_fr;
         case midiStrobe: return "STROBE (MAINTENU)";
         case midiBlackout: return "BLACKOUT";
         case midiDownbeat: return "TEMPS 1";
-        case midiDrop: return "DROP (A LA MAIN)";
+        case midiDrop: return "DROP (À LA MAIN)"_fr;
         case midiSetNext: return "SETLIST SUIVANT";
-        case midiSetPrev: return "SETLIST PRECEDENT";
+        case midiSetPrev: return "SETLIST PRÉCÉDENT"_fr;
         default: return "?";
     }
 }
@@ -866,7 +866,7 @@ void PrismAudioProcessor::updateCamera()
     if (camera == nullptr)
     {
         cameraStatus.store (cameraError);
-        setMessage (error.isNotEmpty() ? error.toUpperCase() : juce::String ("CAMERA INACCESSIBLE"));
+        setMessage (error.isNotEmpty() ? error.toUpperCase() : "CAMÉRA INACCESSIBLE"_fr);
         cameraRetryMs = now + 3000.0; // on réessaie dans 3 s (caméra prise par une autre appli...)
         return;
     }

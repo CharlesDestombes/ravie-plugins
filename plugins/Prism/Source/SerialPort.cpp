@@ -44,7 +44,7 @@ bool SerialPort::open (const std::string& name)
     HANDLE h = CreateFileA (path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
     if (h == INVALID_HANDLE_VALUE)
     {
-        error = GetLastError() == ERROR_ACCESS_DENIED ? "port deja utilise (autre logiciel ?)" : "port introuvable";
+        error = GetLastError() == ERROR_ACCESS_DENIED ? "port d\xc3\xa9j\xc3\xa0 utilis\xc3\xa9 (autre logiciel ?)" : "port introuvable";
         return false;
     }
     DCB dcb {};

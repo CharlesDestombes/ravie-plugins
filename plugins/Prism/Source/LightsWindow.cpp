@@ -445,6 +445,86 @@ private:
 };
 
 //==============================================================================
+/** Accueil de la page LUMIÈRES tant qu'aucun appareil n'est ajouté : par où commencer, et des kits tout prêts. */
+class LightsWelcome : public juce::Component
+{
+public:
+    struct Kit
+    {
+        juce::String label;
+        std::vector<juce::String> profiles; // noms des profils d'usine (Lights.cpp), dans l'ordre des adresses
+    };
+
+    explicit LightsWelcome (std::function<void (const Kit&)> addKit, std::function<void()> addOne)
+    {
+        title.setText ("AUCUN APPAREIL POUR L'INSTANT"_fr, juce::dontSendNotification);
+        title.setFont (monoFont (16.0f, true));
+        title.setColour (juce::Label::textColourId, colours::highlight);
+        title.setJustificationType (juce::Justification::centred);
+        body.setText ("1.  Branche le boîtier Enttec DMX USB Pro et choisis-le dans BOÎTIER (en haut).\n"
+                      "2.  Ajoute tes appareils un par un (AJOUTER...), ou pars d'un kit ci-dessous.\n"
+                      "3.  Règle chaque appareil sur l'ADRESSE DMX affichée dans la liste (d001, A001...).\n\n"
+                      "Sans boîtier, le simulateur montre ce que feraient les lumières."_fr,
+                      juce::dontSendNotification);
+        body.setFont (monoFont (12.0f));
+        body.setColour (juce::Label::textColourId, colours::text);
+        body.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (title);
+        addAndMakeVisible (body);
+        kits = { { "4 PAR LED", { "PAR LED RGB 7 CH", "PAR LED RGB 7 CH", "PAR LED RGB 7 CH", "PAR LED RGB 7 CH" } },
+                 { "4 PAR + 2 LYRES + STROBE", { "PAR LED RGBW 8 CH", "PAR LED RGBW 8 CH", "PAR LED RGBW 8 CH", "PAR LED RGBW 8 CH",
+                                                 "LYRE SPOT 11 CH", "LYRE SPOT 11 CH", "STROBE 2 CH" } },
+                 { "2 LYRES + LASER + HAZER", { "LYRE WASH RGBW 14 CH", "LYRE WASH RGBW 14 CH", "LASER DMX 7 CH", "HAZER 2 CH" } } };
+        for (const auto& k : kits)
+        {
+            auto* b = buttons.add (new juce::TextButton ("KIT " + k.label));
+            b->setTooltip ("Ajoute d'un coup : " + k.label + ". Les profils se changent ensuite appareil par appareil."_fr);
+            b->onClick = [addKit, k] { addKit (k); };
+            addAndMakeVisible (b);
+        }
+        oneButton.onClick = std::move (addOne);
+        oneButton.setColour (juce::TextButton::buttonColourId, colours::accent);
+        addAndMakeVisible (oneButton);
+    }
+
+    void paint (juce::Graphics& g) override
+    {
+        g.setColour (juce::Colour (0xff050507));
+        g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
+        g.setColour (colours::outline);
+        g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f, 1.0f);
+        g.setColour (colours::textDim);
+        g.setFont (monoFont (10.0f, true));
+        g.drawText ("OU UN KIT TOUT PRÊT :"_fr, kitsLabelArea, juce::Justification::centredLeft);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (30, 24);
+        title.setBounds (r.removeFromTop (30));
+        r.removeFromTop (14);
+        auto content = r.withSizeKeepingCentre (juce::jmin (r.getWidth(), 640), r.getHeight());
+        body.setBounds (content.removeFromTop (100));
+        content.removeFromTop (8);
+        oneButton.setBounds (content.removeFromTop (34).removeFromLeft (260));
+        content.removeFromTop (18);
+        kitsLabelArea = content.removeFromTop (18);
+        content.removeFromTop (4);
+        for (auto* b : buttons)
+        {
+            b->setBounds (content.removeFromTop (30).removeFromLeft (340));
+            content.removeFromTop (6);
+        }
+    }
+
+private:
+    juce::Label title, body;
+    std::vector<Kit> kits;
+    juce::OwnedArray<juce::TextButton> buttons;
+    juce::TextButton oneButton { "AJOUTER UN APPAREIL..." };
+    juce::Rectangle<int> kitsLabelArea;
+};
+
 class LightsPage : public juce::Component, private juce::Timer, private juce::ListBoxModel
 {
 public:
@@ -529,7 +609,7 @@ public:
         fogPuffSlider.onValueChange = [this] { rig.fog.puff = (float) fogPuffSlider.getValue(); commit(); };
         fogEverySlider.setRange (15.0, 300.0, 5.0);
         fogEverySlider.textFromValueFunction = [] (double v) { return "TOUTES LES " + juce::String (juce::roundToInt (v)) + " S"; };
-        fogEverySlider.setTooltip ("Temps entre deux bouffées régulières (AUTO). Un hazer : souvent 30 a 60 s ; une machine a fumée : plus espace."_fr);
+        fogEverySlider.setTooltip ("Temps entre deux bouffées régulières (AUTO). Un hazer : souvent 30 à 60 s ; une machine à fumée : plus espacé."_fr);
         fogEverySlider.onValueChange = [this] { rig.fog.every = (float) fogEverySlider.getValue(); commit(); };
         fogDropButton.setClickingTogglesState (true);
         fogDropButton.setTooltip ("AUTO : grosse bouffée pendant le break (DROP PRÊT), arrêtée au drop"_fr);
@@ -664,6 +744,7 @@ public:
         invertButton.onClick = [this] { if (auto* f = selected()) { f->invert = invertButton.getToggleState(); commit(); } };
 
         addAndMakeVisible (visualizer);
+        addChildComponent (welcome);
         addAndMakeVisible (monitor);
         refreshPorts();
         refreshControls();
@@ -810,6 +891,7 @@ public:
         monitor.setBounds (mon);
         r.removeFromBottom (8);
         visualizer.setBounds (r);
+        welcome.setBounds (r);
     }
 
 private:
@@ -955,25 +1037,42 @@ private:
         {
             if (result <= 0)
                 return;
-            const auto& p = profiles[(size_t) result - 1];
-            int next = 1;
-            for (const auto& f : rig.fixtures)
-                if (const auto* fp = rig.findProfile (f.profile))
-                    next = juce::jmax (next, f.address + (int) fp->channels.size());
-            Fixture f;
-            f.profile = p.name;
-            f.address = juce::jlimit (1, 512, next);
-            int sameKind = 1;
-            for (const auto& other : rig.fixtures)
-                if (const auto* op = rig.findProfile (other.profile); op != nullptr && op->kind == p.kind)
-                    ++sameKind;
-            f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : p.kind == Kind::fog ? "FUMÉE "_fr : "PAR ")
-                     + juce::String (sameKind);
-            rig.fixtures.push_back (f);
+            appendFixture (profiles[(size_t) result - 1]);
             commit();
             list.updateContent();
             list.selectRow ((int) rig.fixtures.size() - 1);
         });
+    }
+
+    /** Ajoute un appareil de ce profil, à l'adresse libre juste après le dernier (sans valider). */
+    void appendFixture (const Profile& p)
+    {
+        int next = 1;
+        for (const auto& f : rig.fixtures)
+            if (const auto* fp = rig.findProfile (f.profile))
+                next = juce::jmax (next, f.address + (int) fp->channels.size());
+        Fixture f;
+        f.profile = p.name;
+        f.address = juce::jlimit (1, 512, next);
+        int sameKind = 1;
+        for (const auto& other : rig.fixtures)
+            if (const auto* op = rig.findProfile (other.profile); op != nullptr && op->kind == p.kind)
+                ++sameKind;
+        f.name = juce::String (p.kind == Kind::movingHead ? "LYRE " : p.kind == Kind::laser ? "LASER " : p.kind == Kind::fog ? "FUMÉE "_fr
+                                 : p.kind == Kind::par ? "PAR " : p.name.upToFirstOccurrenceOf (" ", true, false))
+                 + juce::String (sameKind);
+        rig.fixtures.push_back (f);
+    }
+
+    void addKit (const LightsWelcome::Kit& kit)
+    {
+        for (const auto& name : kit.profiles)
+            if (const auto* p = rig.findProfile (name))
+                appendFixture (*p);
+        commit();
+        list.updateContent();
+        list.selectRow (0);
+        welcome.setVisible (rig.fixtures.empty());
     }
 
     void removeFixture()
@@ -1063,6 +1162,8 @@ private:
             rig = output.getRig();
             refreshControls();
         }
+        if (welcome.isVisible() != rig.fixtures.empty())
+            welcome.setVisible (rig.fixtures.empty());
         const auto snap = output.snapshot();
         lastViews = snap.views;
         visualizer.update (snap, rig);
@@ -1121,6 +1222,7 @@ private:
     juce::TextEditor nameBox;
     juce::ListBox list;
     Visualizer visualizer;
+    LightsWelcome welcome { [this] (const LightsWelcome::Kit& k) { addKit (k); }, [this] { addFixture(); } };
     DmxMonitor monitor;
     juce::Rectangle<int> settingsArea, fixturesArea;
 };

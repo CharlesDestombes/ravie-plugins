@@ -455,6 +455,21 @@ public:
 
     Inner& getInner() { return *inner; }
 
+    /** Sans le bandeau de presets (Prism Live : les LOOKS et la sauvegarde automatique le remplacent,
+        et la fenêtre de l'appli se met déjà à l'échelle). */
+    void hidePresetStrip()
+    {
+        strip.setVisible (false);
+        inner->setTopLeftPosition (0, 0);
+        designH = inner->getHeight();
+        content.setSize (designW, designH);
+        if (auto* c = getConstrainer())
+            c->setFixedAspectRatio ((double) designW / (double) designH);
+        setResizeLimits (juce::roundToInt (designW * minScale), juce::roundToInt (designH * minScale),
+                         juce::roundToInt (designW * maxScale), juce::roundToInt (designH * maxScale));
+        setSize (getWidth(), juce::roundToInt (getWidth() * (double) designH / (double) designW));
+    }
+
     void paint (juce::Graphics& g) override { g.fillAll (colours::background); }
 
     void resized() override

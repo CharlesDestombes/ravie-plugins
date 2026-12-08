@@ -81,3 +81,13 @@ Name: "desktopicon"; Description: "Raccourci de Prism Live sur le bureau"; Compo
 [Icons]
 Name: "{commonprograms}\RAVIE\RAVIE Prism Live"; Filename: "{commonpf64}\RAVIE\RAVIE Prism Live.exe"; Components: prismlive
 Name: "{commondesktop}\RAVIE Prism Live"; Filename: "{commonpf64}\RAVIE\RAVIE Prism Live.exe"; Components: prismlive; Tasks: desktopicon
+
+; Pare-feu : autorise Prism Live sur les reseaux prives (telecommande du telephone, Ableton Link), sans que
+; Windows pose la question au premier lancement (souvent refusee par erreur, ou cachee derriere le plein ecran).
+; Les reseaux publics (wifi d'un bar, d'un hotel) restent fermes. La regle est retiree a la desinstallation.
+[Run]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""RAVIE Prism Live"""; Flags: runhidden; Components: prismlive
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall add rule name=""RAVIE Prism Live"" dir=in action=allow program=""{commonpf64}\RAVIE\RAVIE Prism Live.exe"" enable=yes profile=private,domain"; Flags: runhidden; Components: prismlive; StatusMsg: "Autorisation de Prism Live sur le reseau prive..."
+
+[UninstallRun]
+Filename: "{sys}\netsh.exe"; Parameters: "advfirewall firewall delete rule name=""RAVIE Prism Live"""; Flags: runhidden; RunOnceId: "PrismLiveFirewall"

@@ -48,6 +48,14 @@ endif()
 target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp
     Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp Source/RemoteControl.cpp Source/LaunchpadS.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+# Page À PROPOS : numéro du commit compilé (aide à savoir quelle version tourne chez qui)
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE RAVIE_GIT_HASH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+execute_process(COMMAND git log -1 --format=%cs WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE RAVIE_GIT_DATE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(RAVIE_GIT_HASH AND RAVIE_GIT_DATE)
+    target_compile_definitions(Prism_Standalone PRIVATE RAVIE_GIT_HASH="${RAVIE_GIT_HASH}" RAVIE_GIT_DATE="${RAVIE_GIT_DATE}")
+endif()
 
 # QR code de la télécommande (libs/qrcodegen, Project Nayuki, licence MIT)
 add_library(prism_qrcodegen STATIC ${CMAKE_SOURCE_DIR}/libs/qrcodegen/qrcodegen.cpp)

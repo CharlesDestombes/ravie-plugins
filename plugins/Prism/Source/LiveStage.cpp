@@ -673,10 +673,18 @@ class RemotePage : public juce::Component, private juce::Timer
 public:
     RemotePage (PrismAudioProcessor& p, RemoteServer& r) : processor (p), server (r)
     {
-        help.setText ("Téléphone sur le même wifi que ce PC : scanne le QR code avec l'appareil photo, ou tape l'adresse dans le navigateur. "
-                      "Gros boutons : LOOKS, setlist, BLACKOUT, STROBE, DROP, TAP. Le code évite qu'un autre téléphone du wifi "
-                      "prenne la main. Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte (réseau privé). "
-                      "Rien ne s'ouvre ? Essaie ADRESSE SUIVANTE : l'adresse de ta box commence en général par 192.168."_fr,
+        steps.setText ("1.  Le téléphone et ce PC sur le même wifi.\n"
+                       "2.  ACTIVER LA TÉLÉCOMMANDE.\n"
+                       "3.  Scanne le QR code avec l'appareil photo du téléphone.\n\n"
+                       "Sur le téléphone : LOOKS, setlist, BLACKOUT, STROBE, FUMÉE, DROP, TAP et un message à l'écran."_fr,
+                       juce::dontSendNotification);
+        steps.setFont (monoFont (14.0f));
+        steps.setColour (juce::Label::textColourId, colours::text);
+        steps.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (steps);
+        help.setText ("Rien ne s'ouvre ? Vérifie le wifi, puis ADRESSE SUIVANTE : celle de ta box commence en général par 192.168. "
+                      "Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte (réseau privé). "
+                      "Le code évite qu'un autre téléphone du wifi prenne la main."_fr,
                       juce::dontSendNotification);
         help.setFont (monoFont (11.0f));
         help.setColour (juce::Label::textColourId, colours::textDim);
@@ -689,13 +697,7 @@ public:
             refresh();
         };
         for (auto* b : { &enableButton, &newCodeButton, &nextAddressButton })
-        {
-            b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
-            b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
-            b->setColour (juce::TextButton::textColourOffId, colours::text);
-            b->setColour (juce::TextButton::textColourOnId, colours::highlight);
             addAndMakeVisible (*b);
-        }
         enableButton.setClickingTogglesState (true);
         enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
         enableButton.onClick = [this]
@@ -718,50 +720,80 @@ public:
             processor.remoteCode.store (juce::Random::getSystemRandom().nextInt (juce::Range<int> (1000, 10000)));
             refresh();
         };
-        urlLabel.setFont (monoFont (20.0f, true));
-        urlLabel.setColour (juce::Label::textColourId, colours::highlight);
-        urlLabel.setJustificationType (juce::Justification::centred);
+        urlLabel.setFont (monoFont (15.0f, true));
+        urlLabel.setColour (juce::Label::textColourId, colours::text);
+        urlLabel.setJustificationType (juce::Justification::topLeft);
         urlLabel.setMinimumHorizontalScale (0.5f);
         addAndMakeVisible (urlLabel);
+        codeLabel.setFont (monoFont (40.0f, true));
+        codeLabel.setColour (juce::Label::textColourId, colours::highlight);
+        codeLabel.setJustificationType (juce::Justification::centredLeft);
+        addAndMakeVisible (codeLabel);
         stateLabel.setFont (monoFont (12.0f, true));
         stateLabel.setColour (juce::Label::textColourId, colours::textDim);
-        stateLabel.setJustificationType (juce::Justification::centred);
+        stateLabel.setJustificationType (juce::Justification::centredLeft);
         addAndMakeVisible (stateLabel);
         addChildComponent (qr);
-        setSize (600, 490);
+        setSize (640, 470);
         refresh();
         startTimerHz (2);
     }
     ~RemotePage() override { stopTimer(); }
 
-    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+    void paint (juce::Graphics& g) override
+    {
+        g.fillAll (colours::panel);
+        if (! qrArea.isEmpty())
+        {
+            g.setColour (colours::outlineStrong);
+            g.drawRect (qrArea.expanded (1));
+        }
+    }
     void resized() override
     {
-        auto r = getLocalBounds().reduced (14);
-        help.setBounds (r.removeFromTop (78));
-        r.removeFromTop (8);
-        auto row = r.removeFromTop (30);
-        enableButton.setBounds (row.removeFromLeft (row.getWidth() / 2 - 4));
-        row.removeFromLeft (8);
-        newCodeButton.setBounds (row);
-        r.removeFromTop (10);
-        stateLabel.setBounds (r.removeFromBottom (24));
-        if (nextAddressButton.isVisible())
-            nextAddressButton.setBounds (r.removeFromBottom (30).withSizeKeepingCentre (220, 26));
-        if (qr.isVisible())
+        auto r = getLocalBounds().reduced (20);
+        help.setBounds (r.removeFromBottom (52));
+        r.removeFromBottom (12);
+        const bool on = server.isRunning();
+        if (! on)
         {
-            qr.setBounds (r.removeFromLeft (r.getHeight()));
-            r.removeFromLeft (10);
+            qrArea = {};
+            auto top = r.removeFromTop (40);
+            enableButton.setBounds (top.removeFromLeft (300));
+            r.removeFromTop (20);
+            steps.setBounds (r.removeFromTop (130));
+            r.removeFromTop (6);
+            urlLabel.setBounds (r.removeFromTop (24)); // erreur éventuelle
+            codeLabel.setBounds (r.removeFromTop (50));
+            stateLabel.setBounds (r.removeFromTop (22));
+            return;
         }
-        urlLabel.setBounds (r);
+        // Activée : le QR code à gauche, le code et les réglages à droite
+        auto qrSide = juce::jmin (r.getHeight(), r.getWidth() / 2);
+        qrArea = r.removeFromLeft (qrSide).withSizeKeepingCentre (qrSide, qrSide);
+        qr.setBounds (qrArea);
+        r.removeFromLeft (20);
+        codeLabel.setBounds (r.removeFromTop (50));
+        stateLabel.setBounds (r.removeFromTop (22));
+        r.removeFromTop (10);
+        urlLabel.setBounds (r.removeFromTop (60));
+        r.removeFromTop (10);
+        auto line = [&r] { auto l = r.removeFromTop (30); r.removeFromTop (8); return l; };
+        if (nextAddressButton.isVisible())
+            nextAddressButton.setBounds (line());
+        newCodeButton.setBounds (line());
+        enableButton.setBounds (line());
     }
 
 private:
     void refresh()
     {
-        enableButton.setButtonText (server.isRunning() ? "TÉLÉCOMMANDE ACTIVÉE"_fr : "ACTIVER LA TÉLÉCOMMANDE"_fr);
-        enableButton.setToggleState (server.isRunning(), juce::dontSendNotification);
-        if (server.isRunning())
+        const bool on = server.isRunning();
+        enableButton.setButtonText (on ? "ARRÊTER LA TÉLÉCOMMANDE"_fr : "ACTIVER LA TÉLÉCOMMANDE"_fr);
+        enableButton.setToggleState (on, juce::dontSendNotification);
+        steps.setVisible (! on);
+        codeLabel.setText ("CODE " + juce::String (processor.remoteCode.load()), juce::dontSendNotification);
+        if (on)
         {
             // La plus probable d'abord (box wifi : 192.168...) ; ADRESSE SUIVANTE fait tourner la liste
             auto urls = server.urls();
@@ -773,34 +805,40 @@ private:
                     rotated.add (urls[(first + i) % urls.size()]);
                 urls = rotated;
             }
-            urlLabel.setText (urls.isEmpty() ? "AUCUN RÉSEAU (wifi connecté ?)"_fr : urls.joinIntoString ("\n"), juce::dontSendNotification);
+            urlLabel.setText (urls.isEmpty() ? "AUCUN RÉSEAU (wifi connecté ?)"_fr : urls[0], juce::dontSendNotification);
+            urlLabel.setColour (juce::Label::textColourId, urls.isEmpty() ? juce::Colour (0xffffb020) : colours::text);
             qr.setText (urls.isEmpty() ? juce::String() : urls[0]);
             qr.setVisible (! urls.isEmpty());
             nextAddressButton.setVisible (urls.size() > 1);
+            newCodeButton.setVisible (true);
         }
         else
         {
             qr.setText ({});
             qr.setVisible (false);
             nextAddressButton.setVisible (false);
-            urlLabel.setText (error.isNotEmpty() ? error : "CODE " + juce::String (processor.remoteCode.load()), juce::dontSendNotification);
+            newCodeButton.setVisible (false);
+            urlLabel.setText (error, juce::dontSendNotification);
+            urlLabel.setColour (juce::Label::textColourId, juce::Colour (0xffff3b5c));
         }
         resized();
+        repaint();
         timerCallback();
     }
     void timerCallback() override
     {
-        const auto text = server.isRunning() ? "CODE " + juce::String (processor.remoteCode.load()) + "   -   "
-                                                   + juce::String (server.requests.load()) + " REQUÊTES REÇUES"_fr
+        const auto text = server.isRunning() ? "ACTIVÉE  -  "_fr + juce::String (server.requests.load()) + " REQUÊTES REÇUES"_fr
                                              : juce::String ("ARRÊTÉE"_fr);
         if (text != stateLabel.getText())
             stateLabel.setText (text, juce::dontSendNotification);
+        stateLabel.setColour (juce::Label::textColourId, server.isRunning() ? colours::accentBright : colours::textDim);
     }
 
     PrismAudioProcessor& processor;
     RemoteServer& server;
-    juce::Label help, urlLabel, stateLabel;
+    juce::Label steps, help, urlLabel, codeLabel, stateLabel;
     QrView qr;
+    juce::Rectangle<int> qrArea;
     juce::TextButton enableButton, newCodeButton { "NOUVEAU CODE" }, nextAddressButton { "ADRESSE SUIVANTE" };
     juce::String error;
     int urlIndex = 0;
@@ -971,8 +1009,10 @@ std::unique_ptr<juce::Component> createStagePanel (PrismAudioProcessor& p, juce:
 }
 
 void showRemotePage (PrismAudioProcessor& p, RemoteServer& r) { launch (new RemotePage (p, r), "PRISM LIVE - Télécommande"_fr); }
+std::unique_ptr<juce::Component> createRemotePage (PrismAudioProcessor& p, RemoteServer& r) { return std::make_unique<RemotePage> (p, r); }
 
 void showSetlistEditor (PrismAudioProcessor& p) { launch (new SetlistPage (p), "PRISM LIVE - Setlist"); }
+std::unique_ptr<juce::Component> createSetlistPage (PrismAudioProcessor& p) { return std::make_unique<SetlistPage> (p); }
 
 void showCheckPage (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, lights::DmxOutput& d, LiveActions a, bool atStart,
                     std::function<void (bool)> setAtStart)

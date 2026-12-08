@@ -49,11 +49,15 @@ public:
     /** Banque affichée (0 = A, 1 = B) ; suit la banque du look actif quand il change. */
     int shownBank = 0;
     void showBank (int bank) { shownBank = juce::jlimit (0, 1, bank); lastSignature.clear(); repaint(); }
+    /** Prism Live : les 16 looks d'un coup (banque A en haut, B en bas), comme le mode SCÈNE et le Launchpad. */
+    bool bothBanks = false;
 
 private:
     void timerCallback() override;
     juce::Rectangle<float> cellBounds (int cell) const;
     int slotAt (juce::Point<float> p) const;
+    int numCells() const { return bothBanks ? PrismAudioProcessor::numLooks : PrismAudioProcessor::looksPerBank; }
+    int slotForCell (int cell) const { return bothBanks ? cell : shownBank * PrismAudioProcessor::looksPerBank + cell; }
     PrismAudioProcessor& processor;
     juce::String lastSignature;
     int seenActive = -1;

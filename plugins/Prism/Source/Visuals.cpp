@@ -494,7 +494,7 @@ void VisualView::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xffb54dff));
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 18.0f, juce::Font::bold));
-        g.drawText ("PRISM EST SUR L'AUTRE ECRAN  //  ECHAP POUR REVENIR", getLocalBounds(), juce::Justification::centred);
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("PRISM EST SUR L'AUTRE ÉCRAN  //  ÉCHAP POUR REVENIR")), getLocalBounds(), juce::Justification::centred);
     }
 }
 
