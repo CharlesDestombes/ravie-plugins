@@ -38,6 +38,7 @@ public:
 
 private:
     void run() override;
+    void serve (juce::StreamingSocket& client); // une requête : lue, traitée, réponse envoyée
 
     PrismAudioProcessor& processor;
     std::unique_ptr<juce::StreamingSocket> listener;
@@ -51,6 +52,10 @@ private:
         int failures = 0, lockouts = 0;
         double blockedUntil = 0.0;
     };
-    std::map<juce::String, Strikes> strikes; // fil du serveur seulement
+    std::map<juce::String, Strikes> strikes; // sous handleLock
+    juce::CriticalSection handleLock;         // une requête traitée à la fois (elles sont très courtes)
+    // Plusieurs téléphones (ou connexions ouvertes d'avance par le navigateur, qui n'envoient rien)
+    // attendent chacun de leur côté : un FLASH tenu n'est plus retardé par une connexion muette.
+    juce::ThreadPool clients { juce::ThreadPoolOptions{}.withThreadName ("Prism remote client").withNumberOfThreads (4) };
 };
 } // namespace prism::live

@@ -137,9 +137,11 @@ void DmxOutput::run()
     Status status = Status::simulator;
     juce::String message = "SIMULATEUR (aucun boîtier choisi)"_fr;
     double fps = 0.0;
+    juce::String openedAs; // port vraiment ouvert (celui du réglage, ou celui où le boîtier a été retrouvé)
 
     while (! threadShouldExit())
     {
+        processor.runClockWithoutAudio(); // carte son perdue : le rythme continue quand même
         const double now = juce::Time::getMillisecondCounterHiRes();
         Rig current;
         bool reopen = false;
@@ -174,10 +176,15 @@ void DmxOutput::run()
             {
                 lastAttempt = now;
                 status = Status::connecting;
+                openedAs = current.port;
                 if (! port.open (current.port.toStdString()))
                 {
                     status = Status::error;
                     message = current.port + " : " + juce::String (port.lastError());
+                    // Boîtier rebranché ailleurs : son port a changé de nom ; s'il n'y en a qu'un du même genre, c'est lui
+                    const auto moved = SerialPort::findMovedPort (current.port.toStdString());
+                    if (! moved.empty() && port.open (moved))
+                        openedAs = juce::String (moved);
                 }
             }
             if (port.isOpen())
@@ -186,7 +193,8 @@ void DmxOutput::run()
                 if (port.write (frame.data(), frame.size()))
                 {
                     status = Status::sending;
-                    message = current.port + " : ENVOI DMX";
+                    message = openedAs == current.port ? current.port + " : ENVOI DMX"
+                                                       : openedAs + " : ENVOI DMX (BOÎTIER RETROUVÉ, CHOISI SUR "_fr + current.port + ")";
                     ++framesInWindow;
                 }
                 else

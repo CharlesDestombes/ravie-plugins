@@ -17,4 +17,19 @@ void raiseAboveMenuBar (void* nativeView)
                                   | NSWindowCollectionBehaviorStationary];
     [window setHidesOnDeactivate:NO];
 }
+
+void keepFullSpeedDuringShow (bool on)
+{
+    // (fichier compilé sans ARC : retain / release à la main)
+    static id activity = nil;
+    if (on && activity == nil)
+        activity = [[[NSProcessInfo processInfo] beginActivityWithOptions:(NSActivityUserInitiated | NSActivityLatencyCritical)
+                                                                   reason:@"Prism Live : visuels et lumieres en direct"] retain];
+    else if (! on && activity != nil)
+    {
+        [[NSProcessInfo processInfo] endActivity:activity];
+        [activity release];
+        activity = nil;
+    }
+}
 } // namespace prism

@@ -1138,6 +1138,27 @@ int main (int argc, char* argv[])
             check (stepsOk && back && saved && checks, "setlist : SUIVANT au pad (look vide saute, arret au bout), PRECEDENT, sauvegarde ; verification");
         }
 
+        // Carte son perdue : l'horloge de secours fait avancer le temps (au tempo), puis rend la main au son
+        {
+            auto proc = makeLive();
+            proc->liveBpm.store (120.0);
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            buf.clear();
+            proc->processBlock (buf, midi); // le son tourne...
+            const double before = proc->livePpq.load();
+            proc->runClockWithoutAudio();   // ... moins de 150 ms : l'horloge de secours ne touche à rien
+            const bool untouched = proc->livePpq.load() == before;
+            juce::Thread::sleep (200);      // ... puis plus rien (carte débranchée)
+            proc->runClockWithoutAudio();
+            const double start = proc->livePpq.load();
+            juce::Thread::sleep (500);
+            proc->runClockWithoutAudio();
+            const double moved = proc->livePpq.load() - start; // 0,5 s à 120 BPM = 1 temps
+            check (untouched && std::abs (moved - 1.0) < 0.15,
+                   "horloge de secours : " + juce::String (moved, 2) + " temps en 0,5 s sans carte son (attendu 1), rien tant que le son arrive");
+        }
+
         // Télécommande sur téléphone : vrai serveur HTTP local, page, état JSON, actions, code exigé
         {
             auto proc = makeLive();
@@ -1175,6 +1196,17 @@ int main (int argc, char* argv[])
             const bool ok = started && page.startsWith ("HTTP/1.1 200") && page.contains ("<html") && refused.startsWith ("HTTP/1.1 403")
                             && notChanged && done.contains ("\"ok\":true") && look2 && proc->lightsBlackout.load()
                             && state.contains ("\"look\":2") && state.contains ("\"blackout\":true") && server.urls().size() >= 0;
+            // Connexions ouvertes d'avance par le navigateur, qui n'envoient rien : la requête suivante n'attend pas
+            juce::StreamingSocket idle1, idle2;
+            const bool idleOpen = idle1.connect ("127.0.0.1", server.getPort(), 2000) && idle2.connect ("127.0.0.1", server.getPort(), 2000);
+            juce::Thread::sleep (50);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto quick = get ("/api/state?code=4321");
+            const double waitedMs = juce::Time::getMillisecondCounterHiRes() - t0;
+            check (idleOpen && quick.startsWith ("HTTP/1.1 200") && waitedMs < 400.0,
+                   "telecommande : reponse en " + juce::String (juce::roundToInt (waitedMs)) + " ms malgre 2 connexions muettes (avant : jusqu'a 2 s)");
+            idle1.close();
+            idle2.close();
             server.stop();
             // QR code de l'adresse : taille d'un vrai QR (21 + 4k modules), coins de repérage noirs
             int qrSize = 0;
@@ -2796,23 +2828,34 @@ int main (int argc, char* argv[])
             pump (900);
             measure ("prism-colour-contrast.png", cHi, lHi);
             setP (proc, "ccontrast", 0.5f);
-            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes
+            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes.
+            // L'image bouge avec la musique (PULSE, kicks) : une seule prise variait de ±3 %, autant que le
+            // flou KICK entre deux kicks (le test échouait 1 fois sur 3). Moyenne de 6 prises étalées sur 2 temps.
             auto sharpness = [&] (const juce::String& name)
             {
-                if (! capture (name))
-                    return -1.0;
-                // réduite au tiers : le grain et les lignes d'écran ne comptent plus
-                auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
-                img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
-                double d = 0.0;
-                int n = 0;
-                for (int y = 0; y < img.getHeight(); ++y)
-                    for (int x = 0; x + 1 < img.getWidth(); ++x)
-                    {
-                        d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
-                        ++n;
-                    }
-                return n > 0 ? d / n : -1.0;
+                double sum = 0.0;
+                for (int k = 0; k < 6; ++k)
+                {
+                    if (k > 0)
+                        pump (200);
+                    if (! capture (name))
+                        return -1.0;
+                    // réduite au tiers : le grain et les lignes d'écran ne comptent plus
+                    auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                    img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
+                    double d = 0.0;
+                    int n = 0;
+                    for (int y = 0; y < img.getHeight(); ++y)
+                        for (int x = 0; x + 1 < img.getWidth(); ++x)
+                        {
+                            d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
+                            ++n;
+                        }
+                    if (n == 0)
+                        return -1.0;
+                    sum += d / n;
+                }
+                return sum / 6.0;
             };
             const double sharp0 = sharpness ("prism-blur-off.png");
             double blurred[3];

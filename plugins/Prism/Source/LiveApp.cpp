@@ -26,6 +26,7 @@
 #include "LightsWindow.h"
 #include "LinkClock.h"
 #include "LiveStage.h"
+#include "MacWindow.h"
 #include "RemoteControl.h"
 #include "SpoutOutput.h"
 #include "PluginEditor.h"
@@ -159,6 +160,7 @@ private:
             && deviceManager.getAudioDeviceSetup().inputDeviceName == input)
         {
             lostName().clear();
+            retryMs = 3000.0;
             return;
         }
 
@@ -168,22 +170,34 @@ private:
         lostName() = input;
 
         const double now = juce::Time::getMillisecondCounterHiRes();
-        if (now - lastTry < 3000.0)
+        if (now - lastTry < retryMs)
             return;
         lastTry = now;
+        // Windows Audio, DirectSound et CoreAudio tiennent leur liste à jour tout seuls (Windows et macOS
+        // préviennent JUCE) : on la lit, c'est instantané. ASIO et les autres ne préviennent pas : il faut
+        // relancer une recherche, qui peut figer l'interface un instant ; on l'espace donc de plus en plus
+        // (3 s, 6 s, 12 s, puis toutes les 20 s).
+        const bool listKeptUpToDate = typeName.startsWith ("Windows Audio") || typeName == "DirectSound" || typeName == "CoreAudio";
         for (auto* type : deviceManager.getAvailableDeviceTypes())
         {
             if (type->getTypeName() != typeName)
                 continue;
-            type->scanForDevices(); // ASIO ne prévient pas quand une carte revient
+            if (! listKeptUpToDate)
+            {
+                type->scanForDevices();
+                retryMs = juce::jmin (20000.0, retryMs * 2.0);
+            }
             if (type->getDeviceNames (type->hasSeparateInputsAndOutputs()).contains (input))
+            {
                 deviceManager.initialise (numIns, numOuts, wanted.get(), false); // revenue : on la rouvre telle quelle
+                retryMs = 3000.0;
+            }
         }
     }
 
     juce::AudioDeviceManager& deviceManager;
     const int numIns, numOuts;
-    double lastTry = -1.0e9;
+    double lastTry = -1.0e9, retryMs = 3000.0;
 };
 
 /** Petit vu-mètre de l'entrée, avec « PAS DE SIGNAL » si rien n'arrive depuis 3 s. */
@@ -1306,7 +1320,7 @@ public:
     LiveBar (PrismAudioProcessor& p, juce::AudioDeviceManager& dm) : processor (p), deviceManager (dm)
     {
         for (auto* b : { &settingsButton, &lightsButton, &dropButton, &stageButton, &checkButton, &spoutButton, &minusButton, &plusButton, &downbeatButton, &tapButton, &halfButton, &doubleButton, &learnButton,
-                         &manualButton, &autoButton, &linkButton, &lockButton })
+                         &manualButton, &autoButton, &linkButton, &lockButton, &viewButton })
         {
             b->setColour (juce::TextButton::buttonColourId, colours::panelLight);
             b->setColour (juce::TextButton::buttonOnColourId, colours::accent);
@@ -1325,6 +1339,9 @@ public:
         }
         lightsButton.setTooltip ("Lumières DMX : boîtier Enttec, appareils, ambiance, visualiseur (simulateur sans boîtier)"_fr);
         lightsButton.onClick = [this] { if (onLights) onLights(); };
+        viewButton.setTooltip ("VUE LIVE : sans les réglages de préparation (images, effets, texte). L'interface est moins "
+                               "haute, donc plus grande et lisible sur un portable. Recliquer pour tout revoir."_fr);
+        viewButton.onClick = [this] { if (onCompactView) onCompactView(); };
 
         // D'où vient le tempo
         const std::pair<juce::TextButton*, int> sources[] = { { &manualButton, PrismAudioProcessor::sourceManual },
@@ -1411,6 +1428,9 @@ public:
 
     /** Ouvre la page Lumières, bascule le mode SCENE, ouvre la vérification (fournis par l'appli). */
     std::function<void()> onLights, onStageMode, onCheck;
+    /** Bascule VUE LIVE / vue complète. */
+    std::function<void()> onCompactView;
+    void setCompactShown (bool on) { viewButton.setToggleState (on, juce::dontSendNotification); }
     /** Ouvre la fenêtre RÉGLAGES sur un onglet (-1 : le dernier ouvert). */
     std::function<void (int)> onSettings;
 
@@ -1486,6 +1506,8 @@ public:
             r.removeFromRight (6);
         }
         lightsButton.setBounds (r.removeFromRight (narrow ? 110 : 130));
+        r.removeFromRight (6);
+        viewButton.setBounds (r.removeFromRight (narrow ? 90 : 110));
         r.removeFromRight (16);
         meter.setBounds (r.removeFromRight (narrow ? 120 : 180).reduced (0, 3));
         r.removeFromRight (10);
@@ -1692,7 +1714,7 @@ private:
     juce::TextButton settingsButton { "RÉGLAGES..."_fr }, lightsButton { "LUMIÈRES..."_fr }, dropButton { "DROPS..." },
         stageButton { "MODE SCÈNE"_fr }, checkButton { "VÉRIF"_fr }, spoutButton { "SPOUT" }, minusButton { "-" }, plusButton { "+" }, downbeatButton { "TEMPS 1" },
         tapButton { "TAP" }, halfButton { "/2" }, doubleButton { "x2" }, learnButton { "MIDI..." },
-        manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" }, lockButton { "VERROU" };
+        manualButton { "MANUEL" }, autoButton { "AUTO" }, linkButton { "LINK" }, lockButton { "VERROU" }, viewButton { "VUE LIVE" };
     juce::Label deviceLabel, statusLabel, tempoLabel;
     InputMeter meter;
     juce::Slider bpm { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
@@ -1721,7 +1743,21 @@ public:
             // recliquerait le dernier bouton et les flèches changeraient la dernière liste.
             noKeyboardFocus (*editor);
         }
+        bar.onCompactView = [this] { setCompactView (! isCompactView()); };
     }
+
+    /** VUE LIVE : l'interface sans les lignes de préparation, moins haute, donc moins réduite sur un portable. */
+    void setCompactView (bool on)
+    {
+        bar.setCompactShown (on);
+        if (prismEditor == nullptr || prismEditor->isCompact() == on)
+            return;
+        prismEditor->setCompact (on);
+        // L'enveloppe du plugin reprend la hauteur de l'interface ; componentMovedOrResized remet à l'échelle
+        if (auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (editor.get()))
+            shell->hidePresetStrip();
+    }
+    bool isCompactView() const { return prismEditor != nullptr && prismEditor->isCompact(); }
     ~LiveContent() override
     {
         if (editor != nullptr)
@@ -1883,24 +1919,44 @@ private:
 class MainWindow : public juce::DocumentWindow
 {
 public:
-    MainWindow (const juce::String& name, PrismAudioProcessor& p, juce::AudioDeviceManager& dm)
+    /** compact : VUE LIVE ; savedState : taille et place de la dernière fois (getWindowStateAsString). */
+    MainWindow (const juce::String& name, PrismAudioProcessor& p, juce::AudioDeviceManager& dm, bool compact, const juce::String& savedState)
         : juce::DocumentWindow (name, juce::Colours::black, juce::DocumentWindow::allButtons)
     {
         setUsingNativeTitleBar (true);
         auto* content = new LiveContent (p, dm);
+        content->setCompactView (compact);
         const auto natural = content->naturalSize();
         setContentOwned (content, false);
         setResizable (true, false);
         setResizeLimits (640, 480, 10000, 10000);
 
-        // Tient sur l'écran principal (portable 1080p avec la barre des tâches)
-        auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
-                        ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt()
-                        : juce::Rectangle<int> (0, 0, 1280, 800);
-        area = area.reduced (20);
-        const float scale = juce::jmin (1.0f, (float) area.getWidth() / natural.getWidth(), (float) area.getHeight() / natural.getHeight());
-        centreWithSize (juce::roundToInt (natural.getWidth() * scale), juce::roundToInt (natural.getHeight() * scale));
+        // La taille et la place de la dernière fois (JUCE la ramène sur un écran si celui d'avant a disparu)
+        const bool restored = savedState.isNotEmpty() && restoreWindowStateFromString (savedState);
+        bool fillScreen = false;
+        if (! restored)
+        {
+            // Tient sur l'écran principal (portable 1080p avec la barre des tâches)
+            auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
+                            ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt()
+                            : juce::Rectangle<int> (0, 0, 1280, 800);
+            const auto full = area;
+            area = area.reduced (20);
+            const float scale = juce::jmin (1.0f, (float) area.getWidth() / natural.getWidth(), (float) area.getHeight() / natural.getHeight());
+            centreWithSize (juce::roundToInt (natural.getWidth() * scale), juce::roundToInt (natural.getHeight() * scale));
+            // Trop petit pour la taille réelle (portable) : toute la place, pour que l'interface soit la plus grande possible
+            if (scale < 0.999f)
+            {
+               #if JUCE_MAC
+                setBounds (full); // (le plein écran de macOS ouvrirait un autre bureau)
+               #else
+                fillScreen = true;
+               #endif
+            }
+        }
         setVisible (true);
+        if (fillScreen)
+            setFullScreen (true); // Windows : fenêtre agrandie (barre de titre et barre des tâches restent)
         useSoftwareRenderer (*this); // Windows : pas de Direct2D sous les vues OpenGL (écran noir au survol)
     }
 
@@ -2079,7 +2135,11 @@ public:
             prism::VisualView::frameSinkFactory() = [] { return prism::live::makeSpoutSink(); };
         if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
             remote->start (0);
-        window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager);
+        // VUE LIVE par défaut sur un petit écran (portable 1366 x 768, 1440 x 900) ; ensuite, le choix de la dernière fois
+        const auto* primary = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
+        const bool smallScreen = primary != nullptr && primary->userBounds.getHeight() < 900.0;
+        window = std::make_unique<MainWindow> (getApplicationName(), *processor, holder->deviceManager,
+                                               settings->getBoolValue ("compactView", smallScreen), settings->getValue ("windowState"));
         if (auto* content = window->getContent())
         {
             auto& bar = content->getBar();
@@ -2105,6 +2165,7 @@ public:
 
         // Pas d'économiseur d'écran ni de mise en veille de l'écran pendant le set
         juce::Desktop::setScreenSaverEnabled (false);
+        prism::keepFullSpeedDuringShow (true); // ni bridage quand la fenêtre est cachée, ni veille
         startTimer (20000);
     }
 
@@ -2112,6 +2173,7 @@ public:
     {
         stopTimer();
         juce::Desktop::setScreenSaverEnabled (true);
+        prism::keepFullSpeedDuringShow (false);
         save();
         // Fenêtres de réglage encore ouvertes (MIDI, DROPS, SETLIST...) : fermées maintenant, tant que
         // le processeur qu'elles utilisent existe encore (sinon JUCE les détruirait après lui)
@@ -2164,6 +2226,14 @@ private:
             appProperties.getUserSettings()->setValue ("launchpad", launchpad->isEnabled());
         if (auto* p = proc())
             appProperties.getUserSettings()->setValue ("keysLocked", p->keysLocked.load());
+        if (window != nullptr)
+        {
+            if (auto* content = window->getContent())
+                appProperties.getUserSettings()->setValue ("compactView", content->isCompactView());
+            // Taille et place de la fenêtre (pas en plein écran F11 : ce n'est pas une taille de fenêtre)
+            if (juce::Desktop::getInstance().getKioskModeComponent() != window.get() && ! window->isMinimised())
+                appProperties.getUserSettings()->setValue ("windowState", window->getWindowStateAsString());
+        }
         appProperties.saveIfNeeded();
     }
     void timerCallback() override { save(); }

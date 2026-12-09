@@ -126,6 +126,12 @@ public:
 
     prism::VisualView& getView() { return view; }
 
+    /** Prism Live, VUE LIVE : sans les lignes de préparation (IMAGES / CLIPS, EFFETS, TEXTE, RACCOURCIS).
+        L'interface est moins haute : sur un portable, elle est moins réduite et les textes restent lisibles. */
+    void setCompact (bool shouldBeCompact);
+    bool isCompact() const noexcept { return compact; }
+    static constexpr int fullHeight = 1078, compactHeight = 1078 - 338;
+
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dragHover = true; repaint(); }
@@ -136,6 +142,9 @@ private:
     void openStage();
     void closeStage();
     void refreshScreens();
+    /** Projecteur débranché pendant le plein écran : l'image est retirée (sinon Windows la ramène sur
+        l'écran du portable, par-dessus tout) ; elle repart sur le projecteur quand il revient. */
+    void watchStageScreen();
 
     void chooseFolder();
     void showFeedback (const juce::String& text);
@@ -155,6 +164,10 @@ private:
     juce::Label screenLabel, nowLabel;
     juce::TextButton stageButton { "PLEIN ECRAN" };
     std::unique_ptr<StageWindow> stage;
+    bool compact = false;
+    juce::Array<juce::Component::SafePointer<juce::Component>> compactHidden; // cachés par la VUE LIVE
+    juce::Rectangle<int> stageArea; // écran du plein écran
+    bool stageLost = false;          // plein écran retiré parce que son écran a disparu
 
     // Images
     ImageStrip strip;

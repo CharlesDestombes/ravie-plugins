@@ -433,6 +433,17 @@ Clique **DROPS...** dans la barre LIVE.
 - **Quitter** (croix, Alt+F4, Cmd+Q) demande confirmation : « Quitter PRISM LIVE ? ». Entrée = QUITTER.
 - Après un **plantage** (ou une coupure de courant, ou l'appli forcée à quitter), le lancement suivant le dit, rappelle que les réglages sont sauvegardés toutes les 20 s, et propose **VOIR LE RAPPORT** s'il y en a un.
 
+### Ce qui se passe si un câble saute (à vérifier une fois)
+
+- [ ] **Câble du projecteur débranché** pendant le plein écran : l'image se retire (« PROJECTEUR DÉBRANCHÉ : PLEIN ÉCRAN EN ATTENTE ») au lieu de couvrir rekordbox sur le portable. **Rebranché** : elle repart toute seule sur le projecteur.
+- [ ] **Carte son débranchée** : l'image et les lumières gardent le rythme (au dernier tempo, ou celui de Link). Rebranchée : Prism la reprend (aussitôt en Windows Audio ; en ASIO, la recherche s'espace jusqu'à toutes les 20 s).
+- [ ] **Boîtier DMX rebranché sur une autre prise USB** (son numéro de COM change) : s'il n'y a qu'un boîtier de ce genre, Prism le retrouve ; la page Lumières et VÉRIF affichent « BOÎTIER RETROUVÉ, CHOISI SUR COM3 ». Pense à le rechoisir dans la page Lumières pour la prochaine fois.
+
+### Sur un portable : VUE LIVE
+
+- Le bouton **VUE LIVE** (1re ligne de la barre) cache les lignes de préparation (IMAGES / CLIPS, EFFETS, TEXTE, RACCOURCIS) : le reste est plus grand et lisible. Recliquer pour tout revoir. Sur un écran de moins de 900 points de haut (1366 x 768, 1440 x 900), Prism Live s'ouvre en VUE LIVE et en fenêtre agrandie la première fois.
+- La fenêtre garde sa taille, sa place et la vue choisie d'un lancement à l'autre.
+
 ## 10. Dépannage
 
 | Problème | Que faire |

@@ -1094,6 +1094,8 @@ void PrismAudioProcessorEditor::openStage()
     if (displays.isEmpty())
         return;
     const int index = juce::jlimit (0, displays.size() - 1, screenBox.getSelectedId() - 1);
+    stageArea = displays.getReference (index).logicalBounds.getSmallestIntegerContainer();
+    stageLost = false;
     view.setPaused (true);
     // Le plus petit rectangle entier qui contient tout l'écran (pas d'arrondi vers l'intérieur : à 125 % ou
     // 175 %, l'écran fait un nombre de points non entier et il manquait la dernière ligne de pixels)
@@ -1106,8 +1108,43 @@ void PrismAudioProcessorEditor::openStage()
     stageButton.setButtonText ("FERMER");
 }
 
+void PrismAudioProcessorEditor::watchStageScreen()
+{
+    const auto& displays = juce::Desktop::getInstance().getDisplays().displays;
+    if (stage != nullptr)
+    {
+        bool present = false;
+        for (const auto& d : displays)
+            present = present || d.logicalBounds.getSmallestIntegerContainer() == stageArea;
+        if (! present)
+        {
+            closeStage();
+            stageLost = true;
+            showFeedback ("PROJECTEUR DÉBRANCHÉ : PLEIN ÉCRAN EN ATTENTE"_fr);
+        }
+        return;
+    }
+    if (! stageLost || displays.size() < 2)
+        return;
+    // Revenu : le même écran si on le reconnaît, sinon le dernier écran qui n'est pas l'écran principal
+    int index = -1;
+    for (int i = 0; i < displays.size(); ++i)
+        if (displays.getReference (i).logicalBounds.getSmallestIntegerContainer() == stageArea)
+            index = i;
+    for (int i = 0; i < displays.size() && index < 0; ++i)
+        if (! displays.getReference (displays.size() - 1 - i).isMain)
+            index = displays.size() - 1 - i;
+    if (index < 0)
+        return;
+    refreshScreens();
+    screenBox.setSelectedId (index + 1, juce::dontSendNotification);
+    openStage();
+    showFeedback ("PROJECTEUR REVENU : PLEIN ÉCRAN RELANCÉ"_fr);
+}
+
 void PrismAudioProcessorEditor::closeStage()
 {
+    stageLost = false; // fermé à la main : on ne le rouvre plus tout seul
     stage.reset();
     view.setPaused (false);
     stageButton.setButtonText ("PLEIN ÉCRAN"_fr);
@@ -1234,6 +1271,7 @@ void PrismAudioProcessorEditor::timerCallback()
     updateVideoPanel();
     if (! textBox.hasKeyboardFocus (false) && textBox.getText() != processor.getText())
         textBox.setText (processor.getText(), juce::dontSendNotification); // session rechargée
+    watchStageScreen();
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
 
@@ -1287,17 +1325,22 @@ void PrismAudioProcessorEditor::paint (juce::Graphics& g)
 {
     g.fillAll (colours::background);
     drawPluginHeader (g, getWidth(), "PRISM", "VISUELS QUI RÉAGISSENT AU SON // SCÈNES + LOOKS + VIDÉO"_fr);
-    drawPanel (g, viewPanel.toFloat(), "VISUEL"_fr);
-    drawPanel (g, scenePanel.toFloat(), "SCÈNE"_fr);
-    drawPanel (g, reactPanel.toFloat(), "RÉACTION"_fr);
-    drawPanel (g, stagePanel.toFloat(), "PROJECTION"_fr);
-    drawPanel (g, meterPanel.toFloat(), "ÉCOUTE"_fr);
-    drawPanel (g, imagesPanel.toFloat(), "IMAGES / CLIPS");
-    drawPanel (g, imageFxPanel.toFloat(), "EFFETS IMAGE / CALQUE"_fr);
-    drawPanel (g, textPanel.toFloat(), "TEXTE"_fr);
-    drawPanel (g, keysPanel.toFloat(), "RACCOURCIS CLAVIER"_fr);
-    drawPanel (g, looksPanel.toFloat(), "LOOKS");
-    drawPanel (g, videoPanel.toFloat(), "VIDÉO"_fr);
+    auto panel = [&g] (juce::Rectangle<int> r, const juce::String& title)
+    {
+        if (! r.isEmpty()) // VUE LIVE : les lignes de préparation n'ont pas de cadre
+            drawPanel (g, r.toFloat(), title);
+    };
+    panel (viewPanel, "VISUEL"_fr);
+    panel (scenePanel, "SCÈNE"_fr);
+    panel (reactPanel, "RÉACTION"_fr);
+    panel (stagePanel, "PROJECTION"_fr);
+    panel (meterPanel, "ÉCOUTE"_fr);
+    panel (imagesPanel, "IMAGES / CLIPS");
+    panel (imageFxPanel, "EFFETS IMAGE / CALQUE"_fr);
+    panel (textPanel, "TEXTE"_fr);
+    panel (keysPanel, "RACCOURCIS CLAVIER"_fr);
+    panel (looksPanel, "LOOKS");
+    panel (videoPanel, "VIDÉO"_fr);
     drawSerialPlate (g, getLocalBounds(), "RVE-PR01 / V" + juce::String (JucePlugin_VersionString));
 }
 
@@ -1312,6 +1355,16 @@ void PrismAudioProcessorEditor::paintOverChildren (juce::Graphics& g)
     g.setColour (colours::highlight);
     g.setFont (monoFont (22.0f, true));
     g.drawText ("LÂCHE ICI : CE DOSSIER DEVIENT LA SOURCE D'IMAGES"_fr, getLocalBounds(), juce::Justification::centred);
+}
+
+void PrismAudioProcessorEditor::setCompact (bool shouldBeCompact)
+{
+    if (shouldBeCompact == compact)
+        return;
+    compact = shouldBeCompact;
+    setSize (getWidth(), compact ? compactHeight : fullHeight);
+    resized(); // (même taille si l'hôte la bloque : la mise en page change quand même)
+    repaint();
 }
 
 void PrismAudioProcessorEditor::resized()
@@ -1335,6 +1388,13 @@ void PrismAudioProcessorEditor::resized()
         view.setBounds (r);
     }
     area.removeFromTop (10);
+
+    // VUE LIVE : les deux lignes de préparation sont placées loin en dessous (hors de l'interface), puis
+    // tout ce qui s'y trouve est caché et les lignes suivantes prennent leur place
+    const auto rowsBelowView = area;
+    if (compact)
+        area = { area.getX(), 20000, area.getWidth(), 10000 };
+    const int prepTop = area.getY();
 
     auto imagesRow = area.removeFromTop (254);
     imagesPanel = imagesRow.removeFromLeft (700);
@@ -1435,6 +1495,23 @@ void PrismAudioProcessorEditor::resized()
     keysLabel.setBounds (keysPanel.reduced (18, 6).withTrimmedTop (16));
     keysLabel.setJustificationType (juce::Justification::centredLeft);
     area.removeFromTop (10);
+
+    for (auto& c : compactHidden) // (re)montrés ; cachés de nouveau juste dessous si la VUE LIVE reste
+        if (c != nullptr)
+            c->setVisible (true);
+    compactHidden.clear();
+    if (compact)
+    {
+        const juce::Rectangle<int> prepRows (0, prepTop, getWidth(), area.getY() - prepTop);
+        for (auto* c : getChildren())
+            if (c->isVisible() && c->getBounds().intersects (prepRows))
+            {
+                c->setVisible (false);
+                compactHidden.add (c);
+            }
+        imagesPanel = imageFxPanel = textPanel = keysPanel = {};
+        area = rowsBelowView;
+    }
 
     auto lookRow = area.removeFromTop (110);
     looksPanel = lookRow.removeFromLeft (700);

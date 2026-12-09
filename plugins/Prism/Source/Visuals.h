@@ -334,9 +334,21 @@ private:
         // Clip vidéo : tête de lecture (secondes), image envoyée à la carte graphique
         double pos = 0.0;
         int frame = 0, advancedFrame = -1, seenCut = 0, seenRestart = 0;
+        // Image suivante du clip, décodée d'avance par un autre fil (le rendu ne l'attend pas)
+        struct Prefetch
+        {
+            juce::CriticalSection lock;
+            int frame = -1;
+            juce::Image image;
+            bool busy = false;
+        };
+        std::shared_ptr<Prefetch> prefetch;
     };
     /** Texture de l'image ; pour un clip, avance sa lecture (une fois par image rendue) et envoie l'image du moment. */
     GpuImage* textureFor (const std::shared_ptr<const PrismImage>& img);
+    /** Décode d'avance, dans clipDecoder, l'image du clip qui suivra celle-ci. */
+    void prefetchClipFrame (GpuImage& g, const std::shared_ptr<const PrismImage>& img);
+    juce::ThreadPool clipDecoder { juce::ThreadPoolOptions{}.withThreadName ("Prism clips").withNumberOfThreads (1) };
     // CLIPS : vitesse (TEMPO suit l'énergie : pompe au kick, ralenti au break, accélère à la montée),
     // coupes au rythme (saut dans le clip), relance et négatif stroboscopique au drop
     void updateClips (double now, float dt);
@@ -384,6 +396,11 @@ private:
     ParticleField field;
     ravie::dsp::FastRandom rng { 0x9A1A5u };
     double lastFrame = 0.0, freeBeats = 0.0;
+    // Plafond d'images par seconde quand la synchro écran ne marche pas (pilote qui l'ignore) : sinon le
+    // rendu tourne à plusieurs centaines d'images par seconde et le PC chauffe pour rien
+    double lastRenderStartMs = 0.0;
+    int fastFrames = 0;
+    bool noVsync = false;
     float travel = 0.0f, kDetail = 1.0f, twist = 0.0f, ringPhase = 9.0f, hue = 0.0f, kRot = 0.0f, kZoom = 1.0f, segments = 8.0f;
     int lastScene = -1;
     bool paused = false;

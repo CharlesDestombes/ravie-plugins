@@ -214,6 +214,7 @@ void RemoteServer::stop()
     if (listener != nullptr)
         listener->close();
     stopThread (2000);
+    clients.removeAllJobs (true, 2000);
     listener.reset();
 }
 
@@ -228,6 +229,7 @@ juce::StringArray RemoteServer::urls() const
 juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::String& contentType, int& status, const juce::String& client)
 {
     requests.fetch_add (1);
+    const juce::ScopedLock sl (handleLock);
     const auto path = pathAndQuery.upToFirstOccurrenceOf ("?", false, false);
     const auto query = pathAndQuery.fromFirstOccurrenceOf ("?", false, false);
     status = 200;
@@ -338,7 +340,7 @@ void RemoteServer::run()
 {
     while (! threadShouldExit() && running.load())
     {
-        std::unique_ptr<juce::StreamingSocket> client (listener != nullptr ? listener->waitForNextConnection() : nullptr);
+        std::shared_ptr<juce::StreamingSocket> client (listener != nullptr ? listener->waitForNextConnection() : nullptr);
         if (client == nullptr)
         {
             if (! running.load())
@@ -346,36 +348,51 @@ void RemoteServer::run()
             juce::Thread::sleep (20);
             continue;
         }
-        // Requête : on lit jusqu'à la fin des en-têtes (on n'attend pas de corps)
-        juce::MemoryBlock data;
-        char buffer[2048];
-        // 1 s au plus : un téléphone lent ne fait pas attendre les autres (le serveur répond à un à la fois)
-        for (int tries = 0; tries < 8 && data.getSize() < 16384; ++tries)
+        // Trop de connexions en attente (réseau public, navigateur trop zélé) : celle-ci est refusée
+        if (clients.getNumJobs() > 32)
         {
-            if (client->waitUntilReady (true, 125) <= 0)
-                continue;
-            const int got = client->read (buffer, sizeof (buffer), false);
-            if (got <= 0)
-                break;
-            data.append (buffer, (size_t) got);
-            if (data.toString().contains ("\r\n\r\n"))
-                break;
+            client->close();
+            continue;
         }
-        const auto request = data.toString();
-        const auto firstLine = request.upToFirstOccurrenceOf ("\r\n", false, false);
-        const auto parts = juce::StringArray::fromTokens (firstLine, " ", "");
-        juce::String body, type = "text/plain";
-        int status = 400;
-        if (parts.size() >= 2 && (parts[0] == "GET" || parts[0] == "POST"))
-            body = handle (parts[1], type, status, client->getHostName());
-        const auto bodyUtf8 = body.toStdString();
-        juce::String header;
-        header << "HTTP/1.1 " << status << (status == 200 ? " OK" : (status == 429 ? " Too Many Requests" : " Error")) << "\r\nContent-Type: " << type
-               << "\r\nContent-Length: " << (int) bodyUtf8.size() << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
-        const auto headerUtf8 = header.toStdString();
-        client->write (headerUtf8.data(), (int) headerUtf8.size());
-        client->write (bodyUtf8.data(), (int) bodyUtf8.size());
-        client->close();
+        clients.addJob ([this, client] { serve (*client); });
     }
+}
+
+void RemoteServer::serve (juce::StreamingSocket& client)
+{
+    // Requête : on lit jusqu'à la fin des en-têtes (on n'attend pas de corps), 1 s au plus
+    juce::MemoryBlock data;
+    char buffer[2048];
+    for (int tries = 0; tries < 8 && data.getSize() < 16384 && running.load(); ++tries)
+    {
+        if (client.waitUntilReady (true, 125) <= 0)
+            continue;
+        const int got = client.read (buffer, sizeof (buffer), false);
+        if (got <= 0)
+            break;
+        data.append (buffer, (size_t) got);
+        if (data.toString().contains ("\r\n\r\n"))
+            break;
+    }
+    if (data.isEmpty())
+    {
+        client.close(); // connexion ouverte d'avance qui n'a rien demandé
+        return;
+    }
+    const auto request = data.toString();
+    const auto firstLine = request.upToFirstOccurrenceOf ("\r\n", false, false);
+    const auto parts = juce::StringArray::fromTokens (firstLine, " ", "");
+    juce::String body, type = "text/plain";
+    int status = 400;
+    if (parts.size() >= 2 && (parts[0] == "GET" || parts[0] == "POST"))
+        body = handle (parts[1], type, status, client.getHostName());
+    const auto bodyUtf8 = body.toStdString();
+    juce::String header;
+    header << "HTTP/1.1 " << status << (status == 200 ? " OK" : (status == 429 ? " Too Many Requests" : " Error")) << "\r\nContent-Type: " << type
+           << "\r\nContent-Length: " << (int) bodyUtf8.size() << "\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n";
+    const auto headerUtf8 = header.toStdString();
+    client.write (headerUtf8.data(), (int) headerUtf8.size());
+    client.write (bodyUtf8.data(), (int) bodyUtf8.size());
+    client.close();
 }
 } // namespace prism::live

@@ -217,6 +217,7 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
         double ppq = 0.0, bpm = 120.0;
         runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        lastBlockMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
         host.playing = true;
         host.bpm = bpm;
         host.ppq = ppq;
@@ -394,6 +395,45 @@ void PrismAudioProcessor::runLiveClock (const float* left, const float* right, i
     liveBpm.store (bpm, std::memory_order_relaxed);
     livePpq.store (ppq + n / sr * bpm / 60.0, std::memory_order_relaxed);
     liveSamples += n;
+}
+
+void PrismAudioProcessor::runClockWithoutAudio() noexcept
+{
+    if (! isLive() || fixedClock)
+        return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    // Le son arrive (moins de 150 ms sans bloc) : c'est lui qui fait avancer l'horloge
+    if (now - lastBlockMs.load (std::memory_order_relaxed) < 150.0)
+    {
+        fallbackStampMs = 0.0;
+        return;
+    }
+    const double previous = fallbackStampMs > 0.0 ? fallbackStampMs : now;
+    fallbackStampMs = now;
+    const double seconds = juce::jlimit (0.0, 0.5, (now - previous) / 1000.0);
+
+    double ppq = livePpq.load (std::memory_order_relaxed);
+    double bpm = juce::jlimit (40.0, 250.0, liveBpm.load (std::memory_order_relaxed));
+    auto* ext = externalClock.load (std::memory_order_acquire);
+    double linkBeat = 0.0, linkBpm = 0.0;
+    if (liveSource.load() == sourceLink && ext != nullptr && ext->readOffAudioThread (linkBeat, linkBpm))
+    {
+        ppq = linkBeat;
+        bpm = juce::jlimit (20.0, 400.0, linkBpm);
+        liveBpm.store (bpm, std::memory_order_relaxed);
+    }
+    else
+    {
+        ppq += seconds * bpm / 60.0;
+        if (liveDownbeat.exchange (false))
+            ppq = std::round (ppq / 4.0) * 4.0; // TEMPS 1 marche aussi sans son
+    }
+    livePpq.store (ppq, std::memory_order_relaxed);
+    hostPpq.store (ppq);
+    hostBpm.store (bpm);
+    hostPlaying.store (true);
+    hostPpqEnd.store (ppq);
+    hostStampMs.store (now);
 }
 
 void PrismAudioProcessor::tapAt (long long sample, double& ppq, double& bpm) noexcept
@@ -725,6 +765,12 @@ void PrismAudioProcessor::clearLook (int slot)
 
 void PrismAudioProcessor::selectLook (int slot)
 {
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
+    selectLookUnlocked (slot);
+}
+
+void PrismAudioProcessor::selectLookUnlocked (int slot)
+{
     midiScene.store (-1); // un look choisi reprend la main sur la scène imposée par une note MIDI
     slot = juce::jlimit (0, numLooks, slot);
     auto set = [this] (const char* id, int index)
@@ -754,11 +800,12 @@ void PrismAudioProcessor::selectLook (int slot)
 
 void PrismAudioProcessor::selectBank (int bank)
 {
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
     bank = juce::jlimit (0, 1, bank);
     const int slot = juce::roundToInt (lookParam->load());
     if (slot > 0)
     {
-        selectLook (bank * looksPerBank + slot);
+        selectLookUnlocked (bank * looksPerBank + slot);
         return;
     }
     auto* p = apvts.getParameter ("lookbank");

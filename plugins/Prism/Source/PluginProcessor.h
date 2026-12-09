@@ -103,10 +103,17 @@ public:
         virtual ~ExternalClock() = default;
         /** Position (noires, mesures de 4 alignées) et tempo maintenant ; faux si personne d'autre n'est connecté. */
         virtual bool read (double& beat, double& bpm) noexcept = 0;
+        /** Même chose, lu ailleurs que dans le fil du son (horloge de secours sans carte son). */
+        virtual bool readOffAudioThread (double& beat, double& bpm) noexcept { return read (beat, bpm); }
         virtual void setEnabled (bool) = 0;
         virtual int numPeers() const noexcept = 0;
     };
     std::atomic<ExternalClock*> externalClock { nullptr };
+    /** Appli autonome : horloge de secours quand la carte son ne tourne plus (débranchée, perdue). Sans elle,
+        l'image et les lumières se figeraient sur le même temps. Appelée 40 fois par seconde par le fil DMX. */
+    void runClockWithoutAudio() noexcept;
+    /** Heure du dernier bloc de son reçu (ms). */
+    std::atomic<double> lastBlockMs { 0.0 };
     /** Vrai quand le tempo vient vraiment de Link (au moins une autre appli connectée). */
     std::atomic<bool> linkActive { false };
 
@@ -295,6 +302,7 @@ public:
 
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
+    double fallbackStampMs = 0.0; // horloge de secours (fil DMX seulement)
     std::atomic<double> hostPpqEnd { 0.0 };
 
     /** Derniers échantillons (gauche / droite) pour l'oscilloscope et le spectre. */
@@ -435,6 +443,10 @@ private:
     juce::CriticalSection setlistLock;
     mutable juce::CriticalSection messageLock;
     mutable juce::SpinLock beamLock;
+    /** Un seul changement de look à la fois (pad MIDI, téléphone, Launchpad, écran, drop) : sinon, au passage
+        d'une banque à l'autre, deux demandes mêlées pouvaient afficher un troisième look. */
+    juce::SpinLock lookChangeLock;
+    void selectLookUnlocked (int slot);
     std::array<Beam, maxBeams> beams {};
     int numBeams = 0;
     double beamsStampMs = -1.0e9;

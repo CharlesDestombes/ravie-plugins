@@ -1,4 +1,5 @@
 #include "SerialPort.h"
+#include "MacWindow.h"
 
 #if defined(_WIN32)
  #ifndef WIN32_LEAN_AND_MEAN
@@ -35,6 +36,23 @@ std::vector<std::string> SerialPort::list()
             ports.push_back (name);
     }
     return ports;
+}
+
+std::string SerialPort::findMovedPort (const std::string& missing)
+{
+    char target[512];
+    if (QueryDosDeviceA (missing.c_str(), target, sizeof (target)) != 0)
+        return {}; // toujours là (occupé, peut-être) : on ne change pas de port
+    // Les boîtiers Enttec utilisent la puce FTDI : leur port s'appelle « \Device\VCPn » dans Windows
+    std::string found;
+    int count = 0;
+    for (const auto& name : list())
+        if (QueryDosDeviceA (name.c_str(), target, sizeof (target)) != 0 && std::string (target).find ("VCP") != std::string::npos)
+        {
+            found = name;
+            ++count;
+        }
+    return count == 1 ? found : std::string();
 }
 
 bool SerialPort::open (const std::string& name)
@@ -110,6 +128,29 @@ std::vector<std::string> SerialPort::list()
     return ports;
 }
 
+std::string SerialPort::findMovedPort (const std::string& missing)
+{
+    const auto ports = list();
+    if (std::find (ports.begin(), ports.end(), missing) != ports.end())
+        return {};
+    // Même genre de port : /dev/ttyUSB (Linux, FTDI), /dev/cu.usbserial (Mac, FTDI), /dev/ttyACM
+    std::string family;
+    for (const char* prefix : { "/dev/ttyUSB", "/dev/cu.usbserial", "/dev/ttyACM" })
+        if (missing.rfind (prefix, 0) == 0)
+            family = prefix;
+    if (family.empty())
+        return {};
+    std::string found;
+    int count = 0;
+    for (const auto& name : ports)
+        if (name.rfind (family, 0) == 0)
+        {
+            found = name;
+            ++count;
+        }
+    return count == 1 ? found : std::string();
+}
+
 bool SerialPort::open (const std::string& name)
 {
     close();
@@ -171,3 +212,29 @@ bool SerialPort::write (const uint8_t* data, size_t size)
 }
 #endif
 } // namespace prism::lights
+
+// Déclaré dans MacWindow.h (version Mac dans MacWindow.mm)
+namespace prism
+{
+#if defined(_WIN32)
+void keepFullSpeedDuringShow (bool on)
+{
+    // Windows 11 bride les applis dont la fenêtre est cachée (EcoQoS, minuterie moins précise). Appelé par
+    // son nom : la fonction n'existe pas avant Windows 8 et certaines versions du SDK n'en ont pas les types.
+    struct ThrottlingState { ULONG version, controlMask, stateMask; };
+    using SetInfo = BOOL (WINAPI*) (HANDLE, int, LPVOID, DWORD);
+    if (auto* kernel = GetModuleHandleA ("kernel32.dll"))
+        if (auto set = (SetInfo) (void*) GetProcAddress (kernel, "SetProcessInformation"))
+        {
+            constexpr int processPowerThrottling = 4;                // ProcessPowerThrottling
+            constexpr ULONG executionSpeed = 0x1, ignoreTimer = 0x4; // PROCESS_POWER_THROTTLING_*
+            ThrottlingState state { 1, on ? (executionSpeed | ignoreTimer) : 0u, 0u }; // contrôlé et éteint = pas de bridage
+            set (GetCurrentProcess(), processPowerThrottling, &state, sizeof (state));
+        }
+    // Pas de mise en veille de l'ordinateur ni de l'écran pendant le set
+    SetThreadExecutionState (on ? (ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED) : ES_CONTINUOUS);
+}
+#elif ! defined(__APPLE__)
+void keepFullSpeedDuringShow (bool) {}
+#endif
+} // namespace prism

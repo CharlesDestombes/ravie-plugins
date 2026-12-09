@@ -923,7 +923,7 @@ std::vector<CheckLine> runChecks (PrismAudioProcessor& p, juce::AudioDeviceManag
         using S = lights::DmxOutput::Status;
         const auto count = juce::String ((int) rig.fixtures.size()) + " APPAREIL(S)";
         if (snap.status == S::sending)
-            l.value = rig.port + " : OK, " + count;
+            l.value = snap.message.replace (" : ENVOI DMX", " : OK") + ", " + count; // (dit aussi si le boîtier a changé de port)
         else if (snap.status == S::simulator)
         {
             l.value = "SIMULATEUR (aucun boîtier choisi), "_fr + count;

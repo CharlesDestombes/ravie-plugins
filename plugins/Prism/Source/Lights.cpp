@@ -928,8 +928,12 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         if (in.laserKill)
             laserOn = false;
 
-        // Fondu depuis le look d'avant
-        if (fadeK < 1.0f && fi < fadeFrom.size())
+        // Fondu depuis le look d'avant. Les pads tenus à la main (STROBE, LYRES SUR LA BOULE, FLASH d'un groupe)
+        // passent tout de suite à fond : ils ne sont pas pris dans le fondu.
+        const bool manualHold = in.strobe || (in.aimAll && isHead)
+                                || (fx.group > 0 && ((in.groupFlash >> (fx.group - 1)) & 1) != 0 && profile->kind != Kind::laser
+                                    && profile->kind != Kind::fog);
+        if (fadeK < 1.0f && fi < fadeFrom.size() && ! manualHold)
         {
             const auto& from = fadeFrom[fi];
             pan = from.pan + (pan - from.pan) * fadeK;
@@ -958,7 +962,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         tilt = juce::jlimit (fx.tiltMin, fx.tiltMax, tilt);
         if (profile->kind == Kind::laser)
             laserY = juce::jlimit (fx.tiltMin, fx.tiltMax, laserY);
-        if (fi < shown.size())
+        if (fi < shown.size() && ! manualHold) // un fondu part de ce que montrait le look, pas du pad tenu
             shown[fi] = { pan, tilt, level, colour };
         if (in.blackout && ! testing)
         {

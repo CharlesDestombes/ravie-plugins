@@ -63,6 +63,7 @@ LaunchpadS::LaunchpadS (PrismAudioProcessor& p, juce::AudioDeviceManager* dm) : 
 LaunchpadS::~LaunchpadS()
 {
     stopTimer();
+    cancelPendingUpdate();
     disconnect();
     if (instance() == this)
         instance() = nullptr;
@@ -340,11 +341,11 @@ void LaunchpadS::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMe
         queue[(size_t) scope.startIndex1] = button * 2 + (down ? 1 : 0);
     else if (scope.blockSize2 > 0)
         queue[(size_t) scope.startIndex2] = button * 2 + (down ? 1 : 0);
+    triggerAsyncUpdate();
 }
 
-void LaunchpadS::timerCallback()
+void LaunchpadS::playPresses()
 {
-    // Appuis reçus
     for (;;)
     {
         const auto scope = fifo.read (1);
@@ -353,6 +354,11 @@ void LaunchpadS::timerCallback()
         const int code = queue[(size_t) (scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
         press (code / 2, (code & 1) != 0);
     }
+}
+
+void LaunchpadS::timerCallback()
+{
+    playPresses(); // (au cas où un appui serait arrivé sans réveil)
 
     // Branché / débranché : vérifié toutes les secondes
     if (ticks++ % 40 == 0)

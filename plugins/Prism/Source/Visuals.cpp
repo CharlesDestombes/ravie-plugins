@@ -901,17 +901,57 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
         if (frame != g.frame)
         {
             const double t0 = juce::Time::getMillisecondCounterHiRes();
-            auto image = clip.decode (frame);
+            juce::Image image;
+            if (g.prefetch != nullptr)
+            {
+                const juce::ScopedLock sl (g.prefetch->lock);
+                if (g.prefetch->frame == frame)
+                {
+                    image = g.prefetch->image; // déjà prête
+                    g.prefetch->image = {};
+                    g.prefetch->frame = -1;
+                }
+            }
+            if (! image.isValid())
+                image = clip.decode (frame); // saut (coupe, drop) ou décodage d'avance pas fini : tout de suite
             if (image.isValid())
             {
                 g.texture->loadImage (image);
                 g.frame = frame;
             }
             clipDecodeMs.store (juce::Time::getMillisecondCounterHiRes() - t0);
+            prefetchClipFrame (g, img);
         }
         clipFrameShown.store (g.frame);
     }
     return &g;
+}
+
+void VisualView::prefetchClipFrame (GpuImage& g, const std::shared_ptr<const PrismImage>& img)
+{
+    if (img == nullptr || img->clip == nullptr || img->clip->numFrames() < 2)
+        return;
+    if (g.prefetch == nullptr)
+        g.prefetch = std::make_shared<GpuImage::Prefetch>();
+    // L'image d'après dans le sens de lecture (BOUNCE et vitesses négatives : en arrière)
+    const int n = img->clip->numFrames();
+    const int next = ((g.frame + (clipStep < 0.0 ? -1 : 1)) % n + n) % n;
+    auto pf = g.prefetch;
+    {
+        const juce::ScopedLock sl (pf->lock);
+        if (pf->busy || pf->frame == next)
+            return;
+        pf->busy = true;
+    }
+    // Le travail garde le clip et la place du résultat en vie (shared_ptr) : rien ne pointe vers la vue
+    clipDecoder.addJob ([pf, img, next]
+    {
+        auto image = img->clip->decode (next);
+        const juce::ScopedLock sl (pf->lock);
+        pf->image = image;
+        pf->frame = image.isValid() ? next : -1;
+        pf->busy = false;
+    });
 }
 
 void VisualView::updateCamera()
@@ -1389,6 +1429,22 @@ void VisualView::renderOpenGL()
     {
         context.setSwapInterval (wanted);
         swapIntervalSet = wanted;
+    }
+
+    if (! isPreview)
+    {
+        // Moins de 4 ms entre deux images, 30 fois de suite : aucun écran ne va si vite (240 Hz au plus),
+        // la synchro écran est ignorée. On attend alors pour rester à 60 images par seconde.
+        const double startMs = juce::Time::getMillisecondCounterHiRes();
+        if (lastRenderStartMs > 0.0)
+        {
+            const double interval = startMs - lastRenderStartMs;
+            fastFrames = interval < 4.0 ? fastFrames + 1 : 0;
+            noVsync = noVsync || fastFrames >= 30;
+            if (noVsync && 1000.0 / 60.0 - interval > 1.0)
+                juce::Thread::sleep ((int) (1000.0 / 60.0 - interval));
+        }
+        lastRenderStartMs = juce::Time::getMillisecondCounterHiRes();
     }
 
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
