@@ -244,7 +244,10 @@ public:
             roles.add (roleName ((Role) r));
         help.setText ("Un canal par ligne, dans l'ordre du manuel de l'appareil. Rôles : "_fr + roles.joinIntoString (", ")
                           + ". Un nombre après le rôle = sa valeur (FIXE 0 : canal toujours a 0 ; STROBE 10 : début de la plage "
-                            "strobe ; LASER MODE 200 : valeur qui allume le laser en mode DMX ; ROUE COULEURS / GOBO : décalage)."_fr,
+                            "strobe ; LASER MODE 60 : valeur qui allume le laser en mode DMX ; ROUE COULEURS / GOBO : décalage). "
+                            "Une PLAGE limite le canal à ce que dit le manuel : LASER X 0-127 (au-delà, mouvement automatique), "
+                            "LASER TAILLE 0-63. Pour MOTIF, COULEUR, ROUE, GOBO, /N donne le nombre de positions dans la plage : "
+                            "LASER MOTIF 0-255 /32, LASER COULEUR 0-255 /7."_fr,
                       juce::dontSendNotification);
         help.setJustificationType (juce::Justification::topLeft);
         addAndMakeVisible (help);
@@ -266,7 +269,7 @@ public:
         deleteButton.onClick = [this] { deleteProfile(); };
         saveButton.onClick = [this] { saveProfile(); };
         refreshList (working.customProfiles.empty() ? juce::String() : working.customProfiles.front().name);
-        setSize (640, 560);
+        setSize (680, 600);
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
@@ -285,7 +288,7 @@ public:
         row.removeFromLeft (8);
         kindBox.setBounds (row.removeFromLeft (140));
         r.removeFromTop (8);
-        help.setBounds (r.removeFromTop (72));
+        help.setBounds (r.removeFromTop (118));
         auto bottom = r.removeFromBottom (30);
         saveButton.setBounds (bottom.removeFromRight (140));
         errorLabel.setBounds (bottom);
@@ -335,7 +338,7 @@ private:
         kindBox.setSelectedId ((int) p->kind + 1, juce::dontSendNotification);
         juce::StringArray lines;
         for (const auto& c : p->channels)
-            lines.add (juce::String (roleName (c.role)) + (c.role == Role::fixed || c.value != 0 ? " " + juce::String (c.value) : ""));
+            lines.add (channelText (c));
         channelsBox.setText (lines.joinIntoString ("\n"));
         showMessage ({});
     }
@@ -389,22 +392,14 @@ private:
             line = line.trim().toUpperCase();
             if (line.isEmpty())
                 continue;
-            // Le rôle est le texte avant le dernier nombre éventuel
-            auto last = line.fromLastOccurrenceOf (" ", false, false);
-            int value = 0;
-            juce::String role = line;
-            if (last.containsOnly ("0123456789") && last.isNotEmpty() && line.containsChar (' '))
+            // « ROLE », « ROLE 200 », « ROLE 0-127 », « ROLE 0-255 /32 »
+            Channel c;
+            if (! parseChannel (line, c))
             {
-                value = juce::jlimit (0, 255, last.getIntValue());
-                role = line.upToLastOccurrenceOf (" ", false, false).trim();
-            }
-            const auto r = roleFromName (role);
-            if (r == Role::fixed && role != roleName (Role::fixed))
-            {
-                showMessage ("Ligne " + juce::String (lineNo) + " : rôle inconnu « "_fr + role + " »");
+                showMessage ("Ligne " + juce::String (lineNo) + " : rôle inconnu « "_fr + line + " »");
                 return;
             }
-            p.channels.push_back ({ r, value });
+            p.channels.push_back (c);
         }
         if (p.name.isEmpty() || p.channels.empty() || p.channels.size() > 64)
         {
@@ -638,8 +633,9 @@ public:
         for (int i = 1; i <= Rig::numLooks; ++i)
             motionTarget.addItem ("LOOK " + juce::String (i), i + 1);
         motionTarget.setSelectedId (1, juce::dontSendNotification);
-        motionTarget.setTooltip ("Réglage général, ou propre à un LOOK (suit le look actif). Un look reste sur = tant qu'on ne change rien."_fr);
-        motionTarget.onChange = [this] { refreshMotion(); };
+        motionTarget.setTooltip ("Réglage général, ou propre à un LOOK (suit le look actif) : trajectoire des lyres, LASER, et ce que fait "
+                                 "chaque appareil (DANS LE LOOK). Un look reste sur = tant qu'on ne change rien."_fr);
+        motionTarget.onChange = [this] { refreshMotion(); refreshLaser(); refreshFixtureEditor(); };
         moveBox.setTooltip ("Trajectoire des lyres. AUTO : selon l'ambiance (huit, 4 coins, cercle lent, centre au drop). "
                             "= : comme le réglage général."_fr);
         moveBox.onChange = [this]
@@ -688,8 +684,33 @@ public:
                                     (juce::Component*) &spreadButton })
             addAndMakeVisible (c);
 
+        // Laser : général ou propre au LOOK choisi sur la ligne LYRES
+        laserPatternBox.setTooltip ("Motif du laser. AUTO : change toutes les 4 mesures et à chaque drop (éteint en CALME). "
+                                    "MOTIF n : toujours celui-là, même en CALME. ÉTEINT : laser coupé dans ce look. "
+                                    "= GÉNÉRAL : comme le réglage général."_fr);
+        laserPatternBox.onChange = [this]
+        {
+            const int id = laserPatternBox.getSelectedId();
+            if (id == 1)
+                rig.lookLaser[(size_t) motionTarget.getSelectedId() - 2].own = false;
+            else
+                editLaser().pattern = id == 2 ? LaserLook::autoPattern : (id == 3 ? LaserLook::offPattern : id - 3);
+            commit();
+            refreshLaser();
+        };
+        laserColourBox.setTooltip ("Couleur du laser. AUTO : suit la palette. COULEUR n : la n-ième position du canal LASER COULEUR "
+                                   "(dans l'ordre du manuel de ton laser)."_fr);
+        laserColourBox.onChange = [this] { editLaser().colour = juce::jmax (0, laserColourBox.getSelectedId() - 1); commit(); refreshLaser(); };
+        laserStillButton.setClickingTogglesState (true);
+        laserStillButton.setTooltip ("Laser figé : au centre, sans rotation ni balancement, taille fixe"_fr);
+        laserStillButton.onClick = [this] { editLaser().still = laserStillButton.getToggleState(); commit(); refreshLaser(); };
+        styleButton (laserStillButton);
+        for (juce::Component* c : { (juce::Component*) &laserPatternBox, (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton })
+            addAndMakeVisible (c);
+
         for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
-                         &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow })
+                         &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow, &laserLabel, &laserHint,
+                         &roleLabel, &targetLabel })
         {
             styleLabel (*l);
             addAndMakeVisible (*l);
@@ -698,6 +719,10 @@ public:
         portLabel.setText ("BOÎTIER"_fr, juce::dontSendNotification);
         styleLabel_.setText ("AMBIANCE", juce::dontSendNotification);
         looksLabel.setText ("PAR LOOK", juce::dontSendNotification);
+        laserLabel.setText ("LASER", juce::dontSendNotification);
+        laserHint.setText ({}, juce::dontSendNotification);
+        roleLabel.setText ("DANS LE LOOK", juce::dontSendNotification);
+        targetLabel.setText ("CIBLE", juce::dontSendNotification);
         masterLabel.setText ("MASTER", juce::dontSendNotification);
         moveLabel.setText ("TAILLE", juce::dontSendNotification);
         headsLabel.setText ("LYRES", juce::dontSendNotification);
@@ -718,7 +743,7 @@ public:
         addAndMakeVisible (list);
         addButton.onClick = [this] { addFixture(); };
         removeButton.onClick = [this] { removeFixture(); };
-        testButton.onClick = [this] { output.testFixture.store (testButton.getToggleState() ? list.getSelectedRow() : -1); };
+        testButton.onClick = [this] { setTest (testButton.getToggleState(), false); };
         profilesButton.onClick = [this] { openProfiles(); };
         profilesButton.setTooltip ("Créer un profil pour un appareil qui n'est pas dans la liste (d'après son manuel)"_fr);
 
@@ -742,6 +767,49 @@ public:
         panSlider.onValueChange = [this] { if (auto* f = selected()) { f->panCentre = (float) panSlider.getValue() / 100.0f; commit(); } };
         tiltSlider.onValueChange = [this] { if (auto* f = selected()) { f->tiltCentre = (float) tiltSlider.getValue() / 100.0f; commit(); } };
         invertButton.onClick = [this] { if (auto* f = selected()) { f->invert = invertButton.getToggleState(); commit(); } };
+        roleBox.addItem ("SUIT LE LOOK", 1);
+        roleBox.addItem ("FIXE SUR LA CIBLE", 2);
+        roleBox.addItem ("ÉTEINT"_fr, 3);
+        roleBox.setTooltip ("Ce que fait cet appareil dans le LOOK choisi sur la ligne LYRES. SUIT LE LOOK : ambiance et trajectoire "
+                            "comme les autres. FIXE SUR LA CIBLE : une lyre vise sa CIBLE (la boule à facettes...) en blanc plein, "
+                            "sans bouger ni clignoter ; un laser reste allumé, figé. ÉTEINT : l'appareil ne s'allume pas dans ce look."_fr);
+        roleBox.onChange = [this]
+        {
+            const int look = motionTarget.getSelectedId() - 1;
+            if (auto* f = selected(); f != nullptr && look >= 1)
+            {
+                f->lookRole[(size_t) look - 1] = (uint8_t) juce::jmax (0, roleBox.getSelectedId() - 1);
+                commit();
+            }
+        };
+        addAndMakeVisible (roleBox);
+        for (auto* sl : { &targetPanSlider, &targetTiltSlider })
+        {
+            styleSlider (*sl);
+            sl->setRange (0.0, 100.0, 0.5);
+            addAndMakeVisible (*sl);
+        }
+        targetPanSlider.setTextValueSuffix (" PAN");
+        targetTiltSlider.setTextValueSuffix (" TILT");
+        targetPanSlider.setTooltip ("CIBLE de la lyre (la boule à facettes...) : position gauche / droite. Allume VISER pour la régler."_fr);
+        targetTiltSlider.setTooltip ("CIBLE de la lyre : position haut / bas. Allume VISER pour la régler."_fr);
+        auto aimChanged = [this]
+        {
+            if (auto* f = selected())
+            {
+                f->aimPan = (float) targetPanSlider.getValue() / 100.0f;
+                f->aimTilt = (float) targetTiltSlider.getValue() / 100.0f;
+                commit();
+            }
+        };
+        targetPanSlider.onValueChange = aimChanged;
+        targetTiltSlider.onValueChange = aimChanged;
+        aimTestButton.setClickingTogglesState (true);
+        aimTestButton.setTooltip ("Viser : la lyre choisie va sur sa CIBLE en blanc fixe (même pendant un blackout), pour régler PAN et TILT "
+                                  "jusqu'à ce que le faisceau tombe sur la boule"_fr);
+        aimTestButton.onClick = [this] { setTest (aimTestButton.getToggleState(), true); };
+        styleButton (aimTestButton);
+        addAndMakeVisible (aimTestButton);
 
         addAndMakeVisible (visualizer);
         addChildComponent (welcome);
@@ -749,13 +817,14 @@ public:
         refreshPorts();
         refreshControls();
         startTimerHz (30);
-        setSize (1220, 800);
+        setSize (1220, 840);
     }
 
     ~LightsPage() override
     {
         stopTimer();
         output.testFixture.store (-1);
+        output.testAim.store (false);
     }
 
     void paint (juce::Graphics& g) override
@@ -773,7 +842,7 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         // Haut : boîtier, état, blackout ; ambiance, master, mouvement, lasers, strobe ; ambiance par look
-        settingsArea = r.removeFromTop (184);
+        settingsArea = r.removeFromTop (220);
         auto s = settingsArea.reduced (10, 8);
         auto row = s.removeFromTop (28);
         portLabel.setBounds (row.removeFromLeft (70));
@@ -846,6 +915,16 @@ public:
         aimTiltSlider.setBounds (row.removeFromLeft (110));
         row.removeFromLeft (14);
         spreadButton.setBounds (row.removeFromLeft (100));
+        s.removeFromTop (8);
+        row = s.removeFromTop (28);
+        laserLabel.setBounds (row.removeFromLeft (70));
+        laserPatternBox.setBounds (row.removeFromLeft (140));
+        row.removeFromLeft (6);
+        laserColourBox.setBounds (row.removeFromLeft (130));
+        row.removeFromLeft (6);
+        laserStillButton.setBounds (row.removeFromLeft (80));
+        row.removeFromLeft (14);
+        laserHint.setBounds (row);
 
         r.removeFromTop (10);
         // Droite : appareils
@@ -862,7 +941,7 @@ public:
         buttons.removeFromLeft (6);
         testButton.setBounds (buttons);
         f.removeFromBottom (8);
-        auto edit = f.removeFromBottom (5 * 32);
+        auto edit = f.removeFromBottom (7 * 32);
         auto line = [&edit] { auto l = edit.removeFromTop (28); edit.removeFromTop (4); return l; };
         auto l1 = line();
         nameLabel.setBounds (l1.removeFromLeft (100));
@@ -881,6 +960,16 @@ public:
         auto l5 = line();
         tiltLabel.setBounds (l5.removeFromLeft (100));
         tiltSlider.setBounds (l5.removeFromLeft (l5.getWidth() / 2 - 4));
+        auto l6 = line();
+        roleLabel.setBounds (l6.removeFromLeft (100));
+        roleBox.setBounds (l6);
+        auto l7 = line();
+        targetLabel.setBounds (l7.removeFromLeft (100));
+        aimTestButton.setBounds (l7.removeFromRight (64));
+        l7.removeFromRight (6);
+        targetPanSlider.setBounds (l7.removeFromLeft (l7.getWidth() / 2 - 3));
+        l7.removeFromLeft (6);
+        targetTiltSlider.setBounds (l7);
         f.removeFromBottom (8);
         list.setBounds (f);
 
@@ -939,6 +1028,7 @@ private:
         fogDropButton.setToggleState (rig.fog.beforeDrop, juce::dontSendNotification);
         masterSlider.setValue (rig.master * 100.0, juce::dontSendNotification);
         refreshMotion();
+        refreshLaser();
         lasersButton.setToggleState (rig.lasers, juce::dontSendNotification);
         strobeButton.setToggleState (rig.strobe, juce::dontSendNotification);
         profileBox.clear (juce::dontSendNotification);
@@ -998,15 +1088,78 @@ private:
             c->setAlpha (look && ! m.own ? 0.55f : 1.0f);
     }
 
+    /** Laser en cours de réglage ; un LOOK qui suivait le général en part (copie) dès qu'on le change. */
+    LaserLook& editLaser()
+    {
+        const int target = motionTarget.getSelectedId() - 1;
+        if (target <= 0)
+            return rig.laser;
+        auto& l = rig.lookLaser[(size_t) target - 1];
+        if (! l.own)
+        {
+            l = rig.laser;
+            l.own = true;
+        }
+        return l;
+    }
+
+    void refreshLaser()
+    {
+        const int target = motionTarget.getSelectedId() - 1;
+        const bool look = target >= 1;
+        const LaserLook& l = look ? rig.laserFor (target) : rig.laser;
+        laserPatternBox.clear (juce::dontSendNotification);
+        if (look)
+            laserPatternBox.addItem ("= GÉNÉRAL"_fr, 1);
+        laserPatternBox.addItem ("AUTO", 2);
+        laserPatternBox.addItem ("ÉTEINT"_fr, 3);
+        for (int i = 1; i <= LaserLook::maxPatterns; ++i)
+            laserPatternBox.addItem ("MOTIF " + juce::String (i), i + 3);
+        laserPatternBox.setSelectedId (look && ! l.own ? 1 : (l.pattern == LaserLook::autoPattern ? 2 : l.pattern == LaserLook::offPattern ? 3 : l.pattern + 3),
+                                       juce::dontSendNotification);
+        laserColourBox.clear (juce::dontSendNotification);
+        laserColourBox.addItem ("COULEUR AUTO", 1);
+        for (int i = 1; i <= LaserLook::numColours; ++i)
+            laserColourBox.addItem ("COULEUR " + juce::String (i), i + 1);
+        laserColourBox.setSelectedId (l.colour + 1, juce::dontSendNotification);
+        laserStillButton.setToggleState (l.still, juce::dontSendNotification);
+        for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton })
+            c->setAlpha (look && ! l.own ? 0.55f : 1.0f);
+        laserHint.setText (look ? "RÉGLAGES DU LOOK "_fr + juce::String (target) + " (CHOISI SUR LA LIGNE LYRES)"
+                                : juce::String ("RÉGLAGE GÉNÉRAL (CHOISIS UN LOOK SUR LA LIGNE LYRES)"_fr),
+                           juce::dontSendNotification);
+    }
+
+    /** TESTER (blanc qui clignote, position de repos) ou VISER (blanc fixe sur la CIBLE) l'appareil choisi. */
+    void setTest (bool on, bool aim)
+    {
+        (aim ? testButton : aimTestButton).setToggleState (false, juce::dontSendNotification);
+        output.testAim.store (on && aim);
+        output.testFixture.store (on ? list.getSelectedRow() : -1);
+    }
+
     void refreshFixtureEditor()
     {
         auto* f = selected();
         for (juce::Component* c : { (juce::Component*) &nameBox, (juce::Component*) &profileBox, (juce::Component*) &addressSlider,
                                     (juce::Component*) &panSlider, (juce::Component*) &tiltSlider, (juce::Component*) &invertButton,
-                                    (juce::Component*) &removeButton, (juce::Component*) &testButton })
+                                    (juce::Component*) &removeButton, (juce::Component*) &testButton, (juce::Component*) &roleBox,
+                                    (juce::Component*) &targetPanSlider, (juce::Component*) &targetTiltSlider, (juce::Component*) &aimTestButton })
             c->setEnabled (f != nullptr);
         if (f == nullptr)
             return;
+        const int look = motionTarget.getSelectedId() - 1;
+        roleBox.setEnabled (look >= 1);
+        if (look >= 1)
+            roleBox.setSelectedId (f->lookRole[(size_t) look - 1] + 1, juce::dontSendNotification);
+        else
+        {
+            roleBox.setSelectedId (0, juce::dontSendNotification);
+            roleBox.setTextWhenNothingSelected ("CHOISIS UN LOOK (LIGNE LYRES)");
+        }
+        roleLabel.setText (look >= 1 ? "DANS LOOK " + juce::String (look) : juce::String ("DANS LE LOOK"), juce::dontSendNotification);
+        targetPanSlider.setValue (f->aimPan * 100.0, juce::dontSendNotification);
+        targetTiltSlider.setValue (f->aimTilt * 100.0, juce::dontSendNotification);
         nameBox.setText (f->name, juce::dontSendNotification);
         int id = 1;
         for (const auto& p : rig.allProfiles())
@@ -1024,6 +1177,9 @@ private:
         panSlider.setEnabled (moving);
         tiltSlider.setEnabled (moving);
         invertButton.setEnabled (moving);
+        targetPanSlider.setEnabled (moving);
+        targetTiltSlider.setEnabled (moving);
+        aimTestButton.setEnabled (moving);
     }
 
     void addFixture()
@@ -1082,7 +1238,9 @@ private:
             return;
         rig.fixtures.erase (rig.fixtures.begin() + row);
         output.testFixture.store (-1);
+        output.testAim.store (false);
         testButton.setToggleState (false, juce::dontSendNotification);
+        aimTestButton.setToggleState (false, juce::dontSendNotification);
         commit();
         list.updateContent();
         list.selectRow (juce::jmin (row, (int) rig.fixtures.size() - 1));
@@ -1133,7 +1291,7 @@ private:
     void selectedRowsChanged (int row) override
     {
         refreshFixtureEditor();
-        if (testButton.getToggleState())
+        if (testButton.getToggleState() || aimTestButton.getToggleState())
             output.testFixture.store (row);
     }
 
@@ -1152,6 +1310,8 @@ private:
             {
                 motionTarget.setSelectedId (look + 1, juce::dontSendNotification);
                 refreshMotion();
+                refreshLaser();
+                refreshFixtureEditor();
             }
         }
         // Une session rechargée ailleurs (ouverture de l'appli) : on relit
@@ -1201,7 +1361,10 @@ private:
     int seenLightsVersion = 0, seenLook = -1;
     std::vector<FixtureView> lastViews;
 
-    juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox;
+    juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox, laserPatternBox, laserColourBox, roleBox;
+    juce::TextButton laserStillButton { "FIGÉ"_fr }, aimTestButton { "VISER" };
+    juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    juce::Label laserLabel, laserHint, roleLabel, targetLabel;
     juce::OwnedArray<juce::ComboBox> lookBoxes;
     juce::OwnedArray<juce::TextButton> bankButtons;
     int shownBank = 0;

@@ -25,6 +25,7 @@ public:
     Rig getRig() const;
 
     std::atomic<int> testFixture { -1 };
+    std::atomic<bool> testAim { false }; // l'appareil en test vise sa CIBLE
 
     enum class Status { simulator, connecting, sending, error };
     struct Snapshot

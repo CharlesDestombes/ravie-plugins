@@ -359,7 +359,7 @@ public:
     // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 16, looksPerBank = 8;
-    static constexpr int numLookParams = 31;
+    static constexpr int numLookParams = 32;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;

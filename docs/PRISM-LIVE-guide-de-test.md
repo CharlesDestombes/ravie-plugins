@@ -95,6 +95,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
 - **RUBANS** (nouvelle scène, touche **R**) : des rubans de lumière ondulent en rythme, gonflent avec les basses et se resserrent au drop. Ils prennent les couleurs de la palette ; TRAILS allonge les traînées.
 - **FAISCEAUX** (nouvelle scène, touche **V**) : des faisceaux de lumière dans la fumée. **Avec des lumières DMX déclarées** (page Lumières), chaque faisceau suit un vrai appareil : position sur le pont, angle des lyres (pan), couleur et niveau, strobe compris. Sans lumières, la scène invente 6 faisceaux qui balaient en rythme. À vérifier : bouger une lyre (TESTER, ou trajectoire CERCLE) et voir le faisceau correspondant bouger à l'écran.
+- **LASERS** (réglage **LASERS** du panneau TEXTE, mémorisé dans chaque look) : la figure de la scène LASERS. **AUTO** change de figure toutes les 4 mesures et au drop ; **ÉVENTAIL**, **4 TÊTES**, **CROISEMENT**, **NAPPE** ou **TUNNEL** garde cette figure (le drop change seulement sa couleur), sans extinction entre deux phrases.
 - **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **COUPE** coupe net ; **FONDU TEMPS** fondu sur un temps (par défaut) ; **FONDU MESURE** sur une mesure ; **VOLET** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
@@ -233,6 +234,8 @@ Tant qu'aucun appareil n'est ajouté, la page affiche un accueil avec **AJOUTER 
    - **FIXE 0** est un canal toujours à 0.
    - **STROBE 10** indique où commence la plage strobe.
    - **LASER MODE 200** est la valeur qui allume le laser en mode DMX.
+   - Une **plage** limite un canal à ce que dit le manuel : **LASER X 0-127** (sur beaucoup de lasers, 128-255 lance un mouvement automatique), **LASER TAILLE 0-63**. Pour **LASER MOTIF**, **LASER COULEUR**, **ROUE COULEURS** et **GOBO**, **/N** donne le nombre de positions dans la plage : **LASER MOTIF 0-255 /32** = 32 motifs répartis de 0 à 255. Sans /N : 16 motifs, 8 couleurs, 8 gobos.
+   - **Laser BoomToneDJ KUB 1500 RGB** : profil fourni **LASER BOOMTONE KUB 1500 RGB 12 CH** (mode DMX : interrupteur 10 sur ON, adresse sur les interrupteurs 1 à 9). D'après le manuel (p. 9-10) : CH1 mode (60 = DMX), CH2 motifs groupe A, CH3 motifs groupe B (laissé à 0), CH4 rotation (0-127), CH5 et CH6 rotations gauche/droite et haut/bas (laissées à 0), CH7 et CH8 position (0-127), CH9 taille (0-63), CH10 dessin progressif et CH11 balayage/points (laissés à 0), CH12 couleur. Le manuel en ligne est mal lisible : avec **TESTER** et le tableau UNIVERS DMX, vérifie chaque canal ; si un canal ne fait pas ce qui est écrit, **PROFILS... > NOUVEAU (COPIE)...** depuis ce profil et corrige la ligne (par exemple **LASER COULEUR 0-255 /7** si ton laser a 7 couleurs, ou **FIXE 0** remplacé par **LASER MOTIF 0-255** sur CH3 pour essayer le groupe B). Il prend 12 canaux : laisse 12 adresses libres après lui (sinon l'adresse passe en rouge).
    - Les valeurs des profils fournis sont génériques. Vérifie dans le manuel de chaque appareil le **canal strobe**, la **roue de couleurs**, les **gobos** et le **mode DMX du laser**, et adapte le profil si besoin.
 
 Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque canal : c'est l'outil idéal pour vérifier qu'un appareil reçoit bien ce qu'on attend.
@@ -261,6 +264,21 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 5. **DECALEES** : les lyres bougent en vague au lieu de bouger ensemble.
 
 Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux du public ou ne tape dans un obstacle.
+
+### 6.5 bis Composer une scène dans un LOOK (lyre sur la boule, laser choisi)
+
+Exemple : une lyre bloquée sur la boule à facettes, l'autre qui continue de bouger, le laser sur un motif choisi.
+
+1. Mémorise d'abord le look dans la fenêtre principale (clic sur un look vide), par exemple la scène **LASERS** avec la figure **CROISEMENT**.
+2. Page Lumières, ligne **LYRES** : choisis **LOOK 1** dans la première liste. Les lignes LASER et DANS LE LOOK règlent alors ce look-là (la ligne suit le look actif pendant le set).
+3. Dans **APPAREILS**, sélectionne la lyre qui doit viser la boule :
+   - **DANS LOOK 1** : **FIXE SUR LA CIBLE** ;
+   - **CIBLE** : allume **VISER** (la lyre va sur sa cible, en blanc fixe), règle **PAN** et **TILT** jusqu'à ce que le faisceau tombe sur la boule, puis éteins VISER. La cible est propre à chaque lyre et sert dans tous les looks.
+4. Les autres appareils : **SUIT LE LOOK** (ambiance et trajectoire habituelles) ou **ÉTEINT** (ils restent noirs dans ce look, par exemple les PAR pour ne garder que la boule).
+5. Ligne **LASER** (pour ce look) : **MOTIF n** (toujours ce motif, même en ambiance CALME), **AUTO** (change toutes les 4 mesures et au drop, éteint en CALME) ou **ÉTEINT** ; **COULEUR n** (la n-ième couleur du canal LASER COULEUR de ton laser) ou **COULEUR AUTO** (la palette) ; **FIGÉ** : au centre, sans rotation ni balancement. **= GÉNÉRAL** remet le réglage général.
+6. Lance le look : la lyre file sur la boule et y reste en blanc plein, même au drop et au strobe (seul BLACKOUT l'éteint) ; le laser prend son motif.
+
+Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks qui n'ont pas le leur.
 
 ### 6.6 Machine à fumée / hazer
 
@@ -359,6 +377,9 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] BLACKOUT (B) éteint tout.
 - [ ] Quitter Prism Live pendant que ça joue : toutes les lumières s'éteignent (laser compris).
 - [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
+- [ ] Scène composée (6.5 bis) : VISER amène la lyre sur la boule ; dans le look, elle y reste en blanc fixe pendant que l'autre lyre bouge ; un PAR sur ÉTEINT reste noir ; le laser garde le MOTIF choisi, sa COULEUR, et reste allumé quand la musique s'arrête (CALME). Un autre look sans réglage propre retrouve le laser AUTO.
+- [ ] Laser KUB 1500 RGB : avec le profil fourni, TESTER l'allume ; dans le tableau UNIVERS DMX, CH1 = 60, les positions (CH7, CH8) ne dépassent jamais 127. Chaque MOTIF et chaque COULEUR choisis donnent bien un motif / une couleur différents sur le laser (sinon, ajuste /N dans une copie du profil).
+- [ ] Scène LASERS à l'écran : figure CROISEMENT mémorisée dans un look, elle reste pendant plusieurs phrases ; retour en AUTO : elle change toutes les 4 mesures.
 
 **Setlist et mode SCENE**
 - [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
@@ -405,7 +426,7 @@ Clique **DROPS...** dans la barre LIVE.
 | TRAMES/S mais aucun appareil ne réagit | Appareil en mode DMX ? Bonne adresse ? Câble ou adaptateur 5 vers 3 broches ? Bouchon DMX en bout de chaîne ? Regarde le tableau UNIVERS DMX : les valeurs bougent-elles aux bonnes adresses ? |
 | Couleurs fausses ou appareil qui fait n'importe quoi | Le nombre de canaux réglé sur l'appareil ne correspond pas au profil. Choisis le bon profil, ou crée-le dans PROFILS... d'après le manuel. |
 | Lyre qui part dans le mauvais sens | **MIROIR**, ou ajuste PAN REPOS et TILT REPOS. |
-| Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME ? Vérifie la valeur LASER MODE du profil. |
+| Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME (ou un MOTIF choisi) ? Le look n'a pas le laser sur ÉTEINT ? Vérifie la valeur LASER MODE du profil. |
 | Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
 | Un pad MIDI ne fait rien | Contrôleur coché dans RÉGLAGES... > SON > AVANCÉ ? Assignation visible dans MIDI... ? Réapprends le pad. |
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |

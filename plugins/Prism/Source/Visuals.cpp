@@ -703,6 +703,18 @@ void VisualView::updateLasers (double now)
 {
     const bool calm = lastKickTime <= 0.0 || now - lastKickTime > 1.6;
     const auto phrase = (long long) std::floor (drive.beats / 16.0);
+    // FIGURE choisie (panneau du texte, mémorisée dans les looks) : elle reste ; le drop change seulement la couleur
+    if (const int fig = juce::roundToInt (param ("laserfig")); fig >= 1 && fig <= 5)
+    {
+        laserPattern = fig - 1;
+        if (dropCount != laserDropsSeen)
+        {
+            laserDropsSeen = dropCount;
+            laserAlt = 1.0f - laserAlt;
+        }
+        laserPhrase = phrase;
+        return;
+    }
     if (dropCount != laserDropsSeen)
     {
         laserDropsSeen = dropCount;
@@ -1863,7 +1875,10 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
         // Les figures changent à la phrase (16 temps) : extinction d'un demi-temps de part et d'autre
         const float inPhrase = (float) std::fmod (juce::jmax (0.0, drive.beats), 16.0);
-        const float env = juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
+        // (figure choisie : pas d'extinction, elle ne change pas)
+        const float env = juce::roundToInt (param ("laserfig")) >= 1
+                              ? 1.0f
+                              : juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
         f1 (*lasersProg, "uPattern", (float) laserPattern);
         f1 (*lasersProg, "uEnv", juce::jmax (env, drive.dropFx));
         f1 (*lasersProg, "uCalm", laserCalm);

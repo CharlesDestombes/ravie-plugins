@@ -12,6 +12,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -43,7 +44,31 @@ struct Channel
 {
     Role role = Role::fixed;
     int value = 0; // voir Role
+    /** Plage utile du canal (manuel de l'appareil) : Prism n'envoie rien en dehors. Ex. LASER X 0-127 quand
+        128-255 lance un mouvement automatique. Pour MOTIF, COULEUR, ROUE, GOBO : « steps » positions
+        réparties dans la plage (0 = le nombre par défaut : 16 motifs, 8 couleurs / gobos). */
+    int lo = 0, hi = 255, steps = 0;
+
+    bool hasRange() const noexcept { return lo != 0 || hi != 255; }
+    /** 0..1 -> lo..hi */
+    uint8_t scaled (float v) const noexcept
+    {
+        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt (juce::jlimit (0.0f, 1.0f, v) * (float) (hi - lo)));
+    }
+    /** Position n (0..steps-1) au milieu de sa part de la plage ; « offset » (value) décale le tout. */
+    uint8_t step (int n, int defaultSteps) const noexcept
+    {
+        const int count = steps > 0 ? steps : defaultSteps;
+        n = ((n % count) + count) % count;
+        const float width = (float) (hi - lo + 1) / (float) count;
+        return (uint8_t) juce::jlimit (0, 255, value + lo + (int) std::floor (((float) n + 0.5f) * width));
+    }
+    int numSteps (int defaultSteps) const noexcept { return steps > 0 ? steps : defaultSteps; }
 };
+/** Texte d'un canal dans l'éditeur de profils : « ROLE », « ROLE 200 », « ROLE 0-127 », « ROLE 0-255 /32 ». */
+juce::String channelText (const Channel& c);
+/** Lit une ligne de l'éditeur de profils ; false si le rôle est inconnu. */
+bool parseChannel (const juce::String& line, Channel& out);
 
 enum class Kind { par, movingHead, laser, other, fog };
 const char* kindName (Kind k);
@@ -68,7 +93,15 @@ struct Fixture
     int address = 1;          // 1..512
     float panCentre = 0.5f, tiltCentre = 0.35f; // position de repos des lyres (0..1)
     bool invert = false;      // lyre montée à l'envers / en miroir : mouvements inversés
+    /** CIBLE de l'appareil (ex. la boule à facettes) : où une lyre vise quand un LOOK la met sur FIXE CIBLE. */
+    float aimPan = 0.5f, aimTilt = 0.35f;
+    /** Rôle de l'appareil dans chaque LOOK (FixtureRole) : suit l'ambiance, fixe sur la cible, éteint. */
+    std::array<uint8_t, 16> lookRole {};
 };
+
+/** Ce que fait un appareil dans un LOOK. */
+enum FixtureRole { roleFollow = 0, roleAim, roleOff, numFixtureRoles };
+const char* fixtureRoleName (int role);
 
 /** Ambiance des lumières. */
 enum class Style { autoStyle = 0, pulse, chase, drop, calm, numStyles };
@@ -92,6 +125,21 @@ struct Motion
     {
         return own == o.own && move == o.move && juce::exactlyEqual (beats, o.beats) && juce::exactlyEqual (size, o.size)
                && juce::exactlyEqual (pan, o.pan) && juce::exactlyEqual (tilt, o.tilt) && spread == o.spread;
+    }
+};
+
+/** Laser DMX : général, ou propre à un LOOK. */
+struct LaserLook
+{
+    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 32, numColours = 8;
+    bool own = false;     // LOOK : false = comme le réglage général
+    int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
+    int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser
+    bool still = false;   // FIGÉ : au centre, sans rotation ni balancement, taille fixe
+
+    bool operator== (const LaserLook& o) const noexcept
+    {
+        return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still;
     }
 };
 
@@ -125,6 +173,12 @@ struct Rig
     const Motion& motionFor (int look) const noexcept
     {
         return look >= 1 && look <= numLooks && lookMotion[(size_t) look - 1].own ? lookMotion[(size_t) look - 1] : motion;
+    }
+    LaserLook laser;           // laser général
+    std::array<LaserLook, numLooks> lookLaser {}; // par LOOK (own = false : le général)
+    const LaserLook& laserFor (int look) const noexcept
+    {
+        return look >= 1 && look <= numLooks && lookLaser[(size_t) look - 1].own ? lookLaser[(size_t) look - 1] : laser;
     }
     FogSettings fog;
     bool lasers = true;        // lasers autorisés
@@ -184,6 +238,8 @@ public:
 
     /** Appareil en test (index dans rig.fixtures, -1 = aucun) : blanc plein, qui clignote. */
     int testFixture = -1;
+    /** Test sur la CIBLE : l'appareil en test vise sa cible, en blanc fixe (pour régler la boule à facettes). */
+    bool testAim = false;
 
     /** Style vraiment utilisé à la dernière trame (AUTO choisit). */
     Style currentStyle() const noexcept { return shownStyle; }

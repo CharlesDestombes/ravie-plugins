@@ -146,6 +146,7 @@ void DmxOutput::run()
             portChanged = false;
         }
         engine.testFixture = testFixture.load();
+        engine.testAim = testAim.load();
         engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
         last = now;
         publishBeams (current, views);

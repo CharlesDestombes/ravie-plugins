@@ -810,6 +810,9 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     lineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (s, "textline", lineBox);
     lineBox.setTooltip ("Quel texte afficher (textes séparés par ; ). À automatiser dans Ableton pour changer de texte en cours de morceau."_fr);
     addAndMakeVisible (lineBox);
+    laserFigChoice.attach (*this, s, "laserfig", "LASERS");
+    laserFigChoice.box.setTooltip ("Scène LASERS : la figure. AUTO : elle change toutes les 4 mesures et au drop. ÉVENTAIL, 4 TÊTES, "
+                                   "CROISEMENT, NAPPE, TUNNEL : elle reste (le drop change seulement la couleur). Mémorisée dans les looks."_fr);
     bounceChoice.attach (*this, s, "bouncesrc", "REBOND"_fr);
     bounceChoice.box.setTooltip ("Scène BOUNCE (touche X) : ce qui rebondit sur les bords de l'écran. LOGO : le logo RAVIE ; "
                                  "TEXT : le texte en cours (LIGNE) ; IMAGE : l'image, le clip ou la caméra en cours (TINT la teinte). "
@@ -1185,7 +1188,7 @@ void PrismAudioProcessorEditor::timerCallback()
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
                                                              &colourFxChoice.box, &satBar, &contrastBar, &blurModeChoice.box, &blurBar,
-                                                             &textOverToggle.button, &lineBox, &bounceChoice.box, &transitionChoice.box })
+                                                             &textOverToggle.button, &lineBox, &bounceChoice.box, &laserFigChoice.box, &transitionChoice.box })
         dim (*c, manual);
     bankA.setToggleState (looks.shownBank == 0, juce::dontSendNotification);
     bankB.setToggleState (looks.shownBank == 1, juce::dontSendNotification);
@@ -1421,6 +1424,9 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromRight (8);
         bounceChoice.box.setBounds (r.removeFromRight (84));
         bounceChoice.label.setBounds (r.removeFromRight (56));
+        r.removeFromRight (6);
+        laserFigChoice.box.setBounds (r.removeFromRight (96));
+        laserFigChoice.label.setBounds (r.removeFromRight (48));
         r.removeFromRight (6);
         textBox.setBounds (r);
     }

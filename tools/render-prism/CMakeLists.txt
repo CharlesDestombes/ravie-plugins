@@ -5,7 +5,7 @@ ravie_add_render_tool(PrismRender PLUGIN_DIR ${SRC}
     SOURCES Main.cpp ${SRC}/PluginProcessor.cpp ${SRC}/PluginEditor.cpp ${SRC}/Visuals.cpp
             ${SRC}/TakeRecorder.cpp ${SRC}/VideoExport.cpp ${SRC}/VideoEncoder.cpp ${SRC}/VideoDecoder.cpp ${SRC}/LiveInput.cpp
             ${SRC}/Lights.cpp ${SRC}/SerialPort.cpp ${SRC}/DmxOutput.cpp ${SRC}/LiveStage.cpp ${SRC}/RemoteControl.cpp ${SRC}/LaunchpadS.cpp)
-target_link_libraries(PrismRender PRIVATE juce::juce_opengl prism_qrcodegen)
+target_link_libraries(PrismRender PRIVATE juce::juce_opengl prism_qrcodegen PrismFonts) # PrismFonts : police intégrée (BinaryData.h)
 if(WIN32)
     target_link_libraries(PrismRender PRIVATE mfplat mfreadwrite mfuuid ole32)
 endif()

@@ -42,6 +42,73 @@ Role roleFromName (const juce::String& name)
     return Role::fixed;
 }
 
+juce::String channelText (const Channel& c)
+{
+    juce::String t (roleName (c.role));
+    if (c.hasRange() || c.steps > 0)
+    {
+        t << " " << c.lo << "-" << c.hi;
+        if (c.steps > 0)
+            t << " /" << c.steps;
+        if (c.value != 0)
+            t << " +" << c.value;
+    }
+    else if (c.role == Role::fixed || c.value != 0)
+        t << " " << c.value;
+    return t;
+}
+
+bool parseChannel (const juce::String& text, Channel& out)
+{
+    // « ROLE », « ROLE 200 », « ROLE 0-127 », « ROLE 0-255 /32 » (le rôle peut contenir des espaces)
+    auto words = juce::StringArray::fromTokens (text.trim().toUpperCase(), " ", "");
+    words.removeEmptyStrings();
+    Channel c;
+    bool gotValue = false, gotRange = false;
+    while (words.size() > 1)
+    {
+        const auto w = words[words.size() - 1];
+        if (w.startsWithChar ('/') && w.substring (1).containsOnly ("0123456789") && w.length() > 1)
+            c.steps = juce::jlimit (1, 256, w.substring (1).getIntValue());
+        else if (w.startsWithChar ('+') && w.substring (1).containsOnly ("0123456789") && w.length() > 1)
+            c.value = juce::jlimit (0, 255, w.substring (1).getIntValue());
+        else if (! gotRange && w.containsChar ('-') && w.removeCharacters ("-").containsOnly ("0123456789")
+                 && w.upToFirstOccurrenceOf ("-", false, false).isNotEmpty() && w.fromFirstOccurrenceOf ("-", false, false).isNotEmpty())
+        {
+            const int a = juce::jlimit (0, 255, w.upToFirstOccurrenceOf ("-", false, false).getIntValue());
+            const int b = juce::jlimit (0, 255, w.fromFirstOccurrenceOf ("-", false, false).getIntValue());
+            c.lo = juce::jmin (a, b);
+            c.hi = juce::jmax (a, b);
+            gotRange = true;
+        }
+        else if (! gotValue && ! gotRange && w.containsOnly ("0123456789"))
+        {
+            c.value = juce::jlimit (0, 255, w.getIntValue());
+            gotValue = true;
+        }
+        else
+            break;
+        words.remove (words.size() - 1);
+    }
+    const auto role = words.joinIntoString (" ");
+    c.role = roleFromName (role);
+    if (c.role == Role::fixed && role != roleName (Role::fixed))
+        return false;
+    out = c;
+    return true;
+}
+
+const char* fixtureRoleName (int role)
+{
+    switch (role)
+    {
+        case roleFollow: return "SUIT LE LOOK";
+        case roleAim: return "FIXE SUR LA CIBLE";
+        case roleOff: return "ETEINT";
+        default: return "?";
+    }
+}
+
 const char* kindName (Kind k)
 {
     switch (k)
@@ -157,6 +224,14 @@ std::vector<Profile> builtInProfiles()
         make ("LYRE SPOT 11 CH", Kind::movingHead, { { R::pan }, { R::panFine }, { R::tilt }, { R::tiltFine }, { R::moveSpeed, 0 }, { R::dimmer }, { R::strobe, 10 }, { R::colorWheel }, { R::gobo }, { R::fixed, 0 }, { R::fixed, 0 } }),
         make ("LYRE WASH RGBW 14 CH", Kind::movingHead, { { R::pan }, { R::panFine }, { R::tilt }, { R::tiltFine }, { R::moveSpeed, 0 }, { R::dimmer }, { R::strobe, 10 }, { R::red }, { R::green }, { R::blue }, { R::white }, { R::fixed, 0 }, { R::fixed, 0 }, { R::fixed, 0 } }),
         make ("LASER DMX 7 CH", Kind::laser, { { R::laserMode, 200 }, { R::laserPattern }, { R::laserSize }, { R::laserX }, { R::laserY }, { R::laserRotate }, { R::laserColor } }),
+        // BoomToneDJ KUB 1500 RGB, mode DMX 12 canaux (manuel p. 9-10) : CH1 mode (42-83 = DMX), CH2 motifs groupe A,
+        // CH3 groupe B, CH4 rotation (0-127 angle, au-delà rotation auto), CH5-6 rotations G/D H/B (0 = aucune),
+        // CH7-8 position G/D H/B (0-127, au-delà mouvement auto), CH9 taille (0-63), CH10 dessin progressif,
+        // CH11 balayage / points, CH12 couleur. À vérifier sur l'appareil : le profil se copie et se corrige.
+        make ("LASER BOOMTONE KUB 1500 RGB 12 CH", Kind::laser,
+              { { R::laserMode, 60 }, { R::laserPattern, 0, 0, 255, 0 }, { R::fixed, 0 }, { R::laserRotate, 0, 0, 127, 0 },
+                { R::fixed, 0 }, { R::fixed, 0 }, { R::laserX, 0, 0, 127, 0 }, { R::laserY, 0, 0, 127, 0 }, { R::laserSize, 0, 0, 63, 0 },
+                { R::fixed, 0 }, { R::fixed, 0 }, { R::laserColor, 0, 0, 255, 0 } }),
         make ("STROBE 2 CH", Kind::other, { { R::dimmer }, { R::strobe, 10 } }),
         make ("DIMMER 1 CH", Kind::other, { { R::dimmer } }),
         make ("MACHINE A FUMEE 1 CH", Kind::fog, { { R::fog } }),
@@ -204,6 +279,20 @@ juce::ValueTree Rig::toTree() const
     t.setProperty ("fogdrop", fog.beforeDrop, nullptr);
     t.setProperty ("fogdroppuff", fog.dropPuff, nullptr);
     t.appendChild (motionTree (motion, 0), nullptr);
+    auto laserTree = [] (const LaserLook& l, int look)
+    {
+        juce::ValueTree lt ("LASERLOOK");
+        lt.setProperty ("look", look, nullptr);
+        lt.setProperty ("own", l.own, nullptr);
+        lt.setProperty ("pattern", l.pattern, nullptr);
+        lt.setProperty ("colour", l.colour, nullptr);
+        lt.setProperty ("still", l.still, nullptr);
+        return lt;
+    };
+    t.appendChild (laserTree (laser, 0), nullptr);
+    for (int i = 0; i < (int) lookLaser.size(); ++i)
+        if (lookLaser[(size_t) i].own)
+            t.appendChild (laserTree (lookLaser[(size_t) i], i + 1), nullptr);
     for (int i = 0; i < (int) lookMotion.size(); ++i)
         if (lookMotion[(size_t) i].own)
             t.appendChild (motionTree (lookMotion[(size_t) i], i + 1), nullptr);
@@ -217,6 +306,13 @@ juce::ValueTree Rig::toTree() const
             juce::ValueTree ct ("CH");
             ct.setProperty ("role", roleName (c.role), nullptr);
             ct.setProperty ("value", c.value, nullptr);
+            if (c.hasRange())
+            {
+                ct.setProperty ("lo", c.lo, nullptr);
+                ct.setProperty ("hi", c.hi, nullptr);
+            }
+            if (c.steps > 0)
+                ct.setProperty ("steps", c.steps, nullptr);
             pt.appendChild (ct, nullptr);
         }
         t.appendChild (pt, nullptr);
@@ -230,6 +326,12 @@ juce::ValueTree Rig::toTree() const
         ft.setProperty ("pan", f.panCentre, nullptr);
         ft.setProperty ("tilt", f.tiltCentre, nullptr);
         ft.setProperty ("invert", f.invert, nullptr);
+        ft.setProperty ("aimpan", f.aimPan, nullptr);
+        ft.setProperty ("aimtilt", f.aimTilt, nullptr);
+        juce::String roles;
+        for (auto v : f.lookRole)
+            roles << (int) v;
+        ft.setProperty ("lookroles", roles, nullptr);
         t.appendChild (ft, nullptr);
     }
     return t;
@@ -263,7 +365,16 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             p.name = child.getProperty ("name").toString();
             p.kind = (Kind) juce::jlimit (0, (int) Kind::fog, (int) child.getProperty ("kind", 0));
             for (const auto& ct : child)
-                p.channels.push_back ({ roleFromName (ct.getProperty ("role").toString()), juce::jlimit (0, 255, (int) ct.getProperty ("value", 0)) });
+            {
+                Channel c;
+                c.role = roleFromName (ct.getProperty ("role").toString());
+                c.value = juce::jlimit (0, 255, (int) ct.getProperty ("value", 0));
+                const int lo = juce::jlimit (0, 255, (int) ct.getProperty ("lo", 0)), hi = juce::jlimit (0, 255, (int) ct.getProperty ("hi", 255));
+                c.lo = juce::jmin (lo, hi);
+                c.hi = juce::jmax (lo, hi);
+                c.steps = juce::jlimit (0, 256, (int) ct.getProperty ("steps", 0));
+                p.channels.push_back (c);
+            }
             if (p.name.isNotEmpty() && ! p.channels.empty())
                 r.customProfiles.push_back (p);
         }
@@ -278,6 +389,22 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             else if (look >= 1 && look <= (int) r.lookMotion.size())
                 r.lookMotion[(size_t) look - 1] = motionFromTree (child);
         }
+        else if (child.hasType ("LASERLOOK"))
+        {
+            LaserLook l;
+            l.own = (bool) child.getProperty ("own", false);
+            l.pattern = juce::jlimit (LaserLook::offPattern, LaserLook::maxPatterns, (int) child.getProperty ("pattern", 0));
+            l.colour = juce::jlimit (0, LaserLook::numColours, (int) child.getProperty ("colour", 0));
+            l.still = (bool) child.getProperty ("still", false);
+            const int look = (int) child.getProperty ("look", 0);
+            if (look == 0)
+            {
+                r.laser = l;
+                r.laser.own = false;
+            }
+            else if (look >= 1 && look <= (int) r.lookLaser.size())
+                r.lookLaser[(size_t) look - 1] = l;
+        }
         else if (child.hasType ("FIXTURE"))
         {
             Fixture f;
@@ -287,6 +414,11 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             f.panCentre = juce::jlimit (0.0f, 1.0f, (float) child.getProperty ("pan", 0.5f));
             f.tiltCentre = juce::jlimit (0.0f, 1.0f, (float) child.getProperty ("tilt", 0.35f));
             f.invert = (bool) child.getProperty ("invert", false);
+            f.aimPan = juce::jlimit (0.0f, 1.0f, (float) child.getProperty ("aimpan", f.panCentre));
+            f.aimTilt = juce::jlimit (0.0f, 1.0f, (float) child.getProperty ("aimtilt", f.tiltCentre));
+            const auto roles = child.getProperty ("lookroles").toString();
+            for (int i = 0; i < (int) f.lookRole.size() && i < roles.length(); ++i)
+                f.lookRole[(size_t) i] = (uint8_t) juce::jlimit (0, (int) numFixtureRoles - 1, (int) (roles[i] - '0'));
             r.fixtures.push_back (f);
         }
     }
@@ -428,9 +560,13 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     calmLevel += ((0.25f + 0.6f * energy) - calmLevel) * (float) std::min (1.0, dt / 1.5);
 
     // Appareils éclairants (pour le chenillard) : PAR, lyres, autres
+    // Rôle de chaque appareil dans le LOOK actif : ceux qui sont fixes sur leur cible ou éteints sortent du chenillard
+    const bool lookOn = in.look >= 1 && in.look <= Rig::numLooks;
+    auto roleOf = [&] (const Fixture& f) { return lookOn ? (int) f.lookRole[(size_t) in.look - 1] : (int) roleFollow; };
+    const LaserLook& laserLook = rig.laserFor (in.look);
     int numLit = 0, numHeads = 0;
     for (const auto& f : rig.fixtures)
-        if (auto* p = rig.findProfile (f.profile); p != nullptr && p->kind != Kind::laser && p->kind != Kind::fog)
+        if (auto* p = rig.findProfile (f.profile); p != nullptr && p->kind != Kind::laser && p->kind != Kind::fog && roleOf (f) == roleFollow)
         {
             ++numLit;
             numHeads += p->has (Role::pan) || p->has (Role::tilt) ? 1 : 0;
@@ -451,7 +587,8 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         view.kind = profile->kind;
         view.numChannels = (int) profile->channels.size();
         const bool testing = testFixture == (int) fi;
-        const int index = profile->kind == Kind::laser || profile->kind == Kind::fog ? 0 : litIndex++;
+        const int role = profile->kind == Kind::fog ? (int) roleFollow : roleOf (fx);
+        const int index = profile->kind == Kind::laser || profile->kind == Kind::fog || role != roleFollow ? 0 : litIndex++;
         const bool mirror = fx.invert != (index % 2 == 1);
 
         // Couleur et niveau selon l'ambiance
@@ -513,7 +650,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         double phase = b / (double) juce::jmax (1.0f, motion.beats);
         if (motion.spread && isHead && numHeads > 1)
             phase += (double) headIndex / (double) numHeads;
-        if (isHead)
+        if (isHead && role == roleFollow)
             ++headIndex;
         const auto angle = (float) (std::fmod (phase, 1.0) * juce::MathConstants<double>::twoPi);
         switch (motion.move)
@@ -564,24 +701,76 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             pan = 2.0f * fx.panCentre - pan;
         pan = juce::jlimit (0.0f, 1.0f, pan);
         tilt = juce::jlimit (0.0f, 1.0f, tilt);
-        const int gobo = (int) ((bar / 8 + dropCount) % 8);
+        int gobo = (int) ((bar / 8 + dropCount) % 8);
+        bool openWhite = false; // roue de couleurs sur blanc (position 0)
 
-        // Lasers : allumés quand ça joue (jamais en CALME, ni pendant un blackout)
-        const bool laserOn = rig.lasers && style != Style::calm && ! noKick;
-        const int pattern = (int) ((bar / 4 + dropCount) % 16);
-        const float laserX = 0.5f + 0.3f * rig.movement * (float) std::sin (b / 16.0 * juce::MathConstants<double>::twoPi);
-        const float laserY = 0.5f + 0.2f * rig.movement * (float) std::sin (b / 8.0 * juce::MathConstants<double>::twoPi);
-        const float laserSize = 0.45f + 0.4f * kickPulse;
-        const float laserRotate = (float) std::fmod (b / 16.0, 1.0);
+        // Lasers : allumés quand ça joue (jamais en CALME, ni pendant un blackout), sauf un motif choisi
+        // (général ou LOOK) : allumé tant que LASERS est autorisé ; ÉTEINT : jamais
+        const auto* patternChannel = [&]() -> const Channel*
+        {
+            for (const auto& c : profile->channels)
+                if (c.role == Role::laserPattern)
+                    return &c;
+            return nullptr;
+        }();
+        const int numPatterns = patternChannel != nullptr ? patternChannel->numSteps (16) : 16;
+        const bool pickedPattern = laserLook.pattern > 0;
+        bool laserOn = rig.lasers && laserLook.pattern != LaserLook::offPattern && (pickedPattern || (style != Style::calm && ! noKick));
+        const int pattern = pickedPattern ? (laserLook.pattern - 1) % numPatterns : (int) ((bar / 4 + dropCount) % numPatterns);
+        float laserX = 0.5f + 0.3f * rig.movement * (float) std::sin (b / 16.0 * juce::MathConstants<double>::twoPi);
+        float laserY = 0.5f + 0.2f * rig.movement * (float) std::sin (b / 8.0 * juce::MathConstants<double>::twoPi);
+        float laserSize = 0.45f + 0.4f * kickPulse;
+        float laserRotate = (float) std::fmod (b / 16.0, 1.0);
+        if (laserLook.still)
+        {
+            laserX = laserY = 0.5f;
+            laserSize = 0.6f;
+            laserRotate = 0.0f;
+        }
+        if (laserLook.colour > 0 && profile->kind == Kind::laser)
+            colour = juce::Colour::fromHSV ((float) (laserLook.colour - 1) / (float) LaserLook::numColours, 0.9f, 1.0f, 1.0f);
+
+        // LOOK : appareil fixe sur sa cible (la boule à facettes...) en blanc plein, ou éteint
+        if (role == roleAim)
+        {
+            pan = fx.aimPan;
+            tilt = fx.aimTilt;
+            colour = juce::Colours::white;
+            level = juce::jlimit (0.0f, 1.0f, rig.master * in.fade);
+            strobing = false;
+            gobo = 0;
+            openWhite = true;
+            if (profile->kind == Kind::laser)
+            {
+                // Laser « fixe » : toujours allumé (si LASERS est autorisé), figé au centre
+                laserOn = rig.lasers && laserLook.pattern != LaserLook::offPattern;
+                laserX = laserY = 0.5f;
+                laserSize = 0.6f;
+                laserRotate = 0.0f;
+                if (laserLook.colour > 0)
+                    colour = juce::Colour::fromHSV ((float) (laserLook.colour - 1) / (float) LaserLook::numColours, 0.9f, 1.0f, 1.0f);
+            }
+        }
+        else if (role == roleOff)
+        {
+            level = 0.0f;
+            strobing = false;
+            laserOn = false;
+        }
 
         if (testing)
         {
             // Test : blanc plein qui clignote (on repère l'appareil), lyre au centre, laser allumé
             colour = juce::Colours::white;
-            level = std::fmod (now, 1.0) < 0.6 ? 1.0f : 0.25f;
-            pan = fx.panCentre;
-            tilt = fx.tiltCentre;
+            level = testAim ? 1.0f : (std::fmod (now, 1.0) < 0.6 ? 1.0f : 0.25f);
+            pan = testAim ? fx.aimPan : fx.panCentre;
+            tilt = testAim ? fx.aimTilt : fx.tiltCentre;
             strobing = false;
+            if (testAim)
+            {
+                gobo = 0;
+                openWhite = true;
+            }
         }
         if (in.blackout && ! testing)
         {
@@ -624,7 +813,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             switch (def.role)
             {
                 case Role::fixed: v = (uint8_t) def.value; break;
-                case Role::dimmer: v = byteOf (level); break;
+                case Role::dimmer: v = def.hasRange() ? (level > 0.0f ? def.scaled (level) : 0) : byteOf (level); break;
                 case Role::red: v = byteOf (r * scale); break;
                 case Role::green: v = byteOf (g * scale); break;
                 case Role::blue: v = byteOf (bl * scale); break;
@@ -637,15 +826,29 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 case Role::tilt: v = (uint8_t) (tilt16 >> 8); break;
                 case Role::tiltFine: v = (uint8_t) (tilt16 & 0xff); break;
                 case Role::moveSpeed: v = (uint8_t) def.value; break;
-                case Role::colorWheel: v = wheelStep (1 + (int) std::floor (colour.getHue() * 7.0f), def.value); break;
-                case Role::gobo: v = wheelStep (gobo, def.value); break;
+                case Role::colorWheel:
+                {
+                    // Position 0 = blanc ; les autres suivent la teinte. Plage / positions du profil si elles sont données.
+                    const int n = def.numSteps (8);
+                    const int pos = openWhite ? 0 : 1 + (int) std::floor (colour.getHue() * (float) (n - 1));
+                    v = def.hasRange() || def.steps > 0 ? def.step (pos, 8) : wheelStep (pos, def.value);
+                    break;
+                }
+                case Role::gobo: v = def.hasRange() || def.steps > 0 ? def.step (gobo, 8) : wheelStep (gobo, def.value); break;
                 case Role::laserMode: v = laserActive ? (uint8_t) def.value : 0; break;
-                case Role::laserPattern: v = laserActive ? (uint8_t) (testing ? 8 : pattern * 16 + 8) : 0; break;
-                case Role::laserSize: v = byteOf (laserSize); break;
-                case Role::laserX: v = byteOf (laserX); break;
-                case Role::laserY: v = byteOf (laserY); break;
-                case Role::laserRotate: v = byteOf (laserRotate); break;
-                case Role::laserColor: v = wheelStep ((int) std::floor (colour.getHue() * 8.0f), def.value); break;
+                case Role::laserPattern: v = laserActive ? def.step (testing ? 0 : pattern, 16) : 0; break;
+                case Role::laserSize: v = def.scaled (laserSize); break;
+                case Role::laserX: v = def.scaled (laserX); break;
+                case Role::laserY: v = def.scaled (laserY); break;
+                case Role::laserRotate: v = def.scaled (laserRotate); break;
+                case Role::laserColor:
+                {
+                    // COULEUR choisie (général ou LOOK) : cette position ; sinon la teinte de la palette
+                    const int n = def.numSteps (8);
+                    const int pos = laserLook.colour > 0 ? laserLook.colour - 1 : (int) std::floor (colour.getHue() * (float) n);
+                    v = def.hasRange() || def.steps > 0 ? def.step (pos, 8) : wheelStep (pos, def.value);
+                    break;
+                }
                 case Role::fog: v = byteOf (testing ? 0.5f : fogOut); break;
                 case Role::fan: v = (testing || fogOut > 0.0f) ? (uint8_t) def.value : 0; break;
                 case Role::numRoles: break;

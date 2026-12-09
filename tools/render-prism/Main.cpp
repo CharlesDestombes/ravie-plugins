@@ -1581,6 +1581,125 @@ int main (int argc, char* argv[])
             rig.customProfiles.clear();
         }
 
+        // Scène composée dans un LOOK : LYRE 1 fixe sur sa CIBLE (boule à facettes) en blanc plein, LYRE 2 suit,
+        // PAR 2 éteint ; laser du look : MOTIF 7, COULEUR 3, FIGÉ, allumé même en CALME ; LOOK 6 : laser ÉTEINT
+        {
+            Rig m = rig;
+            m.style = Style::pulse;
+            m.movement = 1.0f;
+            m.motion = {};
+            m.motion.move = Move::circle;
+            m.fixtures[2].aimPan = 0.8f;
+            m.fixtures[2].aimTilt = 0.2f;
+            m.fixtures[2].lookRole[4] = roleAim;
+            m.fixtures[1].lookRole[4] = roleOff;
+            auto& l5 = m.lookLaser[4];
+            l5.own = true;
+            l5.pattern = 7;
+            l5.colour = 3;
+            l5.still = true;
+            m.lookLaser[5].own = true;
+            m.lookLaser[5].pattern = LaserLook::offPattern;
+            Engine e;
+            in.look = 5;
+            in.blackout = false;
+            in.strobe = false;
+            bool aimOk = true, parOff = true, laserOk = true;
+            float pan2Min = 1.0f, pan2Max = 0.0f;
+            play (e, m, in, 4.0, 140.0 / 60.0, 200.0, [&] (const auto& u, const auto& views, double)
+            {
+                // LYRE 1 à l'adresse 20 : PAN 1, DIMMER 6, ROUE 8, GOBO 9 ; PAR 2 : 8-10 ; laser à 50 : mode, motif, taille, X, Y, rotation, couleur
+                aimOk = aimOk && std::abs (views[2].pan - 0.8f) < 1e-4f && std::abs (views[2].tilt - 0.2f) < 1e-4f && u[24] == 255
+                        && u[26] == 4 && u[27] == 4 && u[25] == 0;
+                parOff = parOff && u[7] == 0 && u[8] == 0 && u[9] == 0;
+                laserOk = laserOk && u[49] == 200 && u[50] == 6 * 16 + 8 && u[52] == 128 && u[53] == 128 && u[54] == 0 && u[55] == 2 * 32 + 4;
+                pan2Min = std::min (pan2Min, views[3].pan);
+                pan2Max = std::max (pan2Max, views[3].pan);
+            });
+            // CALME (plus de kick) : le motif choisi reste allumé
+            m.style = Style::calm;
+            bool calmOn = true;
+            play (e, m, in, 1.0, 0.0, 210.0, [&] (const auto& u, const auto&, double) { calmOn = calmOn && u[49] == 200; });
+            m.style = Style::pulse;
+            in.look = 6;
+            bool off6 = true;
+            play (e, m, in, 2.0, 140.0 / 60.0, 220.0, [&] (const auto& u, const auto&, double) { off6 = off6 && u[49] == 0 && u[50] == 0; });
+            // VISER : la lyre en test va sur sa cible, blanc fixe
+            in.look = 0;
+            e.testFixture = 2;
+            e.testAim = true;
+            bool viser = true;
+            play (e, m, in, 2.0, 140.0 / 60.0, 230.0, [&] (const auto& u, const auto& views, double)
+            {
+                viser = viser && std::abs (views[2].pan - 0.8f) < 1e-4f && u[24] == 255;
+            });
+            e.testFixture = -1;
+            e.testAim = false;
+            const Rig back = Rig::fromTree (m.toTree());
+            const bool saved = back.fixtures[2].lookRole == m.fixtures[2].lookRole && back.fixtures[1].lookRole == m.fixtures[1].lookRole
+                               && std::abs (back.fixtures[2].aimPan - 0.8f) < 1e-5f && back.lookLaser[4] == m.lookLaser[4]
+                               && back.lookLaser[5] == m.lookLaser[5] && ! back.lookLaser[0].own && back.toTree().isEquivalentTo (m.toTree());
+            check (aimOk && parOff && laserOk && pan2Max - pan2Min > 0.3f && calmOn && off6 && viser && saved,
+                   "LOOK compose : lyre fixe sur la boule (blanc, gobo ouvert), autre lyre libre, PAR eteint, laser MOTIF 7 / COULEUR 3 / FIGE "
+                   "(meme en CALME), laser ETEINT au LOOK 6, VISER, sauvegarde");
+        }
+
+        // Profil du laser BoomToneDJ KUB 1500 RGB : plages respectées (X / Y / rotation 0-127, taille 0-63, mode DMX 60) ;
+        // éditeur de profils : plages et nombre de positions écrits et relus
+        {
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 12 CH", 100 });
+            k.movement = 1.0f;
+            k.style = Style::pulse;
+            Engine e;
+            in.look = 0;
+            int maxX = 0, maxRot = 0, maxSize = 0, minX = 255, patterns = 0, lastPattern = -1;
+            bool mode = true, idle = true;
+            int onFrames = 0;
+            play (e, k, in, 40.0, 140.0 / 60.0, 300.0, [&] (const auto& u, const auto&, double)
+            {
+                // (éteint tant qu'aucun kick n'est arrivé)
+                mode = mode && (u[99] == 60 || u[99] == 0);
+                onFrames += u[99] == 60 ? 1 : 0;
+                idle = idle && u[101] == 0 && u[103] == 0 && u[104] == 0 && u[108] == 0 && u[109] == 0; // CH3, 5, 6, 10, 11 à 0
+                maxX = std::max ({ maxX, (int) u[105], (int) u[106] });
+                minX = std::min (minX, (int) u[105]);
+                maxRot = std::max (maxRot, (int) u[102]);
+                maxSize = std::max (maxSize, (int) u[107]);
+                if (u[100] != lastPattern)
+                {
+                    lastPattern = u[100];
+                    ++patterns;
+                }
+            });
+            bool parse = true;
+            for (auto* text : { "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
+            {
+                Channel c;
+                parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
+            }
+            Channel c;
+            parse = parse && parseChannel ("laser motif 0-255 /32", c) && c.role == Role::laserPattern && c.lo == 0 && c.hi == 255 && c.steps == 32
+                    && c.step (1, 16) == 12 && ! parseChannel ("LAZER 0-127", c);
+            Profile pr;
+            pr.name = "KUB PERSO";
+            pr.kind = Kind::laser;
+            pr.channels = { { Role::laserMode, 60 }, { Role::laserPattern, 0, 0, 255, 32 }, { Role::laserX, 0, 0, 127, 0 } };
+            k.customProfiles.push_back (pr);
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool rangesSaved = kb.customProfiles.size() == 1 && kb.customProfiles[0].channels[1].steps == 32
+                                     && kb.customProfiles[0].channels[2].hi == 127 && kb.toTree().isEquivalentTo (k.toTree());
+            mode = mode && onFrames > 1500;
+            check (mode && idle && maxX <= 127 && minX < 64 && maxX > 64 && maxRot <= 127 && maxSize <= 63 && patterns >= 3 && parse && rangesSaved,
+                   "laser KUB 1500 RGB : X/Y <= " + juce::String (maxX) + ", rotation <= " + juce::String (maxRot) + ", taille <= "
+                       + juce::String (maxSize) + ", " + juce::String (patterns) + " motifs ; plages des profils"
+                       + (mode && idle && parse && rangesSaved ? juce::String() : " (mode " + juce::String ((int) mode) + " repos " + juce::String ((int) idle)
+                                                                                     + " lecture " + juce::String ((int) parse) + " sauvegarde " + juce::String ((int) rangesSaved) + ")"));
+        }
+
+        // Scène LASERS : la FIGURE fait partie des looks
+        check (PrismAudioProcessor::lookIndex ("laserfig") >= 0, "FIGURE de la scene LASERS memorisee dans les looks");
+
        #if JUCE_LINUX
         // Envoi réel : port série simulé (pseudo-terminal), on relit les trames comme le boîtier
         {

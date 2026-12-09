@@ -89,6 +89,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     // Passage d'un look / d'une scène à l'autre : coupe nette, fondus calés sur le tempo, volet, iris, éclair blanc
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "transition", 1 }, "Transition",
                                                         StringArray { "COUPE", "FONDU TEMPS", "FONDU MESURE", "VOLET", "IRIS", "FLASH" }, 1));
+    // Scène LASERS : figure choisie (AUTO = change à chaque phrase de 16 temps et au drop)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "laserfig", 1 }, "Laser Figure",
+                                                        StringArray { "AUTO", "ÉVENTAIL"_fr, "4 TÊTES"_fr, "CROISEMENT", "NAPPE", "TUNNEL" }, 0));
     return layout;
 }
 
@@ -97,7 +100,7 @@ const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProc
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
     "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc",
-    "transition"
+    "transition", "laserfig"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()

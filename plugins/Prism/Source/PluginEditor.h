@@ -205,6 +205,7 @@ private:
     ravie::ui::Toggle textOverToggle;
     juce::ComboBox lineBox;
     ravie::ui::Choice bounceChoice; // BOUNCE : logo, texte ou image qui rebondit
+    ravie::ui::Choice laserFigChoice; // LASERS : figure choisie ou AUTO
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lineAttachment;
 
     // Looks (+ banque affichée) et aperçu du look suivant (Prism Live)
