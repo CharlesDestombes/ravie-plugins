@@ -169,7 +169,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
 2. **RÉGLAGES... > TÉLÉPHONE**, puis **ACTIVER LA TÉLÉCOMMANDE**. Le code à 4 chiffres s'affiche en grand à côté du QR code. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
-3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s). Dernière rangée : **BOULE** (lyres sur la boule, appui = marche / arrêt), **LASER** (le coupe / le relance), **FLASH G** et **FLASH D** (tant que le doigt reste appuyé).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre. Après 5 codes faux, le téléphone qui essaie est bloqué 1 minute (puis 2, 4...) : impossible de deviner le code au hasard sur le wifi d'un club. Après un NOUVEAU CODE, l'ancienne page affiche « CODE REFUSE » : rescanne le QR code.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
@@ -235,7 +235,10 @@ Tant qu'aucun appareil n'est ajouté, la page affiche un accueil avec **AJOUTER 
    - **STROBE 10** indique où commence la plage strobe.
    - **LASER MODE 200** est la valeur qui allume le laser en mode DMX.
    - Une **plage** limite un canal à ce que dit le manuel : **LASER X 0-127** (sur beaucoup de lasers, 128-255 lance un mouvement automatique), **LASER TAILLE 0-63**. Pour **LASER MOTIF**, **LASER COULEUR**, **ROUE COULEURS** et **GOBO**, **/N** donne le nombre de positions dans la plage : **LASER MOTIF 0-255 /32** = 32 motifs répartis de 0 à 255. Sans /N : 16 motifs, 8 couleurs, 8 gobos.
-   - **Laser BoomToneDJ KUB 1500 RGB** : profil fourni **LASER BOOMTONE KUB 1500 RGB 12 CH** (mode DMX : interrupteur 10 sur ON, adresse sur les interrupteurs 1 à 9). D'après le manuel (p. 9-10) : CH1 mode (60 = DMX), CH2 motifs groupe A, CH3 motifs groupe B (laissé à 0), CH4 rotation (0-127), CH5 et CH6 rotations gauche/droite et haut/bas (laissées à 0), CH7 et CH8 position (0-127), CH9 taille (0-63), CH10 dessin progressif et CH11 balayage/points (laissés à 0), CH12 couleur. Le manuel en ligne est mal lisible : avec **TESTER** et le tableau UNIVERS DMX, vérifie chaque canal ; si un canal ne fait pas ce qui est écrit, **PROFILS... > NOUVEAU (COPIE)...** depuis ce profil et corrige la ligne (par exemple **LASER COULEUR 0-255 /7** si ton laser a 7 couleurs, ou **FIXE 0** remplacé par **LASER MOTIF 0-255** sur CH3 pour essayer le groupe B). Il prend 12 canaux : laisse 12 adresses libres après lui (sinon l'adresse passe en rouge).
+   - **REPOS=n** sur un canal STROBE : la valeur envoyée hors strobe, pour les appareils dont l'obturateur est fermé à 0 (ex. **STROBE 16-255 REPOS=11**).
+   - **AUTO=n SON=n** sur le canal LASER MODE : les valeurs des programmes intégrés du laser (voir la ligne LASER, PILOTE).
+   - **IMPORTER...** (page PROFILS) : un fichier d'appareil **QLC+ (.qxf)**. Sur **open-fixture-library.org**, cherche ton appareil puis *Download* > *QLC+ 4.12* : Prism crée un profil par mode (intensité, couleurs, pan / tilt, roues, strobe et obturateur, vitesse, fumée reconnus ; le reste à FIXE). Vérifie ensuite chaque canal avec le manuel, comme pour un profil fait à la main.
+   - **Laser BoomToneDJ KUB 1500 RGB** : profil fourni **LASER BOOMTONE KUB 1500 RGB 12 CH** (mode DMX : interrupteur 10 sur ON, adresse sur les interrupteurs 1 à 9). D'après le manuel (p. 9-10) : CH1 mode (60 = DMX), CH2 motifs groupe A, CH3 motifs groupe B (laissé à 0), CH4 rotation (0-127), CH5 et CH6 rotations gauche/droite et haut/bas (laissées à 0), CH7 et CH8 position (0-127), CH9 taille (0-63), CH10 dessin progressif et CH11 balayage/points (laissés à 0), CH12 couleur. Programmes intégrés : **AUTO=105** (animation automatique), **SON=190** (animation au son). Le manuel en ligne est mal lisible : avec **TESTER** et le tableau UNIVERS DMX, vérifie chaque canal ; si un canal ne fait pas ce qui est écrit, **PROFILS... > NOUVEAU (COPIE)...** depuis ce profil et corrige la ligne (par exemple **LASER COULEUR 0-255 /7** si ton laser a 7 couleurs, ou **FIXE 0** remplacé par **LASER MOTIF 0-255** sur CH3 pour essayer le groupe B). Il prend 12 canaux : laisse 12 adresses libres après lui (sinon l'adresse passe en rouge).
    - Les valeurs des profils fournis sont génériques. Vérifie dans le manuel de chaque appareil le **canal strobe**, la **roue de couleurs**, les **gobos** et le **mode DMX du laser**, et adapte le profil si besoin.
 
 Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque canal : c'est l'outil idéal pour vérifier qu'un appareil reçoit bien ce qu'on attend.
@@ -244,7 +247,8 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 
 - **AMBIANCE** :
   - **AUTO** alterne PULSE et CHASE toutes les 8 mesures, avec STROBE DROP sur les drops et CALME sans kick ;
-  - on peut aussi forcer PULSE, CHASE, STROBE DROP ou CALME.
+  - on peut aussi forcer PULSE, CHASE, STROBE DROP, CALME ou **GAUCHE-DROITE** : les groupes GAUCHE et DROITE s'allument chacun leur tour, un temps sur deux, aux 2 couleurs de la palette (les autres groupes pulsent ; sans groupes, un appareil sur deux).
+- **Fondu entre looks** : quand on change de look, les lumières (position des lyres, couleurs, niveaux) suivent la **TRANSITION** du look : FONDU TEMPS, VOLET et IRIS en un temps, FONDU MESURE en une mesure, COUPE et FLASH tout de suite. Au drop, toujours une coupe nette.
 - **PAR LOOK** : une ambiance propre à chaque LOOK des visuels (« = » : l'ambiance générale).
 - **MASTER** : niveau général. **LASERS** et **STROBE** autorisent ou interdisent ces effets.
 - **BLACKOUT (B)** éteint tout immédiatement. Les lyres gardent leur position.
@@ -272,11 +276,18 @@ Exemple : une lyre bloquée sur la boule à facettes, l'autre qui continue de bo
 1. Mémorise d'abord le look dans la fenêtre principale (clic sur un look vide), par exemple la scène **LASERS** avec la figure **CROISEMENT**.
 2. Page Lumières, ligne **LYRES** : choisis **LOOK 1** dans la première liste. Les lignes LASER et DANS LE LOOK règlent alors ce look-là (la ligne suit le look actif pendant le set).
 3. Dans **APPAREILS**, sélectionne la lyre qui doit viser la boule :
-   - **DANS LOOK 1** : **FIXE SUR LA CIBLE** ;
-   - **CIBLE** : allume **VISER** (la lyre va sur sa cible, en blanc fixe), règle **PAN** et **TILT** jusqu'à ce que le faisceau tombe sur la boule, puis éteins VISER. La cible est propre à chaque lyre et sert dans tous les looks.
+   - **DANS LOOK 1** : **FIXE SUR LA CIBLE**, et à droite la cible **BOULE** (ou DJ, PISTE, PLAFOND) ;
+   - **SUR LA CIBLE** : sa couleur (BLANC, une des 3 couleurs de la palette, ou ROUGE, ORANGE, JAUNE, VERT, CYAN, BLEU, VIOLET) et son NIVEAU ;
+   - **CIBLE** : allume **VISER** (la lyre va sur la cible choisie, en blanc fixe), règle **PAN** et **TILT** jusqu'à ce que le faisceau tombe dessus, puis éteins VISER. Chaque lyre a sa propre position pour chacune des 4 cibles, qui sert dans tous les looks ;
+   - **TOUR DES CIBLES** (au lieu de FIXE) : la lyre passe d'une cible réglée à l'autre, une par mesure.
 4. Les autres appareils : **SUIT LE LOOK** (ambiance et trajectoire habituelles) ou **ÉTEINT** (ils restent noirs dans ce look, par exemple les PAR pour ne garder que la boule).
-5. Ligne **LASER** (pour ce look) : **MOTIF n** (toujours ce motif, même en ambiance CALME), **AUTO** (change toutes les 4 mesures et au drop, éteint en CALME) ou **ÉTEINT** ; **COULEUR n** (la n-ième couleur du canal LASER COULEUR de ton laser) ou **COULEUR AUTO** (la palette) ; **FIGÉ** : au centre, sans rotation ni balancement. **= GÉNÉRAL** remet le réglage général.
-6. Lance le look : la lyre file sur la boule et y reste en blanc plein, même au drop et au strobe (seul BLACKOUT l'éteint) ; le laser prend son motif.
+5. **GROUPE** : range les appareils en GAUCHE, DROITE, CENTRE ou FOND. **COPIER AU GROUPE** recopie le réglage DANS LE LOOK (de tous les looks) et la SÉCURITÉ de l'appareil choisi aux autres appareils de son groupe.
+6. Ligne **LASER** (pour ce look) : **MOTIF n** (toujours ce motif, même en ambiance CALME), **AUTO** (change toutes les 4 mesures et au drop, éteint en CALME) ou **ÉTEINT** ; **COULEUR n** (la n-ième couleur du canal LASER COULEUR de ton laser) ou **COULEUR AUTO** (la palette) ; **FIGÉ** : au centre, sans rotation ni balancement ; **PILOTE** : **PILOTÉ PAR PRISM**, ou les programmes intégrés du laser **AUTO DU LASER** / **SON DU LASER** (il fait ses propres animations, Prism l'allume et l'éteint seulement). **= GÉNÉRAL** remet le réglage général.
+7. Lance le look : la lyre file sur la boule (en fondu si la TRANSITION du look est un fondu) et y reste, même au drop et au strobe (seul BLACKOUT l'éteint) ; le laser prend son motif ou son programme.
+
+### 6.5 ter Sécurité public
+
+Ligne **SÉCURITÉ** de chaque appareil : **MIN** et **MAX** bornent le tilt d'une lyre, ou la position haut / bas d'un laser (SÉCURITÉ Y). Rien ne peut sortir de ces bornes : ni les trajectoires, ni les cibles, ni le test, ni VISER. Avec TESTER et VISER, cherche la valeur à partir de laquelle le faisceau arriverait à hauteur des yeux de la piste et mets la borne juste avant, avec de la marge pour un laser (la borne s'applique au centre du motif, pas à ses bords). Un laser ne doit jamais balayer le public.
 
 Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks qui n'ont pas le leur.
 
@@ -298,7 +309,7 @@ Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
-   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B.
+   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B, LYRES SUR LA BOULE (MAINTENU), LASER COUPÉ / RELANCÉ, FLASH GAUCHE / DROITE / CENTRE / FOND (MAINTENU).
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
    - **NOTES NON APPRISES = SCENES** (en haut de la page, éteint par défaut) : allumé, une note qui n'est apprise nulle part choisit une scène, comme dans Ableton (C à G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour au réglage). Laisse-le éteint avec un contrôleur DJ : ses boutons (play, cue, hot cues) envoient aussi des notes. Choisir un LOOK reprend toujours la main sur une scène imposée par une note.
@@ -306,7 +317,10 @@ Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks
    - **STROBE** n'agit que tant que le pad est tenu (3 éclairs par seconde au plus avec FLASH SAFE) ;
    - **BLACKOUT** s'allume au premier appui et s'éteint au second ;
    - un **LOOK** vide est ignoré ;
-   - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés.
+   - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés ;
+   - **LYRES SUR LA BOULE** : tant que le pad est tenu, toutes les lyres vont sur leur cible BOULE en blanc plein, puis reviennent au look ;
+   - **LASER COUPÉ / RELANCÉ** : un appui coupe le laser, le suivant le relance ;
+   - **FLASH GAUCHE / DROITE...** : tant que le pad est tenu, les appareils de ce groupe passent en blanc plein (pas d'éclairs : FLASH SAFE respecté).
 5. Quand tu frappes un pad, le bouton MIDI... affiche l'action reçue pendant un instant.
 
 ### 7.1 Mode Launchpad S (sans rien apprendre)
@@ -317,12 +331,12 @@ Branche le **Novation Launchpad S** (marche aussi avec le Launchpad et le Launch
 |---|---|
 | 1 | LOOKS 1 à 8, aux couleurs de leur palette (le look actif brille fort, vide = éteint) |
 | 2 | LOOKS 9 à 16 |
-| 3 | LOOK OFF, LOOK PRECEDENT, LOOK SUIVANT, -, -, -, SETLIST PRECEDENT, SETLIST SUIVANT |
+| 3 | LOOK OFF, LOOK PRECEDENT, LOOK SUIVANT, LYRES SUR LA BOULE (tenu), LASER COUPÉ / RELANCÉ (rouge qui clignote = coupé), -, SETLIST PRECEDENT, SETLIST SUIVANT |
 | 4 | Scènes TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE |
 | 5 | Scènes RETRO, TEXT, FRACTAL, BOUNCE, RUBANS, FAISCEAUX, AUTO |
 | 6 | Les 7 palettes, puis TEXTE par-dessus |
 | 7 | Les 6 transitions (COUPE, FONDU TEMPS, FONDU MESURE, VOLET, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
-| 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1 |
+| 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1, FLASH GAUCHE (tenu), FLASH DROITE (tenu) |
 | Ronds du haut | Les 4 temps de la mesure (le 1 en rouge), puis DROP PRET qui clignote pendant le break (appui = drop) |
 | Ronds de droite | INTENSITY comme un fader : en haut 100 %, en bas 12 % |
 
@@ -379,6 +393,13 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
 - [ ] Scène composée (6.5 bis) : VISER amène la lyre sur la boule ; dans le look, elle y reste en blanc fixe pendant que l'autre lyre bouge ; un PAR sur ÉTEINT reste noir ; le laser garde le MOTIF choisi, sa COULEUR, et reste allumé quand la musique s'arrête (CALME). Un autre look sans réglage propre retrouve le laser AUTO.
 - [ ] Laser KUB 1500 RGB : avec le profil fourni, TESTER l'allume ; dans le tableau UNIVERS DMX, CH1 = 60, les positions (CH7, CH8) ne dépassent jamais 127. Chaque MOTIF et chaque COULEUR choisis donnent bien un motif / une couleur différents sur le laser (sinon, ajuste /N dans une copie du profil).
+- [ ] Sécurité : MIN réglé sur une lyre en trajectoire VAGUE ample : elle ne descend plus sous la borne, même en VISER sur une cible plus basse ; même chose pour le laser (SÉCURITÉ Y).
+- [ ] Programmes du KUB : PILOTE = AUTO DU LASER puis SON DU LASER dans un look : il fait ses propres animations ; retour à PILOTÉ PAR PRISM : il reprend le motif choisi.
+- [ ] Fondus : deux looks avec la lyre sur des cibles différentes, TRANSITION FONDU MESURE : elle glisse de l'une à l'autre en une mesure ; COUPE : elle saute.
+- [ ] Cibles : BOULE, DJ et PISTE réglées avec VISER ; un look en TOUR DES CIBLES passe de l'une à l'autre à chaque mesure ; couleur VIOLET à 40 % sur la boule.
+- [ ] Groupes : PAR de gauche en GAUCHE, de droite en DROITE, ambiance GAUCHE-DROITE : ça alterne à chaque temps. COPIER AU GROUPE recopie bien le réglage.
+- [ ] À la main : pads LYRES SUR LA BOULE (tenu), LASER coupé / relancé, FLASH GAUCHE (tenu), au Launchpad (rangées 3 et 8) et au téléphone (BOULE, LASER, FLASH G / D).
+- [ ] Import : un fichier .qxf téléchargé sur open-fixture-library.org (un de tes appareils) : les profils apparaissent, l'appareil réagit comme prévu (TESTER).
 - [ ] Scène LASERS à l'écran : figure CROISEMENT mémorisée dans un look, elle reste pendant plusieurs phrases ; retour en AUTO : elle change toutes les 4 mesures.
 
 **Setlist et mode SCENE**

@@ -444,6 +444,12 @@ juce::String PrismAudioProcessor::midiActionName (int action)
     {
         case midiFog: return "FUMÉE (MAINTENU)"_fr;
         case midiBankToggle: return "BANQUE A / B";
+        case midiAimAll: return "LYRES SUR LA BOULE (MAINTENU)";
+        case midiLaserKill: return "LASER COUPÉ / RELANCÉ"_fr;
+        case midiFlashGroup1: return "FLASH GAUCHE (MAINTENU)";
+        case midiFlashGroup1 + 1: return "FLASH DROITE (MAINTENU)";
+        case midiFlashGroup1 + 2: return "FLASH CENTRE (MAINTENU)";
+        case midiFlashGroup1 + 3: return "FLASH FOND (MAINTENU)";
         case midiLookOff: return "LOOK OFF";
         case midiLookNext: return "LOOK SUIVANT";
         case midiLookPrev: return "LOOK PRÉCÉDENT"_fr;
@@ -532,6 +538,26 @@ bool PrismAudioProcessor::handleLiveMidi (const juce::MidiMessage& m, int sample
 
 void PrismAudioProcessor::runMidiAction (int action, bool pressed)
 {
+    // Lumières à la main tenues : actives tant que le pad est enfoncé
+    if (action == midiAimAll || (action >= midiFlashGroup1 && action < midiFlashGroup1 + 4))
+    {
+        if (action == midiAimAll)
+            aimHeld.store (pressed);
+        else
+        {
+            const int bit = 1 << (action - midiFlashGroup1);
+            if (pressed)
+                groupFlashHeld.fetch_or (bit);
+            else
+                groupFlashHeld.fetch_and (~bit);
+        }
+        if (pressed)
+        {
+            lastMidiAction.store (action);
+            midiActionCount.fetch_add (1);
+        }
+        return;
+    }
     if (action == midiFog)
     {
         fogHeld.store (pressed); // tant que le pad est tenu
@@ -583,6 +609,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
             break;
         }
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
+        case midiLaserKill: lightsLaserKill.store (! lightsLaserKill.load()); break;
         case midiDownbeat: liveDownbeat.store (true); break;
         case midiDrop: triggerDrop(); break;
         case midiSetNext: setlistStep (1); break;

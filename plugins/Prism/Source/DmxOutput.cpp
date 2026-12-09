@@ -119,6 +119,10 @@ Inputs DmxOutput::readInputs() const
     in.dropBurst = processor.dropFlashNow.load();
     in.fog = processor.fogManual();
     in.breakNow = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
+    in.transition = juce::roundToInt (processor.value ("transition"));
+    in.aimAll = processor.lightsAimAll();
+    in.laserKill = processor.lightsLaserKill.load();
+    in.groupFlash = processor.lightsGroupFlash();
     return in;
 }
 
@@ -147,6 +151,7 @@ void DmxOutput::run()
         }
         engine.testFixture = testFixture.load();
         engine.testAim = testAim.load();
+        engine.testTarget = testTarget.load();
         engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
         last = now;
         publishBeams (current, views);

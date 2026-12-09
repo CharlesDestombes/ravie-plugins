@@ -26,6 +26,7 @@ public:
 
     std::atomic<int> testFixture { -1 };
     std::atomic<bool> testAim { false }; // l'appareil en test vise sa CIBLE
+    std::atomic<int> testTarget { 0 };   // laquelle
 
     enum class Status { simulator, connecting, sending, error };
     struct Snapshot

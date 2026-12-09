@@ -233,11 +233,14 @@ class ProfileEditor : public juce::Component
 public:
     ProfileEditor (const Rig& rig, std::function<void (Rig)> onSave) : working (rig), save (std::move (onSave))
     {
-        for (auto* b : { &newButton, &deleteButton, &saveButton })
+        for (auto* b : { &newButton, &deleteButton, &saveButton, &importButton })
         {
             styleButton (*b);
             addAndMakeVisible (*b);
         }
+        importButton.setTooltip ("Importer un appareil au format QLC+ (.qxf). Sur open-fixture-library.org : cherche ton appareil, "
+                                 "Download > QLC+ 4.12. Un profil par mode de l'appareil ; vérifie ensuite chaque canal avec le manuel."_fr);
+        importButton.onClick = [this] { importProfiles(); };
         styleLabel (help, 11.0f);
         juce::StringArray roles;
         for (int r = 0; r < (int) Role::numRoles; ++r)
@@ -269,7 +272,7 @@ public:
         deleteButton.onClick = [this] { deleteProfile(); };
         saveButton.onClick = [this] { saveProfile(); };
         refreshList (working.customProfiles.empty() ? juce::String() : working.customProfiles.front().name);
-        setSize (680, 600);
+        setSize (720, 600);
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
@@ -277,11 +280,13 @@ public:
     {
         auto r = getLocalBounds().reduced (12);
         auto top = r.removeFromTop (28);
-        profileBox.setBounds (top.removeFromLeft (260));
+        profileBox.setBounds (top.removeFromLeft (230));
         top.removeFromLeft (8);
-        newButton.setBounds (top.removeFromLeft (170));
+        newButton.setBounds (top.removeFromLeft (160));
         top.removeFromLeft (8);
         deleteButton.setBounds (top.removeFromLeft (110));
+        top.removeFromLeft (8);
+        importButton.setBounds (top);
         r.removeFromTop (10);
         auto row = r.removeFromTop (28);
         nameBox.setBounds (row.removeFromLeft (360));
@@ -366,6 +371,46 @@ private:
         });
     }
 
+    void importProfiles()
+    {
+        chooser = std::make_unique<juce::FileChooser> ("Importer un appareil (QLC+ .qxf)", juce::File(), "*.qxf");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer<ProfileEditor> (this)] (const juce::FileChooser& fc)
+        {
+            if (safe == nullptr || fc.getResult() == juce::File())
+                return;
+            safe->importFile (fc.getResult());
+        });
+    }
+
+public:
+    /** Importe un fichier QLC+ : un profil perso par mode (nom libre trouvé en ajoutant un numéro). */
+    int importFile (const juce::File& file)
+    {
+        juce::String error;
+        auto profiles = file.getSize() > 2 * 1024 * 1024 ? std::vector<Profile>() : importQxf (file.loadFileAsString(), error);
+        if (profiles.empty())
+        {
+            showMessage (error.isNotEmpty() ? error : juce::String ("Fichier trop gros."));
+            return 0;
+        }
+        juce::String first;
+        for (auto& p : profiles)
+        {
+            const auto base = p.name;
+            for (int k = 2; working.findProfile (p.name) != nullptr; ++k)
+                p.name = base.substring (0, 36) + " " + juce::String (k);
+            working.customProfiles.push_back (p);
+            if (first.isEmpty())
+                first = p.name;
+        }
+        save (working);
+        refreshList (first);
+        showMessage ("Importé : "_fr + juce::String ((int) profiles.size()) + " profil(s). Vérifie chaque canal avec le manuel.", true);
+        return (int) profiles.size();
+    }
+
+private:
     void deleteProfile()
     {
         for (const auto& f : working.fixtures)
@@ -435,7 +480,8 @@ private:
     juce::String editing;
     juce::ComboBox profileBox, kindBox;
     juce::TextEditor nameBox, channelsBox;
-    juce::TextButton newButton { "NOUVEAU (COPIE)..." }, deleteButton { "SUPPRIMER" }, saveButton { "ENREGISTRER" };
+    juce::TextButton newButton { "NOUVEAU (COPIE)..." }, deleteButton { "SUPPRIMER" }, saveButton { "ENREGISTRER" }, importButton { "IMPORTER..." };
+    std::unique_ptr<juce::FileChooser> chooser;
     juce::Label help, errorLabel;
 };
 
@@ -560,7 +606,8 @@ public:
 
         styleBox.addItemList (styleNames(), 1);
         styleBox.onChange = [this] { rig.style = (Style) (styleBox.getSelectedId() - 1); commit(); };
-        styleBox.setTooltip ("AUTO : PULSE et CHASE en alternance toutes les 8 mesures, STROBE sur les drops, CALME sans kick");
+        styleBox.setTooltip ("AUTO : PULSE et CHASE en alternance toutes les 8 mesures, STROBE sur les drops, CALME sans kick. "
+                             "GAUCHE-DROITE : les groupes GAUCHE et DROITE s'allument chacun leur tour, un temps sur deux."_fr);
         addAndMakeVisible (styleBox);
         // Ambiance par LOOK : 8 cases, pour la banque A (looks 1 à 8) ou B (9 à 16)
         for (int i = 0; i < 8; ++i)
@@ -705,12 +752,20 @@ public:
         laserStillButton.setTooltip ("Laser figé : au centre, sans rotation ni balancement, taille fixe"_fr);
         laserStillButton.onClick = [this] { editLaser().still = laserStillButton.getToggleState(); commit(); refreshLaser(); };
         styleButton (laserStillButton);
-        for (juce::Component* c : { (juce::Component*) &laserPatternBox, (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton })
+        laserProgramBox.addItem ("PILOTÉ PAR PRISM"_fr, 1);
+        laserProgramBox.addItem ("AUTO DU LASER", 2);
+        laserProgramBox.addItem ("SON DU LASER", 3);
+        laserProgramBox.setTooltip ("Qui pilote le laser. PRISM : motif, couleur et mouvements envoyés par Prism. AUTO DU LASER / SON DU LASER : "
+                                    "ses programmes intégrés (animation automatique, ou au son de son micro) ; il faut leurs valeurs dans le "
+                                    "profil (LASER MODE 60 AUTO=105 SON=190 pour le KUB 1500 RGB)."_fr);
+        laserProgramBox.onChange = [this] { editLaser().program = juce::jmax (0, laserProgramBox.getSelectedId() - 1); commit(); refreshLaser(); };
+        for (juce::Component* c : { (juce::Component*) &laserPatternBox, (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton,
+                                    (juce::Component*) &laserProgramBox })
             addAndMakeVisible (c);
 
         for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
                          &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow, &laserLabel, &laserHint,
-                         &roleLabel, &targetLabel })
+                         &roleLabel, &targetLabel, &colourLabel, &groupLabel, &safetyLabel })
         {
             styleLabel (*l);
             addAndMakeVisible (*l);
@@ -723,6 +778,9 @@ public:
         laserHint.setText ({}, juce::dontSendNotification);
         roleLabel.setText ("DANS LE LOOK", juce::dontSendNotification);
         targetLabel.setText ("CIBLE", juce::dontSendNotification);
+        colourLabel.setText ("SUR LA CIBLE", juce::dontSendNotification);
+        groupLabel.setText ("GROUPE", juce::dontSendNotification);
+        safetyLabel.setText ("SÉCURITÉ"_fr, juce::dontSendNotification);
         masterLabel.setText ("MASTER", juce::dontSendNotification);
         moveLabel.setText ("TAILLE", juce::dontSendNotification);
         headsLabel.setText ("LYRES", juce::dontSendNotification);
@@ -767,49 +825,99 @@ public:
         panSlider.onValueChange = [this] { if (auto* f = selected()) { f->panCentre = (float) panSlider.getValue() / 100.0f; commit(); } };
         tiltSlider.onValueChange = [this] { if (auto* f = selected()) { f->tiltCentre = (float) tiltSlider.getValue() / 100.0f; commit(); } };
         invertButton.onClick = [this] { if (auto* f = selected()) { f->invert = invertButton.getToggleState(); commit(); } };
+        // Dans le LOOK choisi (ligne LYRES) : rôle, cible, couleur et niveau sur la cible
         roleBox.addItem ("SUIT LE LOOK", 1);
         roleBox.addItem ("FIXE SUR LA CIBLE", 2);
         roleBox.addItem ("ÉTEINT"_fr, 3);
+        roleBox.addItem ("TOUR DES CIBLES", 4);
         roleBox.setTooltip ("Ce que fait cet appareil dans le LOOK choisi sur la ligne LYRES. SUIT LE LOOK : ambiance et trajectoire "
-                            "comme les autres. FIXE SUR LA CIBLE : une lyre vise sa CIBLE (la boule à facettes...) en blanc plein, "
-                            "sans bouger ni clignoter ; un laser reste allumé, figé. ÉTEINT : l'appareil ne s'allume pas dans ce look."_fr);
-        roleBox.onChange = [this]
+                            "comme les autres. FIXE SUR LA CIBLE : une lyre vise la cible choisie à droite, dans sa COULEUR et à son NIVEAU, "
+                            "sans bouger ni clignoter ; un laser reste allumé, figé. ÉTEINT : l'appareil ne s'allume pas dans ce look. "
+                            "TOUR DES CIBLES : une cible réglée par mesure."_fr);
+        roleBox.onChange = [this] { editPart ([this] (LookPart& lp) { lp.role = (uint8_t) juce::jmax (0, roleBox.getSelectedId() - 1); }); };
+        for (int k = 0; k < numTargets; ++k)
+            targetBox.addItem (targetName (k), k + 1);
+        targetBox.setTooltip ("Cible : où vise la lyre dans ce look (et celle que règlent PAN / TILT / VISER en dessous). "
+                              "Chaque lyre a sa propre position pour chaque cible."_fr);
+        targetBox.onChange = [this]
         {
-            const int look = motionTarget.getSelectedId() - 1;
-            if (auto* f = selected(); f != nullptr && look >= 1)
-            {
-                f->lookRole[(size_t) look - 1] = (uint8_t) juce::jmax (0, roleBox.getSelectedId() - 1);
-                commit();
-            }
+            editTarget = juce::jmax (0, targetBox.getSelectedId() - 1);
+            editPart ([this] (LookPart& lp) { lp.target = (uint8_t) editTarget; });
+            output.testTarget.store (editTarget);
+            refreshFixtureEditor();
         };
-        addAndMakeVisible (roleBox);
-        for (auto* sl : { &targetPanSlider, &targetTiltSlider })
+        for (int c = 0; c < numAimColours; ++c)
+            colourBox.addItem (aimColourName (c), c + 1);
+        colourBox.setTooltip ("Couleur de l'appareil sur sa cible (PALETTE 1 à 3 : les couleurs de la palette des visuels)"_fr);
+        colourBox.onChange = [this] { editPart ([this] (LookPart& lp) { lp.colour = (uint8_t) juce::jmax (0, colourBox.getSelectedId() - 1); }); };
+        levelSlider.setRange (5.0, 100.0, 5.0);
+        levelSlider.setTextValueSuffix (" % NIVEAU");
+        levelSlider.setTooltip ("Niveau de l'appareil sur sa cible"_fr);
+        levelSlider.onValueChange = [this] { editPart ([this] (LookPart& lp) { lp.level = (uint8_t) juce::roundToInt (levelSlider.getValue()); }); };
+        for (auto* sl : { &targetPanSlider, &targetTiltSlider, &levelSlider, &tiltMinSlider, &tiltMaxSlider })
         {
             styleSlider (*sl);
-            sl->setRange (0.0, 100.0, 0.5);
             addAndMakeVisible (*sl);
         }
+        for (auto* sl : { &targetPanSlider, &targetTiltSlider, &tiltMinSlider, &tiltMaxSlider })
+            sl->setRange (0.0, 100.0, 0.5);
         targetPanSlider.setTextValueSuffix (" PAN");
         targetTiltSlider.setTextValueSuffix (" TILT");
-        targetPanSlider.setTooltip ("CIBLE de la lyre (la boule à facettes...) : position gauche / droite. Allume VISER pour la régler."_fr);
-        targetTiltSlider.setTooltip ("CIBLE de la lyre : position haut / bas. Allume VISER pour la régler."_fr);
+        targetPanSlider.setTooltip ("Position gauche / droite de la cible pour cette lyre. Allume VISER pour la régler."_fr);
+        targetTiltSlider.setTooltip ("Position haut / bas de la cible pour cette lyre. Allume VISER pour la régler."_fr);
         auto aimChanged = [this]
         {
             if (auto* f = selected())
             {
-                f->aimPan = (float) targetPanSlider.getValue() / 100.0f;
-                f->aimTilt = (float) targetTiltSlider.getValue() / 100.0f;
+                f->aimPan[(size_t) editTarget] = (float) targetPanSlider.getValue() / 100.0f;
+                f->aimTilt[(size_t) editTarget] = (float) targetTiltSlider.getValue() / 100.0f;
+                f->aimsSet = (uint8_t) (f->aimsSet | (1 << editTarget));
                 commit();
             }
         };
         targetPanSlider.onValueChange = aimChanged;
         targetTiltSlider.onValueChange = aimChanged;
         aimTestButton.setClickingTogglesState (true);
-        aimTestButton.setTooltip ("Viser : la lyre choisie va sur sa CIBLE en blanc fixe (même pendant un blackout), pour régler PAN et TILT "
-                                  "jusqu'à ce que le faisceau tombe sur la boule"_fr);
+        aimTestButton.setTooltip ("Viser : la lyre choisie va sur la cible choisie en blanc fixe (même pendant un blackout), pour régler "
+                                  "PAN et TILT jusqu'à ce que le faisceau tombe dessus"_fr);
         aimTestButton.onClick = [this] { setTest (aimTestButton.getToggleState(), true); };
-        styleButton (aimTestButton);
-        addAndMakeVisible (aimTestButton);
+        // Groupes
+        for (int g = 0; g <= numGroups; ++g)
+            groupBox.addItem (groupName (g), g + 1);
+        groupBox.setTooltip ("Groupe de l'appareil : GAUCHE et DROITE servent à l'ambiance GAUCHE-DROITE et aux flashs à la main (pads, "
+                             "Launchpad, téléphone) ; COPIER AU GROUPE recopie ce réglage du look aux autres appareils du groupe."_fr);
+        groupBox.onChange = [this] { if (auto* f = selected()) { f->group = juce::jmax (0, groupBox.getSelectedId() - 1); commit(); list.repaint(); refreshFixtureEditor(); } };
+        copyGroupButton.setTooltip ("Recopie DANS LE LOOK (rôle, cible, couleur, niveau) et la SÉCURITÉ de cet appareil aux autres appareils de "
+                                    "son groupe (les positions des cibles restent propres à chaque lyre)"_fr);
+        copyGroupButton.onClick = [this] { copyToGroup(); };
+        // Sécurité public
+        tiltMinSlider.textFromValueFunction = [] (double v) { return "MIN " + juce::String (v, 1) + " %"; };
+        tiltMaxSlider.textFromValueFunction = [] (double v) { return "MAX " + juce::String (v, 1) + " %"; };
+        tiltMinSlider.updateText();
+        tiltMaxSlider.updateText();
+        tiltMinSlider.setTooltip ("SÉCURITÉ PUBLIC : le tilt (lyre) ou la position haut / bas (laser) ne descend jamais sous cette valeur. "
+                                  "Règle-la pour qu'aucun faisceau n'arrive à hauteur des yeux de la piste (essaie avec TESTER et VISER)."_fr);
+        tiltMaxSlider.setTooltip ("SÉCURITÉ PUBLIC : le tilt (lyre) ou la position haut / bas (laser) ne monte jamais au-dessus de cette valeur."_fr);
+        auto limitsChanged = [this] (bool minMoved)
+        {
+            if (auto* f = selected())
+            {
+                float lo = (float) tiltMinSlider.getValue() / 100.0f, hi = (float) tiltMaxSlider.getValue() / 100.0f;
+                if (lo > hi)
+                    (minMoved ? hi : lo) = minMoved ? lo : hi;
+                f->tiltMin = lo;
+                f->tiltMax = hi;
+                commit();
+                refreshFixtureEditor();
+            }
+        };
+        tiltMinSlider.onValueChange = [limitsChanged] { limitsChanged (true); };
+        tiltMaxSlider.onValueChange = [limitsChanged] { limitsChanged (false); };
+        for (auto* b : { &aimTestButton, &copyGroupButton })
+            styleButton (*b);
+        for (juce::Component* c : { (juce::Component*) &roleBox, (juce::Component*) &targetBox, (juce::Component*) &colourBox,
+                                    (juce::Component*) &aimTestButton, (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton })
+            addAndMakeVisible (c);
 
         addAndMakeVisible (visualizer);
         addChildComponent (welcome);
@@ -923,6 +1031,8 @@ public:
         laserColourBox.setBounds (row.removeFromLeft (130));
         row.removeFromLeft (6);
         laserStillButton.setBounds (row.removeFromLeft (80));
+        row.removeFromLeft (6);
+        laserProgramBox.setBounds (row.removeFromLeft (170));
         row.removeFromLeft (14);
         laserHint.setBounds (row);
 
@@ -941,8 +1051,9 @@ public:
         buttons.removeFromLeft (6);
         testButton.setBounds (buttons);
         f.removeFromBottom (8);
-        auto edit = f.removeFromBottom (7 * 32);
-        auto line = [&edit] { auto l = edit.removeFromTop (28); edit.removeFromTop (4); return l; };
+        auto edit = f.removeFromBottom (10 * 30);
+        auto line = [&edit] { auto l = edit.removeFromTop (27); edit.removeFromTop (3); return l; };
+        auto half = [] (juce::Rectangle<int>& l) { return l.removeFromLeft (l.getWidth() / 2 - 3); };
         auto l1 = line();
         nameLabel.setBounds (l1.removeFromLeft (100));
         nameBox.setBounds (l1);
@@ -954,22 +1065,39 @@ public:
         addressSlider.setBounds (l3);
         auto l4 = line();
         panLabel.setBounds (l4.removeFromLeft (100));
-        panSlider.setBounds (l4.removeFromLeft (l4.getWidth() / 2 - 4));
-        l4.removeFromLeft (8);
+        panSlider.setBounds (half (l4));
+        l4.removeFromLeft (6);
         invertButton.setBounds (l4);
         auto l5 = line();
         tiltLabel.setBounds (l5.removeFromLeft (100));
-        tiltSlider.setBounds (l5.removeFromLeft (l5.getWidth() / 2 - 4));
+        tiltSlider.setBounds (half (l5));
+        auto lg = line();
+        groupLabel.setBounds (lg.removeFromLeft (100));
+        groupBox.setBounds (half (lg));
+        lg.removeFromLeft (6);
+        copyGroupButton.setBounds (lg);
         auto l6 = line();
         roleLabel.setBounds (l6.removeFromLeft (100));
-        roleBox.setBounds (l6);
+        roleBox.setBounds (half (l6));
+        l6.removeFromLeft (6);
+        targetBox.setBounds (l6);
+        auto lc = line();
+        colourLabel.setBounds (lc.removeFromLeft (100));
+        colourBox.setBounds (half (lc));
+        lc.removeFromLeft (6);
+        levelSlider.setBounds (lc);
         auto l7 = line();
         targetLabel.setBounds (l7.removeFromLeft (100));
         aimTestButton.setBounds (l7.removeFromRight (64));
         l7.removeFromRight (6);
-        targetPanSlider.setBounds (l7.removeFromLeft (l7.getWidth() / 2 - 3));
+        targetPanSlider.setBounds (half (l7));
         l7.removeFromLeft (6);
         targetTiltSlider.setBounds (l7);
+        auto ls = line();
+        safetyLabel.setBounds (ls.removeFromLeft (100));
+        tiltMinSlider.setBounds (half (ls));
+        ls.removeFromLeft (6);
+        tiltMaxSlider.setBounds (ls);
         f.removeFromBottom (8);
         list.setBounds (f);
 
@@ -1123,11 +1251,45 @@ private:
             laserColourBox.addItem ("COULEUR " + juce::String (i), i + 1);
         laserColourBox.setSelectedId (l.colour + 1, juce::dontSendNotification);
         laserStillButton.setToggleState (l.still, juce::dontSendNotification);
-        for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton })
+        laserProgramBox.setSelectedId (l.program + 1, juce::dontSendNotification);
+        const bool byPrism = l.program == LaserLook::prismProgram;
+        laserColourBox.setEnabled (byPrism);
+        laserStillButton.setEnabled (byPrism);
+        for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton, (juce::Component*) &laserProgramBox })
             c->setAlpha (look && ! l.own ? 0.55f : 1.0f);
-        laserHint.setText (look ? "RÉGLAGES DU LOOK "_fr + juce::String (target) + " (CHOISI SUR LA LIGNE LYRES)"
-                                : juce::String ("RÉGLAGE GÉNÉRAL (CHOISIS UN LOOK SUR LA LIGNE LYRES)"_fr),
+        laserHint.setText (! byPrism ? juce::String ("LE LASER JOUE SEUL (MOTIF : ÉTEINT POSSIBLE)"_fr)
+                                     : look ? "LOOK " + juce::String (target) + " (LIGNE LYRES)"
+                                            : juce::String ("GÉNÉRAL (UN LOOK : LIGNE LYRES)"_fr),
                            juce::dontSendNotification);
+    }
+
+    /** Change le réglage de l'appareil choisi dans le LOOK choisi sur la ligne LYRES. */
+    template <typename Fn>
+    void editPart (Fn&& change)
+    {
+        const int look = motionTarget.getSelectedId() - 1;
+        if (auto* f = selected(); f != nullptr && look >= 1)
+        {
+            change (f->look[(size_t) look - 1]);
+            commit();
+        }
+    }
+
+    /** COPIER AU GROUPE : réglage du look (tous les looks) et sécurité vers les autres appareils du groupe. */
+    void copyToGroup()
+    {
+        const auto* f = selected();
+        if (f == nullptr || f->group == 0)
+            return;
+        const Fixture source = *f;
+        for (auto& other : rig.fixtures)
+            if (other.group == source.group)
+            {
+                other.look = source.look;
+                other.tiltMin = source.tiltMin;
+                other.tiltMax = source.tiltMax;
+            }
+        commit();
     }
 
     /** TESTER (blanc qui clignote, position de repos) ou VISER (blanc fixe sur la CIBLE) l'appareil choisi. */
@@ -1144,22 +1306,39 @@ private:
         for (juce::Component* c : { (juce::Component*) &nameBox, (juce::Component*) &profileBox, (juce::Component*) &addressSlider,
                                     (juce::Component*) &panSlider, (juce::Component*) &tiltSlider, (juce::Component*) &invertButton,
                                     (juce::Component*) &removeButton, (juce::Component*) &testButton, (juce::Component*) &roleBox,
-                                    (juce::Component*) &targetPanSlider, (juce::Component*) &targetTiltSlider, (juce::Component*) &aimTestButton })
+                                    (juce::Component*) &targetBox, (juce::Component*) &colourBox, (juce::Component*) &levelSlider,
+                                    (juce::Component*) &targetPanSlider, (juce::Component*) &targetTiltSlider, (juce::Component*) &aimTestButton,
+                                    (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton, (juce::Component*) &tiltMinSlider,
+                                    (juce::Component*) &tiltMaxSlider })
             c->setEnabled (f != nullptr);
         if (f == nullptr)
             return;
         const int look = motionTarget.getSelectedId() - 1;
         roleBox.setEnabled (look >= 1);
+        colourBox.setEnabled (look >= 1);
+        levelSlider.setEnabled (look >= 1);
         if (look >= 1)
-            roleBox.setSelectedId (f->lookRole[(size_t) look - 1] + 1, juce::dontSendNotification);
+        {
+            const auto& lp = f->look[(size_t) look - 1];
+            roleBox.setSelectedId (lp.role + 1, juce::dontSendNotification);
+            editTarget = lp.target;
+            colourBox.setSelectedId (lp.colour + 1, juce::dontSendNotification);
+            levelSlider.setValue (lp.level, juce::dontSendNotification);
+        }
         else
         {
             roleBox.setSelectedId (0, juce::dontSendNotification);
-            roleBox.setTextWhenNothingSelected ("CHOISIS UN LOOK (LIGNE LYRES)");
+            roleBox.setTextWhenNothingSelected ("CHOISIS UN LOOK (LYRES)");
         }
+        targetBox.setSelectedId (editTarget + 1, juce::dontSendNotification);
+        output.testTarget.store (editTarget);
         roleLabel.setText (look >= 1 ? "DANS LOOK " + juce::String (look) : juce::String ("DANS LE LOOK"), juce::dontSendNotification);
-        targetPanSlider.setValue (f->aimPan * 100.0, juce::dontSendNotification);
-        targetTiltSlider.setValue (f->aimTilt * 100.0, juce::dontSendNotification);
+        targetPanSlider.setValue (f->aimPan[(size_t) editTarget] * 100.0, juce::dontSendNotification);
+        targetTiltSlider.setValue (f->aimTilt[(size_t) editTarget] * 100.0, juce::dontSendNotification);
+        groupBox.setSelectedId (f->group + 1, juce::dontSendNotification);
+        copyGroupButton.setEnabled (f->group > 0);
+        tiltMinSlider.setValue (f->tiltMin * 100.0, juce::dontSendNotification);
+        tiltMaxSlider.setValue (f->tiltMax * 100.0, juce::dontSendNotification);
         nameBox.setText (f->name, juce::dontSendNotification);
         int id = 1;
         for (const auto& p : rig.allProfiles())
@@ -1180,6 +1359,11 @@ private:
         targetPanSlider.setEnabled (moving);
         targetTiltSlider.setEnabled (moving);
         aimTestButton.setEnabled (moving);
+        targetBox.setEnabled (moving);
+        const bool laser = p != nullptr && p->kind == Kind::laser;
+        safetyLabel.setText (laser ? "SÉCURITÉ Y"_fr : juce::String ("SÉCURITÉ TILT"_fr), juce::dontSendNotification);
+        tiltMinSlider.setEnabled (moving || laser);
+        tiltMaxSlider.setEnabled (moving || laser);
     }
 
     void addFixture()
@@ -1361,10 +1545,14 @@ private:
     int seenLightsVersion = 0, seenLook = -1;
     std::vector<FixtureView> lastViews;
 
-    juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox, laserPatternBox, laserColourBox, roleBox;
-    juce::TextButton laserStillButton { "FIGÉ"_fr }, aimTestButton { "VISER" };
-    juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
-    juce::Label laserLabel, laserHint, roleLabel, targetLabel;
+    juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox, laserPatternBox, laserColourBox, laserProgramBox, roleBox,
+        targetBox, colourBox, groupBox;
+    juce::TextButton laserStillButton { "FIGÉ"_fr }, aimTestButton { "VISER" }, copyGroupButton { "COPIER AU GROUPE" };
+    juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
+        levelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, tiltMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
+        tiltMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
+    juce::Label laserLabel, laserHint, roleLabel, targetLabel, colourLabel, groupLabel, safetyLabel;
+    int editTarget = 0; // cible réglée par PAN / TILT / VISER
     juce::OwnedArray<juce::ComboBox> lookBoxes;
     juce::OwnedArray<juce::TextButton> bankButtons;
     int shownBank = 0;

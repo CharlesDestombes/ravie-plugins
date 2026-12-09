@@ -17,6 +17,7 @@
 #include <ravie/ui/EditorShell.h>
 
 #include <iostream>
+#include <set>
 #if JUCE_LINUX
  #include <fcntl.h>
  #include <pty.h>
@@ -1434,6 +1435,7 @@ int main (int argc, char* argv[])
             l3.spread = true;
             Engine e;
             in.look = 1;
+            in.transition = 0; // COUPE : on mesure la trajectoire elle-même (le fondu entre looks a son propre test)
             float tiltMin = 1.0f, tiltMax = 0.0f, panMin = 1.0f, panMax = 0.0f;
             play (e, m, in, 4.0, 140.0 / 60.0, 60.0, [&] (const auto&, const auto& views, double)
             {
@@ -1589,10 +1591,10 @@ int main (int argc, char* argv[])
             m.movement = 1.0f;
             m.motion = {};
             m.motion.move = Move::circle;
-            m.fixtures[2].aimPan = 0.8f;
-            m.fixtures[2].aimTilt = 0.2f;
-            m.fixtures[2].lookRole[4] = roleAim;
-            m.fixtures[1].lookRole[4] = roleOff;
+            m.fixtures[2].aimPan[0] = 0.8f;
+            m.fixtures[2].aimTilt[0] = 0.2f;
+            m.fixtures[2].look[4].role = roleAim;
+            m.fixtures[1].look[4].role = roleOff;
             auto& l5 = m.lookLaser[4];
             l5.own = true;
             l5.pattern = 7;
@@ -1636,8 +1638,8 @@ int main (int argc, char* argv[])
             e.testFixture = -1;
             e.testAim = false;
             const Rig back = Rig::fromTree (m.toTree());
-            const bool saved = back.fixtures[2].lookRole == m.fixtures[2].lookRole && back.fixtures[1].lookRole == m.fixtures[1].lookRole
-                               && std::abs (back.fixtures[2].aimPan - 0.8f) < 1e-5f && back.lookLaser[4] == m.lookLaser[4]
+            const bool saved = back.fixtures[2].look == m.fixtures[2].look && back.fixtures[1].look == m.fixtures[1].look
+                               && std::abs (back.fixtures[2].aimPan[0] - 0.8f) < 1e-4f && back.lookLaser[4] == m.lookLaser[4]
                                && back.lookLaser[5] == m.lookLaser[5] && ! back.lookLaser[0].own && back.toTree().isEquivalentTo (m.toTree());
             check (aimOk && parOff && laserOk && pan2Max - pan2Min > 0.3f && calmOn && off6 && viser && saved,
                    "LOOK compose : lyre fixe sur la boule (blanc, gobo ouvert), autre lyre libre, PAR eteint, laser MOTIF 7 / COULEUR 3 / FIGE "
@@ -1699,6 +1701,333 @@ int main (int argc, char* argv[])
 
         // Scène LASERS : la FIGURE fait partie des looks
         check (PrismAudioProcessor::lookIndex ("laserfig") >= 0, "FIGURE de la scene LASERS memorisee dans les looks");
+
+        // --- Lumières, 2e série : sécurité public, programmes du laser, fondus, cibles, groupes, à la main, import ---
+        {
+            // Banc : PAR 1 (7 CH, adresse 1) groupe GAUCHE, PAR 2 (3 CH, 8) groupe DROITE, LYRE 1 (20), LYRE 2 (31), KUB (50)
+            Rig m;
+            m.fixtures.push_back ({ "PAR 1", "PAR LED RGB 7 CH", 1 });
+            m.fixtures.push_back ({ "PAR 2", "PAR LED RGB 3 CH", 8 });
+            m.fixtures.push_back ({ "LYRE 1", "LYRE SPOT 11 CH", 20 });
+            m.fixtures.push_back ({ "LYRE 2", "LYRE SPOT 11 CH", 31 });
+            m.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 12 CH", 50 });
+            m.fixtures[0].group = 1;
+            m.fixtures[1].group = 2;
+            m.style = Style::pulse;
+            m.movement = 1.0f;
+            m.motion.move = Move::tiltWave;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            in.transition = 0;
+
+            // 1. SÉCURITÉ PUBLIC : tilt de la LYRE 1 entre 40 et 60 %, même en VAGUE ample, même en VISER sur une cible plus basse ;
+            //    position haut / bas du laser bornée aussi
+            m.fixtures[2].tiltMin = 0.4f;
+            m.fixtures[2].tiltMax = 0.6f;
+            m.fixtures[2].aimTilt[1] = 0.05f;
+            m.fixtures[4].tiltMin = 0.45f;
+            m.fixtures[4].tiltMax = 0.55f;
+            {
+                Engine e;
+                float tMin = 1.0f, tMax = 0.0f, t2Min = 1.0f;
+                int yMin = 255, yMax = 0;
+                play (e, m, in, 6.0, 140.0 / 60.0, 400.0, [&] (const auto& u, const auto& views, double)
+                {
+                    tMin = std::min (tMin, views[2].tilt);
+                    tMax = std::max (tMax, views[2].tilt);
+                    t2Min = std::min (t2Min, views[3].tilt);
+                    if (u[49] == 60)
+                    {
+                        yMin = std::min (yMin, (int) u[56]);
+                        yMax = std::max (yMax, (int) u[56]);
+                    }
+                });
+                e.testFixture = 2;
+                e.testAim = true;
+                e.testTarget = 1;
+                float aimed = 0.0f;
+                play (e, m, in, 0.5, 140.0 / 60.0, 410.0, [&] (const auto&, const auto& views, double) { aimed = views[2].tilt; });
+                const int y0 = juce::roundToInt (0.45f * 127.0f), y1 = juce::roundToInt (0.55f * 127.0f);
+                check (tMin >= 0.4f - 1e-4f && tMax <= 0.6f + 1e-4f && t2Min < 0.3f && std::abs (aimed - 0.4f) < 1e-4f && yMin >= y0 && yMax <= y1,
+                       "SECURITE PUBLIC : tilt " + juce::String (tMin, 2) + "-" + juce::String (tMax, 2) + " (autre lyre libre jusqu'a "
+                           + juce::String (t2Min, 2) + "), VISER borne, laser Y " + juce::String (yMin) + "-" + juce::String (yMax));
+            }
+            m.fixtures[2].tiltMin = m.fixtures[4].tiltMin = 0.0f;
+            m.fixtures[2].tiltMax = m.fixtures[4].tiltMax = 1.0f;
+
+            // 2. Programmes du laser : AUTO (105) et SON (190) du KUB, Prism ne pilote plus les autres canaux ;
+            //    laser sans valeur AUTO= : reste piloté par Prism ; laser coupé à la main : CH1 à 0
+            {
+                Rig r = m;
+                r.lookLaser[1].own = true;
+                r.lookLaser[1].pattern = 3;
+                r.lookLaser[1].program = LaserLook::autoProgram;
+                r.lookLaser[2] = r.lookLaser[1];
+                r.lookLaser[2].program = LaserLook::soundProgram;
+                Engine e;
+                bool autoOk = true, soundOk = true, killOk = true;
+                in.look = 2;
+                play (e, r, in, 1.0, 140.0 / 60.0, 420.0, [&] (const auto& u, const auto&, double)
+                {
+                    autoOk = autoOk && u[49] == 105 && u[50] == 0 && u[55] == 0 && u[56] == 0 && u[60] == 0;
+                });
+                in.look = 3;
+                play (e, r, in, 1.0, 140.0 / 60.0, 422.0, [&] (const auto& u, const auto&, double) { soundOk = soundOk && u[49] == 190; });
+                in.laserKill = true;
+                play (e, r, in, 1.0, 140.0 / 60.0, 424.0, [&] (const auto& u, const auto&, double) { killOk = killOk && u[49] == 0; });
+                in.laserKill = false;
+                // Laser générique (pas de AUTO=) : le programme AUTO est ignoré, Prism garde la main
+                Rig g = r;
+                g.fixtures[4].profile = "LASER DMX 7 CH";
+                in.look = 2;
+                bool genericOk = true;
+                Engine e2;
+                play (e2, g, in, 1.0, 140.0 / 60.0, 426.0, [&] (const auto& u, const auto&, double) { genericOk = genericOk && u[49] == 200 && u[50] == 2 * 16 + 8; });
+                in.look = 0;
+                const auto back = Rig::fromTree (r.toTree());
+                check (autoOk && soundOk && killOk && genericOk && back.lookLaser[2].program == LaserLook::soundProgram,
+                       "laser : programme AUTO (105) et SON (190) du KUB, laser generique pilote par Prism, coupe a la main, sauvegarde");
+            }
+
+            // 3. Fondu entre looks : LOOK 1 (lyre sur la BOULE, pan 90 %) -> LOOK 2 (lyre libre au centre) ;
+            //    FONDU MESURE : à mi-mesure la lyre est à mi-chemin ; COUPE : tout de suite ; drop : coupe nette
+            {
+                Rig r = m;
+                r.motion.move = Move::fixed;
+                r.fixtures[2].panCentre = 0.5f;
+                r.fixtures[2].aimPan[0] = 0.9f;
+                r.fixtures[2].look[0].role = roleAim;
+                const double bar = 4.0 * 60.0 / 140.0;
+                auto runFade = [&] (int transition, bool withDrop)
+                {
+                    Engine e;
+                    in.transition = transition;
+                    in.look = 1;
+                    play (e, r, in, 1.0, 140.0 / 60.0, 430.0, [] (const auto&, const auto&, double) {});
+                    in.look = 2;
+                    if (withDrop)
+                        ++in.dropCount;
+                    float firstPan = -1.0f, midPan = -1.0f, lastPan = -1.0f;
+                    int frame = 0;
+                    const int mid = (int) std::round (bar * 0.5 * 40.0);
+                    play (e, r, in, bar + 0.2, 140.0 / 60.0, 431.0, [&] (const auto&, const auto& views, double)
+                    {
+                        if (frame == 0)
+                            firstPan = views[2].pan;
+                        if (frame == mid)
+                            midPan = views[2].pan;
+                        lastPan = views[2].pan;
+                        ++frame;
+                    });
+                    in.look = 0;
+                    return std::array<float, 3> { firstPan, midPan, lastPan };
+                };
+                const auto fade = runFade (2, false), cut = runFade (0, false), drop = runFade (2, true);
+                check (fade[0] > 0.85f && std::abs (fade[1] - 0.7f) < 0.03f && std::abs (fade[2] - 0.5f) < 1e-3f && std::abs (cut[0] - 0.5f) < 1e-3f
+                           && std::abs (drop[0] - 0.5f) < 1e-3f,
+                       "fondu des lumieres : FONDU MESURE " + juce::String (fade[0], 2) + " -> " + juce::String (fade[1], 2) + " -> "
+                           + juce::String (fade[2], 2) + ", COUPE et drop : coupe nette");
+                in.transition = 0;
+            }
+
+            // 4-5. Cibles nommées, couleur et niveau : LYRE 1 en ROUGE à 50 % sur PISTE ; TOUR DES CIBLES (BOULE, PISTE) : une par mesure
+            {
+                Rig r = m;
+                r.fixtures[2].aimPan[0] = 0.2f;
+                r.fixtures[2].aimPan[2] = 0.8f;
+                r.fixtures[2].aimsSet = 0b0101;
+                auto& lp = r.fixtures[2].look[3];
+                lp.role = roleAim;
+                lp.target = 2;
+                lp.colour = 4; // ROUGE
+                lp.level = 50;
+                r.fixtures[2].look[4].role = roleTour;
+                Engine e;
+                in.look = 4;
+                bool aimOk = true;
+                play (e, r, in, 1.0, 140.0 / 60.0, 440.0, [&] (const auto& u, const auto& views, double)
+                {
+                    // dimmer 50 % (canal 6), roue sur une couleur (pas le blanc), pan sur PISTE
+                    aimOk = aimOk && std::abs (views[2].pan - 0.8f) < 1e-3f && std::abs ((int) u[24] - 128) <= 1 && u[26] != 4
+                            && views[2].colour.getRed() > 200 && views[2].colour.getGreen() < 60;
+                });
+                in.look = 5;
+                std::set<int> pans;
+                play (e, r, in, 4.0 * 4.0 * 60.0 / 140.0, 140.0 / 60.0, 450.0, [&] (const auto&, const auto& views, double)
+                {
+                    pans.insert (juce::roundToInt (views[2].pan * 100.0f));
+                });
+                in.look = 0;
+                check (aimOk && pans == std::set<int> { 20, 80 }, "cibles : PISTE en ROUGE a 50 %, TOUR DES CIBLES BOULE / PISTE ("
+                                                                 + juce::String ((int) pans.size()) + " positions)");
+            }
+
+            // 7. Groupes : GAUCHE-DROITE alterne PAR 1 (GAUCHE) et PAR 2 (DROITE) à chaque temps ; flash DROITE à la main ;
+            //    toutes les lyres sur la BOULE à la main
+            {
+                Rig r = m;
+                r.style = Style::leftRight;
+                r.fixtures[2].aimPan[0] = 0.15f;
+                r.fixtures[3].aimPan[0] = 0.85f;
+                Engine e;
+                int leftWins = 0, rightWins = 0, frames = 0;
+                play (e, r, in, 4.0 * 60.0 / 140.0 * 4.0, 140.0 / 60.0, 460.0, [&] (const auto&, const auto& views, double)
+                {
+                    leftWins += views[0].level > views[1].level + 0.2f ? 1 : 0;
+                    rightWins += views[1].level > views[0].level + 0.2f ? 1 : 0;
+                    ++frames;
+                });
+                in.groupFlash = 2;
+                bool flashOk = true;
+                play (e, r, in, 0.5, 140.0 / 60.0, 470.0, [&] (const auto& u, const auto& views, double)
+                {
+                    flashOk = flashOk && u[7] == 255 && u[8] == 255 && u[9] == 255 && views[1].level > 0.99f;
+                });
+                in.groupFlash = 0;
+                in.aimAll = true;
+                bool aimAllOk = true;
+                play (e, r, in, 0.5, 140.0 / 60.0, 471.0, [&] (const auto& u, const auto& views, double)
+                {
+                    aimAllOk = aimAllOk && std::abs (views[2].pan - 0.15f) < 1e-3f && std::abs (views[3].pan - 0.85f) < 1e-3f && u[24] == 255 && u[35] == 255;
+                });
+                in.aimAll = false;
+                const auto back = Rig::fromTree (r.toTree());
+                check (leftWins > frames / 3 && rightWins > frames / 3 && flashOk && aimAllOk && back.fixtures[1].group == 2 && back.style == Style::leftRight,
+                       "groupes : GAUCHE-DROITE (" + juce::String (leftWins) + " / " + juce::String (rightWins) + " trames), flash DROITE, "
+                           "lyres sur la BOULE a la main, sauvegarde");
+            }
+
+            // Sauvegarde complète de la 2e série
+            {
+                Rig r = m;
+                r.fixtures[2].look[7] = { (uint8_t) roleTour, 3, 9, 35 };
+                r.fixtures[2].aimsSet = 0b1010;
+                r.fixtures[2].aimPan[3] = 0.123f;
+                r.fixtures[3].tiltMin = 0.25f;
+                r.fixtures[3].tiltMax = 0.75f;
+                const auto back = Rig::fromTree (r.toTree());
+                check (back.fixtures[2].look == r.fixtures[2].look && back.fixtures[2].aimsSet == 0b1010 && std::abs (back.fixtures[2].aimPan[3] - 0.123f) < 1e-3f
+                           && std::abs (back.fixtures[3].tiltMin - 0.25f) < 1e-4f && std::abs (back.fixtures[3].tiltMax - 0.75f) < 1e-4f
+                           && back.toTree().isEquivalentTo (r.toTree()),
+                       "lumieres : cibles, roles par look, groupes et securite sauvegardes");
+            }
+
+            // Pads à la main (MIDI / Launchpad / téléphone passent par les mêmes actions)
+            {
+                PrismAudioProcessor proc;
+                proc.runAction (PrismAudioProcessor::midiAimAll, true);
+                const bool aimOn = proc.lightsAimAll();
+                proc.runAction (PrismAudioProcessor::midiAimAll, false);
+                proc.runAction (PrismAudioProcessor::midiLaserKill, true);
+                const bool killed = proc.lightsLaserKill.load();
+                proc.runAction (PrismAudioProcessor::midiLaserKill, true);
+                proc.runAction (PrismAudioProcessor::midiFlashGroup1 + 1, true);
+                const int mask = proc.lightsGroupFlash();
+                proc.runAction (PrismAudioProcessor::midiFlashGroup1 + 1, false);
+                proc.flashGroupFromRemote (1, true);
+                const int remote = proc.lightsGroupFlash();
+                proc.flashGroupFromRemote (1, false);
+                check (aimOn && ! proc.lightsAimAll() && killed && ! proc.lightsLaserKill.load() && mask == 2 && remote == 1 && proc.lightsGroupFlash() == 0
+                           && PrismAudioProcessor::midiActionName (PrismAudioProcessor::midiFlashGroup1 + 3) != "?",
+                       "pads : LYRES SUR LA BOULE tenu, LASER coupe / relance, FLASH DROITE tenu, flash du telephone");
+            }
+
+            // 8. Import QLC+ (.qxf, aussi exporté par open-fixture-library.org) : format 4.12 (Preset) et ancien (Group)
+            {
+                const juce::String qxf = R"(<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Acme</Manufacturer><Model>Spot 60</Model><Type>Moving Head</Type>
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Pan fine" Preset="PositionPanFine"/>
+ <Channel Name="Tilt"><Group Byte="0">Tilt</Group></Channel>
+ <Channel Name="Tilt fine"><Group Byte="1">Tilt</Group></Channel>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Shutter"><Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="7">Shutter closed</Capability>
+  <Capability Min="8" Max="15">Shutter open</Capability>
+  <Capability Min="16" Max="255">Strobe slow to fast</Capability></Channel>
+ <Channel Name="Colour"><Group Byte="0">Colour</Group></Channel>
+ <Channel Name="Red"><Group Byte="0">Intensity</Group><Colour>Red</Colour></Channel>
+ <Channel Name="Macro"><Group Byte="0">Effect</Group><Capability Min="0" Max="9">No function</Capability></Channel>
+ <Mode Name="Basic"><Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel><Channel Number="2">Dimmer</Channel>
+  <Channel Number="3">Shutter</Channel></Mode>
+ <Mode Name="Extended"><Channel Number="0">Pan</Channel><Channel Number="1">Pan fine</Channel><Channel Number="2">Tilt</Channel>
+  <Channel Number="3">Tilt fine</Channel><Channel Number="4">Dimmer</Channel><Channel Number="5">Shutter</Channel>
+  <Channel Number="6">Colour</Channel><Channel Number="7">Red</Channel><Channel Number="8">Macro</Channel></Mode>
+</FixtureDefinition>)";
+                juce::String error, error2;
+                const auto profiles = importQxf (qxf, error);
+                const auto none = importQxf ("<html>pas un appareil</html>", error2);
+                bool ok = profiles.size() == 2 && profiles[0].kind == Kind::movingHead && profiles[0].channels.size() == 4
+                          && profiles[1].channels.size() == 9 && profiles[0].name.startsWith ("ACME SPOT 60 - BASIC");
+                if (ok)
+                {
+                    const auto& c = profiles[1].channels;
+                    ok = c[0].role == Role::pan && c[1].role == Role::panFine && c[2].role == Role::tilt && c[3].role == Role::tiltFine
+                         && c[4].role == Role::dimmer && c[5].role == Role::strobe && c[5].value == 16 && c[5].rest == 11
+                         && c[6].role == Role::colorWheel && c[7].role == Role::red && c[8].role == Role::fixed && c[8].value == 4;
+                }
+                // L'appareil importé fonctionne : obturateur ouvert hors strobe, lyre au repos
+                bool works = false;
+                if (ok)
+                {
+                    Rig r;
+                    r.customProfiles.push_back (profiles[1]);
+                    r.fixtures.push_back ({ "SPOT", profiles[1].name, 1 });
+                    r.style = Style::pulse;
+                    Engine e;
+                    play (e, r, in, 0.5, 140.0 / 60.0, 480.0, [&] (const auto& u, const auto&, double) { works = u[5] == 11 && u[8] == 4; });
+                }
+                check (ok && works && none.empty() && error2.isNotEmpty(), "import QLC+ / Open Fixture Library : 2 modes, roles reconnus, "
+                                                                           "obturateur ouvert hors strobe, fichier invalide refuse");
+            }
+
+            // Profils : REPOS et programmes écrits et relus
+            {
+                bool parse = true;
+                for (auto* text : { "STROBE 64 REPOS=255", "LASER MODE 60 AUTO=105 SON=190", "STROBE 16-255 REPOS=11" })
+                {
+                    Channel c;
+                    parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
+                }
+                Channel c;
+                parse = parse && parseChannel ("laser mode 60 auto=105 son=190", c) && c.autoValue == 105 && c.soundValue == 190;
+                check (parse, "profils : REPOS= (obturateur) et AUTO= / SON= (programmes du laser) lus et ecrits");
+            }
+
+            // Pas de latence : une trame DMX de 32 appareils (lyres, PAR, lasers) se calcule bien plus vite que les 25 ms entre deux trames
+            {
+                Rig big;
+                for (int i = 0; i < 32; ++i)
+                    big.fixtures.push_back ({ "F", i % 3 == 0 ? "LYRE SPOT 11 CH" : (i % 3 == 1 ? "PAR LED RGBW 8 CH" : "LASER BOOMTONE KUB 1500 RGB 12 CH"),
+                                              1 + (i * 15) % 500 });
+                for (auto& f : big.fixtures)
+                {
+                    f.look[0].role = roleTour;
+                    f.aimsSet = 0b1111;
+                    f.group = 1 + (int) (&f - big.fixtures.data()) % 4;
+                    f.tiltMin = 0.2f;
+                }
+                big.style = Style::leftRight;
+                Engine e;
+                std::array<uint8_t, 512> u {};
+                std::vector<FixtureView> views;
+                in.transition = 2;
+                const int frames = 4000;
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int f = 0; f < frames; ++f)
+                {
+                    in.look = (f / 200) % 2; // changement de look (fondu) toutes les 5 s
+                    in.kickCount = (uint32_t) (f / 17);
+                    in.beats = f / 40.0 * 140.0 / 60.0;
+                    e.render (big, in, 500.0 + f / 40.0, 1.0 / 40.0, u, views);
+                }
+                const double perFrame = (juce::Time::getMillisecondCounterHiRes() - t0) / frames;
+                in.look = 0;
+                in.transition = 0;
+                check (perFrame < 0.5, "latence : une trame DMX de 32 appareils en " + juce::String (perFrame * 1000.0, 1) + " us (budget 25 000 us)");
+            }
+        }
 
        #if JUCE_LINUX
         // Envoi réel : port série simulé (pseudo-terminal), on relit les trames comme le boîtier

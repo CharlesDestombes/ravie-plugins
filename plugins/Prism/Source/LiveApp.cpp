@@ -769,8 +769,8 @@ public:
         launchpadButton.setColour (juce::TextButton::textColourOnId, colours::highlight);
         launchpadButton.setWantsKeyboardFocus (false);
         launchpadButton.setTooltip ("Novation Launchpad S (ou Launchpad / Mini 1re et 2e génération) : rangées 1-2 LOOKS 1 a 16, rangée 3 OFF / "
-                                    "look précédent / suivant / setlist, rangées 4-5 SCÈNES, 6 PALETTES + TEXTE, 7 TRANSITIONS + CALQUE "
-                                    "(+ témoin FLASH SAFE), 8 BLACKOUT, STROBE, FUMÉE, DROP, TAP, TEMPS 1. Ronds du haut : les temps et "
+                                    "look précédent / suivant / LYRES SUR LA BOULE (tenu) / LASER coupé / setlist, rangées 4-5 SCÈNES, 6 PALETTES + TEXTE, "
+                                    "7 TRANSITIONS + CALQUE (+ témoin FLASH SAFE), 8 BLACKOUT, STROBE, FUMÉE, DROP, TAP, TEMPS 1, FLASH GAUCHE, FLASH DROITE. Ronds du haut : les temps et "
                                     "DROP PRÊT. Ronds de droite : INTENSITY. Éteint : le Launchpad redevient un contrôleur ordinaire (APPRENDRE)."_fr);
         launchpadButton.onClick = [this]
         {

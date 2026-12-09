@@ -147,6 +147,26 @@ public:
     std::atomic<double> fogUntilMs { 0.0 };
     void fogPuff (double seconds) noexcept { fogUntilMs.store (juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds); }
     bool fogManual() const noexcept { return fogHeld.load() || juce::Time::getMillisecondCounterHiRes() < fogUntilMs.load(); }
+    /** Lumières à la main (pads, Launchpad, téléphone) : lyres sur la BOULE (pad tenu, ou bascule du téléphone),
+        laser coupé (bascule), flash blanc d'un groupe (pad tenu ; le téléphone le confirme toutes les 300 ms). */
+    std::atomic<bool> aimHeld { false }, aimLatched { false }, lightsLaserKill { false };
+    std::atomic<int> groupFlashHeld { 0 };
+    std::array<std::atomic<double>, 4> remoteFlashUntilMs {};
+    bool lightsAimAll() const noexcept { return aimHeld.load() || aimLatched.load(); }
+    int lightsGroupFlash() const noexcept
+    {
+        int mask = groupFlashHeld.load();
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        for (size_t g = 0; g < remoteFlashUntilMs.size(); ++g)
+            if (now < remoteFlashUntilMs[g].load())
+                mask |= 1 << (int) g;
+        return mask;
+    }
+    void flashGroupFromRemote (int group, bool on) noexcept
+    {
+        if (group >= 1 && group <= (int) remoteFlashUntilMs.size())
+            remoteFlashUntilMs[(size_t) group - 1].store (on ? juce::Time::getMillisecondCounterHiRes() + 1000.0 : 0.0);
+    }
     /** Le STROBE est-il tenu maintenant ? (éteint celui du téléphone s'il n'est plus confirmé) */
     bool strobeHeld() noexcept
     {
@@ -194,7 +214,10 @@ public:
         midiLook9,              // .. midiLook9 + 7 : LOOKS 9 à 16 (banque B)
         midiFog = midiLook9 + 8, // FUMEE tant que le pad est tenu
         midiBankToggle,         // passe de la banque A à la B (et retour)
-        numMidiActions
+        midiAimAll,             // toutes les lyres sur la BOULE tant que le pad est tenu
+        midiLaserKill,          // laser coupé / relancé
+        midiFlashGroup1,        // .. midiFlashGroup1 + 3 : flash blanc d'un groupe tant que le pad est tenu
+        numMidiActions = midiFlashGroup1 + 4
     };
     static juce::String midiActionName (int action);
     /** Joue une action comme un pad appris (Launchpad, fil des messages). */

@@ -43,7 +43,7 @@ button{background:var(--tile);color:var(--fg);border:1.5px solid var(--edge);bor
 button.on{background:var(--acc);border-color:#c070ff}button.empty{color:#55555f;border-color:#24242a}
 button:active{filter:brightness(1.6)}
 #next-b{background:#1f5c3c;border-color:var(--green)}#bo.on{background:var(--red);border-color:#ff7090}
-#st.on{background:#ddd;color:#000}#drop.on{background:var(--amber);color:#000}#fog.on{background:#9fb6c8;color:#000}
+#st.on,#fl1.on,#fl2.on{background:#ddd;color:#000}#aim.on{background:var(--amber);color:#000}#laser.on{background:var(--red);border-color:#ff7090}#drop.on{background:var(--amber);color:#000}#fog.on{background:#9fb6c8;color:#000}
 .bank{color:var(--dim);font-size:12px;margin:10px 0 4px}
 .msg{display:flex;gap:8px;margin-top:14px}.msg input{flex:1;min-width:0;background:var(--tile);color:var(--fg);border:1.5px solid var(--edge);border-radius:10px;font:inherit;font-size:18px;padding:0 10px;min-height:52px;text-transform:uppercase}
 .msg button{min-height:52px;font-size:16px;padding:0 12px}#msgst{color:var(--dim);font-size:12px;margin-top:4px;min-height:16px}
@@ -57,6 +57,7 @@ button:active{filter:brightness(1.6)}
 <div class="bank">LOOKS 9-16 (BANQUE B)</div><div class="grid g4" id="looksb"></div>
 <div class="grid g3 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button></div>
 <div class="grid g4 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="fog">FUMÉE</button><button id="drop">DROP</button></div>
+<div class="grid g4 row"><button id="aim">BOULE</button><button id="laser">LASER</button><button id="fl1">FLASH G</button><button id="fl2">FLASH D</button></div>
 <div class="bank">MESSAGE A L'ÉCRAN (ANNIVERSAIRE, DJ SUIVANT...)</div>
 <div class="msg"><input id="msg" maxlength="60" placeholder="TON MESSAGE" autocomplete="off"><button id="msg10">10 S</button><button id="msg30">30 S</button><button id="msgon">FIXE</button><button id="msgoff">X</button></div>
 <div id="msgst"></div>
@@ -81,6 +82,13 @@ const sOff=e=>{if(e)e.preventDefault();if(!held)return;clearInterval(held);held=
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sOff();});
 st.addEventListener('touchstart',sOn);st.addEventListener('touchend',sOff);st.addEventListener('touchcancel',sOff);
 st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>sOff(e));
+$('aim').onclick=()=>act('aim');$('laser').onclick=()=>act('laser');
+function holdBtn(id,a){const b=$(id);let h=null;const on=e=>{e.preventDefault();if(h)return;act(a,1);h=setInterval(()=>act(a,1),300);b.classList.add('on');};
+const off=e=>{if(e)e.preventDefault();if(!h)return;clearInterval(h);h=null;act(a,0);b.classList.remove('on');};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)off();});
+b.addEventListener('touchstart',on);b.addEventListener('touchend',off);b.addEventListener('touchcancel',off);
+b.addEventListener('mousedown',on);b.addEventListener('mouseup',off);b.addEventListener('mouseleave',e=>off(e));}
+holdBtn('fl1','flash1');holdBtn('fl2','flash2');
 function step(s){return s?('LOOK '+s.look+(s.name?'  '+s.name:'')):'';}
 function refused(r){if(r.status==403||r.status==429){clearInterval(timer);$('err').textContent=r.status==429?'TROP DE CODES FAUX : ATTENDS 1 MINUTE PUIS RECHARGE':'CODE REFUSE : RESCANNE LE QR CODE SUR L\'ORDINATEUR';return true;}return false;}
 function poll(){fetch('/api/state?code='+code,{cache:'no-store'}).then(r=>{if(refused(r))throw 1;if(!r.ok)throw 0;return r.json();}).then(s=>{
@@ -88,6 +96,7 @@ $('err').textContent='';$('look').textContent=s.look?('LOOK '+s.look):'LOOK OFF'
 document.querySelectorAll('.dots i').forEach((d,i)=>{d.className=i==s.beat?(i==0?'one':'on'):'';});
 lookButtons.forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'empty');});$('fog').className=s.fog?'on':'';
 $('msgst').textContent=s.message?('A L\'ÉCRAN : '+s.message):($('msgst').textContent=='AFFICHE'?'':$('msgst').textContent);
+$('aim').className=s.aim?'on':'';$('laser').className=s.laserkill?'on':'';$('laser').textContent=s.laserkill?'LASER COUPÉ':'LASER';
 $('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('drop').className=s.drop?'on':'';
 const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
 $('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCÉE'):'';
@@ -270,6 +279,12 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
             processor.triggerDrop();
         else if (what == "fog")
             processor.fogPuff (5.0); // une bouffée de 5 s par appui
+        else if (what == "aim")
+            processor.aimLatched.store (! processor.aimLatched.load()); // lyres sur la BOULE / retour au look
+        else if (what == "laser")
+            processor.lightsLaserKill.store (! processor.lightsLaserKill.load());
+        else if (what == "flash1" || what == "flash2")
+            processor.flashGroupFromRemote (what == "flash1" ? 1 : 2, n != 0);
         else if (what == "tap")
             processor.tap();
         else if (what == "downbeat")
@@ -310,6 +325,8 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
              << "\",\"blackout\":" << (processor.lightsBlackout.load() ? "true" : "false") << ",\"drop\":" << (drop ? "true" : "false")
              << ",\"pos\":" << processor.setlistPos.load() << ",\"setlist\":[" << steps << "]"
              << ",\"fog\":" << (processor.fogManual() ? "true" : "false")
+             << ",\"aim\":" << (processor.aimLatched.load() ? "true" : "false")
+             << ",\"laserkill\":" << (processor.lightsLaserKill.load() ? "true" : "false")
              << ",\"message\":\"" << jsonEscape (processor.messageActive() ? processor.getMessage() : juce::String()) << "\"}";
         return json;
     }
