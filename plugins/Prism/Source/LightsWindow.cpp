@@ -186,6 +186,25 @@ private:
 class DmxMonitor : public juce::Component
 {
 public:
+    static constexpr int cols = 32, rows = 16;
+
+    DmxMonitor()
+    {
+        // Saisie d'une valeur à la main : clic sur une case, taper 0-255, Entrée (vide ou « - » : rendre à Prism)
+        editor.setFont (monoFont (12.0f, true));
+        editor.setJustification (juce::Justification::centred);
+        editor.setInputRestrictions (3, "0123456789-");
+        editor.setColour (juce::TextEditor::backgroundColourId, juce::Colour (0xff050507));
+        editor.setColour (juce::TextEditor::textColourId, colours::highlight);
+        editor.setColour (juce::TextEditor::outlineColourId, colours::accent);
+        editor.onReturnKey = [this] { commitEdit(); };
+        editor.onEscapeKey = [this] { editor.setVisible (false); };
+        editor.onFocusLost = [this] { editor.setVisible (false); };
+        addChildComponent (editor);
+    }
+
+    void setOutput (DmxOutput* o) { output = o; }
+
     void update (const std::array<uint8_t, 512>& u, const std::vector<FixtureView>& views)
     {
         universe = u;
@@ -199,12 +218,11 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        constexpr int cols = 32, rows = 16;
         const float cw = (float) getWidth() / cols, chh = (float) getHeight() / rows;
         g.setFont (monoFont (juce::jmin (9.0f, chh * 0.75f)));
         for (int i = 0; i < 512; ++i)
         {
-            const juce::Rectangle<float> cell ((i % cols) * cw, (i / cols) * chh, cw - 1.0f, chh - 1.0f);
+            const auto cell = cellBounds (i);
             const auto v = universe[(size_t) i];
             g.setColour (owner[(size_t) i] < 0 ? colours::panel : (owner[(size_t) i] % 2 == 0 ? colours::accentDim : juce::Colour (0xff1d2a40)));
             g.fillRect (cell);
@@ -213,15 +231,72 @@ public:
                 g.setColour (colours::accent.withAlpha (0.25f + 0.75f * v / 255.0f));
                 g.fillRect (cell.withTrimmedTop (cell.getHeight() * (1.0f - v / 255.0f)));
             }
-            if (owner[(size_t) i] >= 0 || v > 0)
+            const bool held = output != nullptr && output->manualValue (i + 1) >= 0;
+            if (held)
             {
-                g.setColour (colours::text.withAlpha (0.8f));
+                g.setColour (juce::Colour (0xffffc23b)); // tenu à la main
+                g.drawRect (cell, 1.5f);
+            }
+            if (owner[(size_t) i] >= 0 || v > 0 || held)
+            {
+                g.setColour (held ? juce::Colour (0xffffc23b) : colours::text.withAlpha (0.8f));
                 g.drawText (juce::String (v), cell, juce::Justification::centred, false);
             }
         }
+        juce::ignoreUnused (cw, chh);
+    }
+
+    void mouseDown (const juce::MouseEvent& e) override
+    {
+        if (output == nullptr)
+            return;
+        const int i = cellAt (e.position);
+        if (i < 0)
+            return;
+        if (e.mods.isPopupMenu())
+        {
+            // Clic droit : rendre la case à Prism (ou toutes, s'il n'y a rien sur celle-là)
+            if (output->manualValue (i + 1) >= 0)
+                output->setManual (i + 1, -1);
+            else
+                output->releaseManual();
+            repaint();
+            return;
+        }
+        editing = i;
+        editor.setBounds (cellBounds (i).toNearestInt().expanded (8, 4).constrainedWithin (getLocalBounds()));
+        const int held = output->manualValue (i + 1);
+        editor.setText (juce::String (held >= 0 ? held : (int) universe[(size_t) i]), juce::dontSendNotification);
+        editor.setVisible (true);
+        editor.grabKeyboardFocus();
+        editor.selectAll();
     }
 
 private:
+    juce::Rectangle<float> cellBounds (int i) const
+    {
+        const float cw = (float) getWidth() / cols, chh = (float) getHeight() / rows;
+        return { (float) (i % cols) * cw, (float) (i / cols) * chh, cw - 1.0f, chh - 1.0f };
+    }
+
+    int cellAt (juce::Point<float> p) const
+    {
+        const int c = (int) (p.x / ((float) getWidth() / cols)), r = (int) (p.y / ((float) getHeight() / rows));
+        return c >= 0 && c < cols && r >= 0 && r < rows ? r * cols + c : -1;
+    }
+
+    void commitEdit()
+    {
+        const auto t = editor.getText().trim();
+        if (output != nullptr && editing >= 0)
+            output->setManual (editing + 1, t.isEmpty() || t.containsChar ('-') ? -1 : t.getIntValue());
+        editor.setVisible (false);
+        repaint();
+    }
+
+    DmxOutput* output = nullptr;
+    juce::TextEditor editor;
+    int editing = -1;
     std::array<uint8_t, 512> universe {};
     std::array<int, 512> owner {};
 };
@@ -566,6 +641,246 @@ private:
     juce::Rectangle<int> kitsLabelArea;
 };
 
+//==============================================================================
+/** Fenêtre CANAUX : un curseur par canal DMX, à partir de l'adresse d'un appareil. Bouger un curseur tient le canal
+    à la main (MAIN), par-dessus ce que calcule Prism, pour découvrir ce que fait vraiment chaque canal d'un appareil
+    (manuel faux ou incomplet : lasers...). Les canaux non tenus montrent en direct la valeur envoyée par Prism. */
+class ChannelsPanel : public juce::Component, private juce::Timer
+{
+public:
+    static constexpr int maxRows = 32;
+
+    ChannelsPanel (DmxOutput& o, std::function<Rig()> getRig, int fixtureIndex) : output (o), rigOf (std::move (getRig))
+    {
+        styleLabel (fixtureLabel, 11.0f);
+        fixtureLabel.setText ("APPAREIL", juce::dontSendNotification);
+        addAndMakeVisible (fixtureLabel);
+        addAndMakeVisible (fixtureBox);
+        styleLabel (countLabel, 11.0f);
+        countLabel.setText ("CANAUX", juce::dontSendNotification);
+        addAndMakeVisible (countLabel);
+        for (int n : { 4, 8, 12, 16, 20, 24, 32 })
+            countBox.addItem (juce::String (n), n);
+        addAndMakeVisible (countBox);
+        for (auto* b : { &releaseButton, &copyButton })
+        {
+            styleButton (*b);
+            addAndMakeVisible (*b);
+        }
+        releaseButton.setTooltip ("Rendre tous les canaux à Prism"_fr);
+        copyButton.setTooltip ("Copier les valeurs des canaux tenus (une ligne par canal), pour les noter ou les mettre dans un profil"_fr);
+        styleLabel (help, 11.0f);
+        help.setText ("Bouge un curseur : le canal est tenu à la main (MAIN) et l'appareil réagit tout de suite, même pendant "
+                      "un blackout. Note ce que fait chaque plage de valeurs, puis corrige le profil (PROFILS...). Les canaux "
+                      "non tenus montrent ce que Prism envoie. Fermer la fenêtre rend tout à Prism."_fr,
+                      juce::dontSendNotification);
+        help.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (help);
+
+        for (int i = 0; i < maxRows; ++i)
+        {
+            auto* row = rows.add (new Row());
+            styleLabel (row->name, 11.0f, colours::text);
+            row->hold.setButtonText ("MAIN");
+            row->hold.setClickingTogglesState (true);
+            styleButton (row->hold);
+            styleSlider (row->value);
+            row->value.setRange (0.0, 255.0, 1.0);
+            row->value.onDragStart = [this, i] { holdRow (i, true); };
+            row->value.onValueChange = [this, i]
+            {
+                if (! updating)
+                    holdRow (i, true);
+            };
+            row->hold.onClick = [this, i] { holdRow (i, rows[i]->hold.getToggleState()); };
+            for (juce::Component* c : { (juce::Component*) &row->name, (juce::Component*) &row->hold, (juce::Component*) &row->value })
+                content.addAndMakeVisible (c);
+        }
+        viewport.setViewedComponent (&content, false);
+        viewport.setScrollBarsShown (true, false);
+        addAndMakeVisible (viewport);
+
+        fixtureBox.onChange = [this] { rebuild (true); };
+        countBox.onChange = [this] { rebuild (false); };
+        releaseButton.onClick = [this] { releaseAll(); };
+        copyButton.onClick = [this] { copyValues(); };
+        refreshFixtures (fixtureIndex);
+        setSize (640, 760);
+        startTimerHz (15);
+    }
+
+    ~ChannelsPanel() override { releaseAll(); }
+
+    /** La liste des appareils a changé (ajout, adresse...). */
+    void refreshFixtures (int select)
+    {
+        const auto rig = rigOf();
+        fixtureBox.clear (juce::dontSendNotification);
+        for (size_t i = 0; i < rig.fixtures.size(); ++i)
+            fixtureBox.addItem ("@" + juce::String (rig.fixtures[i].address).paddedLeft ('0', 3) + "  " + rig.fixtures[i].name + "  ("
+                                    + rig.fixtures[i].profile + ")",
+                                (int) i + 1);
+        if (rig.fixtures.empty())
+            return;
+        fixtureBox.setSelectedId (juce::jlimit (0, (int) rig.fixtures.size() - 1, select) + 1, juce::dontSendNotification);
+        rebuild (true);
+    }
+
+    void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
+
+    void resized() override
+    {
+        auto r = getLocalBounds().reduced (12);
+        auto top = r.removeFromTop (28);
+        fixtureLabel.setBounds (top.removeFromLeft (80));
+        fixtureBox.setBounds (top.removeFromLeft (juce::jmax (160, top.getWidth() - 390)));
+        top.removeFromLeft (8);
+        countLabel.setBounds (top.removeFromLeft (60));
+        countBox.setBounds (top.removeFromLeft (64));
+        top.removeFromLeft (8);
+        copyButton.setBounds (top.removeFromLeft (70));
+        top.removeFromLeft (6);
+        releaseButton.setBounds (top);
+        r.removeFromTop (8);
+        help.setBounds (r.removeFromTop (48));
+        r.removeFromTop (6);
+        viewport.setBounds (r);
+        const int w = r.getWidth() - viewport.getScrollBarThickness() - 2;
+        constexpr int rowH = 26;
+        content.setSize (w, shown * rowH);
+        for (int i = 0; i < maxRows; ++i)
+        {
+            auto* row = rows[i];
+            const bool vis = i < shown;
+            for (juce::Component* c : { (juce::Component*) &row->name, (juce::Component*) &row->hold, (juce::Component*) &row->value })
+                c->setVisible (vis);
+            if (! vis)
+                continue;
+            juce::Rectangle<int> line (0, i * rowH, w, rowH - 3);
+            row->name.setBounds (line.removeFromLeft (250));
+            row->hold.setBounds (line.removeFromLeft (60));
+            line.removeFromLeft (6);
+            row->value.setBounds (line);
+        }
+    }
+
+private:
+    struct Row
+    {
+        juce::Label name;
+        juce::TextButton hold;
+        juce::Slider value;
+        int channel = 0; // 1..512, 0 = hors univers
+    };
+
+    void rebuild (bool resetCount)
+    {
+        releaseAll();
+        const auto rig = rigOf();
+        const int index = fixtureBox.getSelectedId() - 1;
+        if (index < 0 || index >= (int) rig.fixtures.size())
+            return;
+        const auto& fx = rig.fixtures[(size_t) index];
+        const auto* profile = rig.findProfile (fx.profile);
+        const int profileChannels = profile != nullptr ? (int) profile->channels.size() : 0;
+        if (resetCount || countBox.getSelectedId() == 0)
+        {
+            // Quelques canaux de plus que le profil : pour voir si l'appareil en utilise davantage
+            int n = 4;
+            for (int c : { 4, 8, 12, 16, 20, 24, 32 })
+                if (c >= profileChannels + 4 || c == 32)
+                {
+                    n = c;
+                    break;
+                }
+            countBox.setSelectedId (n, juce::dontSendNotification);
+        }
+        shown = juce::jlimit (1, maxRows, countBox.getSelectedId());
+        for (int i = 0; i < maxRows; ++i)
+        {
+            auto* row = rows[i];
+            const int ch = fx.address + i;
+            row->channel = ch <= 512 ? ch : 0;
+            juce::String text = "CH " + juce::String (i + 1).paddedLeft (' ', 2) + "  @" + juce::String (ch).paddedLeft ('0', 3) + "  ";
+            text << (i < profileChannels ? channelText (profile->channels[(size_t) i]) : juce::String ("(HORS PROFIL)"));
+            row->name.setText (text, juce::dontSendNotification);
+            row->name.setColour (juce::Label::textColourId, i < profileChannels ? colours::text : colours::textDim);
+            row->hold.setToggleState (false, juce::dontSendNotification);
+            row->value.setEnabled (row->channel > 0);
+        }
+        resized();
+        timerCallback();
+    }
+
+    void holdRow (int i, bool hold)
+    {
+        auto* row = rows[i];
+        if (row->channel <= 0)
+            return;
+        row->hold.setToggleState (hold, juce::dontSendNotification);
+        output.setManual (row->channel, hold ? juce::roundToInt (row->value.getValue()) : -1);
+    }
+
+    void releaseAll()
+    {
+        output.releaseManual();
+        for (auto* row : rows)
+            row->hold.setToggleState (false, juce::dontSendNotification);
+    }
+
+    void copyValues()
+    {
+        juce::StringArray lines;
+        for (int i = 0; i < shown; ++i)
+            if (rows[i]->hold.getToggleState())
+                lines.add ("CH " + juce::String (i + 1) + " = " + juce::String (juce::roundToInt (rows[i]->value.getValue())));
+        juce::SystemClipboard::copyTextToClipboard (lines.joinIntoString ("\n"));
+    }
+
+    void timerCallback() override
+    {
+        // Canaux non tenus : la valeur que Prism envoie en ce moment
+        const auto snap = output.snapshot();
+        const juce::ScopedValueSetter<bool> svs (updating, true);
+        for (int i = 0; i < shown; ++i)
+        {
+            auto* row = rows[i];
+            if (row->channel > 0 && ! row->hold.getToggleState() && ! row->value.isMouseButtonDown())
+                row->value.setValue (snap.universe[(size_t) row->channel - 1], juce::dontSendNotification);
+        }
+    }
+
+    DmxOutput& output;
+    std::function<Rig()> rigOf;
+    juce::Label fixtureLabel, countLabel, help;
+    juce::ComboBox fixtureBox, countBox;
+    juce::TextButton releaseButton { "TOUT RELÂCHER"_fr }, copyButton { "COPIER" };
+    juce::Viewport viewport;
+    juce::Component content;
+    juce::OwnedArray<Row> rows;
+    int shown = 16;
+    bool updating = false;
+};
+
+/** Fenêtre qui porte le panneau CANAUX (gardée par la page Lumières : fermée avec elle). */
+class ChannelsWindow : public juce::DocumentWindow
+{
+public:
+    ChannelsWindow (ChannelsPanel* panel, std::function<void()> closed)
+        : juce::DocumentWindow ("PRISM LIVE - Canaux DMX", colours::panel, juce::DocumentWindow::closeButton), onClose (std::move (closed))
+    {
+        setUsingNativeTitleBar (true);
+        setContentOwned (panel, true);
+        setResizable (true, false);
+        centreWithSize (getWidth(), getHeight());
+    }
+    void closeButtonPressed() override { onClose(); }
+    ChannelsPanel* panel() const { return dynamic_cast<ChannelsPanel*> (getContentComponent()); }
+
+private:
+    std::function<void()> onClose;
+};
+
 class LightsPage : public juce::Component, private juce::Timer, private juce::ListBoxModel
 {
 public:
@@ -575,7 +890,7 @@ public:
         seenLightsVersion = processor.lightsVersion.load();
 
         for (auto* b : { &refreshButton, &blackoutButton, &lasersButton, &strobeButton, &addButton, &removeButton, &testButton,
-                         &invertButton, &profilesButton })
+                         &invertButton, &profilesButton, &channelsButton })
         {
             styleButton (*b);
             addAndMakeVisible (*b);
@@ -791,7 +1106,8 @@ public:
         addressLabel.setText ("ADRESSE DMX", juce::dontSendNotification);
         panLabel.setText ("PAN REPOS", juce::dontSendNotification);
         tiltLabel.setText ("TILT REPOS", juce::dontSendNotification);
-        monitorLabel.setText ("UNIVERS DMX (512 CANAUX)", juce::dontSendNotification);
+        monitorLabel.setText ("UNIVERS DMX (512 CANAUX)  -  CLIC : TAPER UNE VALEUR  -  CLIC DROIT : RENDRE À PRISM"_fr, juce::dontSendNotification);
+        monitor.setOutput (&output);
 
         list.setModel (this);
         list.setRowHeight (24);
@@ -803,6 +1119,8 @@ public:
         removeButton.onClick = [this] { removeFixture(); };
         testButton.onClick = [this] { setTest (testButton.getToggleState(), false); };
         profilesButton.onClick = [this] { openProfiles(); };
+        channelsButton.onClick = [this] { openChannels(); };
+        channelsButton.setTooltip ("Un curseur par canal de l'appareil choisi, pour découvrir à la main ce que fait chaque canal"_fr);
         profilesButton.setTooltip ("Créer un profil pour un appareil qui n'est pas dans la liste (d'après son manuel)"_fr);
 
         nameBox.setFont (monoFont (12.0f, true));
@@ -931,6 +1249,7 @@ public:
     ~LightsPage() override
     {
         stopTimer();
+        channelsWindow.reset(); // rend les canaux tenus à la main
         output.testFixture.store (-1);
         output.testAim.store (false);
     }
@@ -1045,10 +1364,12 @@ public:
         profilesButton.setBounds (head.removeFromRight (110));
         f.removeFromTop (6);
         auto buttons = f.removeFromBottom (28);
-        addButton.setBounds (buttons.removeFromLeft (110));
-        buttons.removeFromLeft (6);
-        removeButton.setBounds (buttons.removeFromLeft (110));
-        buttons.removeFromLeft (6);
+        addButton.setBounds (buttons.removeFromLeft (90));
+        buttons.removeFromLeft (5);
+        removeButton.setBounds (buttons.removeFromLeft (80));
+        buttons.removeFromLeft (5);
+        channelsButton.setBounds (buttons.removeFromRight (95));
+        buttons.removeFromRight (5);
         testButton.setBounds (buttons);
         f.removeFromBottom (8);
         auto edit = f.removeFromBottom (10 * 30);
@@ -1241,7 +1562,15 @@ private:
             laserPatternBox.addItem ("= GÉNÉRAL"_fr, 1);
         laserPatternBox.addItem ("AUTO", 2);
         laserPatternBox.addItem ("ÉTEINT"_fr, 3);
-        for (int i = 1; i <= LaserLook::maxPatterns; ++i)
+        // Autant de motifs que de positions sur le canal LASER MOTIF des lasers du rig (« /N » du profil, 16 par défaut)
+        int numPatterns = 0;
+        for (const auto& fx : rig.fixtures)
+            if (const auto* p = rig.findProfile (fx.profile); p != nullptr && p->kind == Kind::laser)
+                for (const auto& c : p->channels)
+                    if (c.role == Role::laserPattern)
+                        numPatterns = juce::jmax (numPatterns, c.numSteps (16));
+        numPatterns = juce::jlimit (1, LaserLook::maxPatterns, numPatterns > 0 ? numPatterns : 16);
+        for (int i = 1; i <= juce::jmax (numPatterns, l.pattern); ++i)
             laserPatternBox.addItem ("MOTIF " + juce::String (i), i + 3);
         laserPatternBox.setSelectedId (look && ! l.own ? 1 : (l.pattern == LaserLook::autoPattern ? 2 : l.pattern == LaserLook::offPattern ? 3 : l.pattern + 3),
                                        juce::dontSendNotification);
@@ -1431,6 +1760,28 @@ private:
         refreshFixtureEditor();
     }
 
+    void openChannels()
+    {
+        const int row = juce::jmax (0, list.getSelectedRow());
+        if (channelsWindow != nullptr)
+        {
+            if (auto* p = channelsWindow->panel())
+                p->refreshFixtures (row);
+            channelsWindow->toFront (true);
+            return;
+        }
+        auto safe = juce::Component::SafePointer<LightsPage> (this);
+        channelsWindow = std::make_unique<ChannelsWindow> (new ChannelsPanel (output, [this] { return rig; }, row), [safe]
+        {
+            juce::MessageManager::callAsync ([safe]
+            {
+                if (safe != nullptr)
+                    safe->channelsWindow.reset();
+            });
+        });
+        channelsWindow->setVisible (true);
+    }
+
     void openProfiles()
     {
         juce::DialogWindow::LaunchOptions o;
@@ -1563,7 +1914,8 @@ private:
     juce::Label fogLabel, fogNow;
     juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE" },
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
-        profilesButton { "PROFILS..." }, spreadButton { "DÉCALÉES"_fr };
+        profilesButton { "PROFILS..." }, spreadButton { "DÉCALÉES"_fr }, channelsButton { "CANAUX..." };
+    std::unique_ptr<ChannelsWindow> channelsWindow;
     juce::Slider masterSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, moveSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         addressSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, panSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         tiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, aimPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },

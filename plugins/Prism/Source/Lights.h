@@ -171,7 +171,7 @@ struct Motion
 /** Laser DMX : général, ou propre à un LOOK. */
 struct LaserLook
 {
-    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 32, numColours = 8;
+    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 64, numColours = 8;
     bool own = false;     // LOOK : false = comme le réglage général
     int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
     int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser

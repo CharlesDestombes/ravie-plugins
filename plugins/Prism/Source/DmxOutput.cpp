@@ -10,8 +10,27 @@ using ravie::ui::operator""_fr;
 
 DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), processor (p)
 {
+    for (auto& m : manual)
+        m.store (-1);
     reloadFromProcessor();
     startThread (juce::Thread::Priority::high);
+}
+
+void DmxOutput::setManual (int channel, int value)
+{
+    if (channel < 1 || channel > 512)
+        return;
+    const int v = value < 0 ? -1 : juce::jlimit (0, 255, value);
+    const int old = manual[(size_t) channel - 1].exchange (v);
+    if ((old < 0) != (v < 0))
+        manualCount += v < 0 ? -1 : 1;
+}
+
+void DmxOutput::releaseManual()
+{
+    for (auto& m : manual)
+        m.store (-1);
+    manualCount.store (0);
 }
 
 DmxOutput::~DmxOutput()
@@ -157,6 +176,11 @@ void DmxOutput::run()
         engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
         last = now;
         publishBeams (current, views);
+        // Fenêtre CANAUX : les canaux tenus à la main passent avant le calcul de Prism (même pendant un blackout)
+        if (manualCount.load() > 0)
+            for (size_t c = 0; c < universe.size(); ++c)
+                if (const int v = manual[c].load(); v >= 0)
+                    universe[c] = (uint8_t) v;
 
         // Boîtier : (ré)ouverture du port, toutes les 2 s tant qu'il manque
         if (reopen)

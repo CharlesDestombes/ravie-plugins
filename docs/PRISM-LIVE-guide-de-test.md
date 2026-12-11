@@ -304,6 +304,16 @@ Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks
 
 ---
 
+### 6.7 Découvrir les canaux d'un appareil à la main (CANAUX..., grille DMX)
+
+Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
+
+1. Sélectionne l'appareil, puis **CANAUX...** (en bas à droite) : un curseur par canal, à partir de son adresse, avec quelques canaux de plus que son profil (« HORS PROFIL »).
+2. Bouge un curseur (ou clique dessus et tape une valeur) : le canal passe en **MAIN** et l'appareil réagit tout de suite, même pendant un blackout. Note ce que fait chaque plage de valeurs.
+3. **COPIER** met les valeurs tenues dans le presse-papiers ; **TOUT RELÂCHER** ou fermer la fenêtre rend tout à Prism.
+4. Dans la grille **UNIVERS DMX**, un clic sur une case permet de taper directement sa valeur (Entrée) ; la case tenue est encadrée en jaune. Clic droit sur la case : la rendre à Prism (clic droit sur une case libre : tout rendre).
+5. Corrige ensuite le profil (PROFILS...). Pour le canal LASER MOTIF, `/N` donne le nombre de motifs : la liste MOTIF de la ligne LASER en propose autant (jusqu'à 64).
+
 ## 7. Le contrôleur MIDI (pads)
 
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).

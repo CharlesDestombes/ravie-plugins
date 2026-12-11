@@ -28,6 +28,13 @@ public:
     std::atomic<bool> testAim { false }; // l'appareil en test vise sa CIBLE
     std::atomic<int> testTarget { 0 };   // laquelle
 
+    /** Fenêtre CANAUX : valeur imposée à la main sur un canal (0..255), -1 = calculée par Prism.
+        Sert à découvrir ce que fait chaque canal d'un appareil dont le manuel est faux ou incomplet. */
+    void setManual (int channel, int value);
+    void releaseManual();
+    bool hasManual() const noexcept { return manualCount.load() > 0; }
+    int manualValue (int channel) const noexcept { return channel >= 1 && channel <= 512 ? manual[(size_t) channel - 1].load() : -1; }
+
     enum class Status { simulator, connecting, sending, error };
     struct Snapshot
     {
@@ -59,5 +66,7 @@ private:
     SerialPort port;
     Snapshot snap;
     std::vector<uint8_t> frame;
+    std::array<std::atomic<int>, 512> manual;
+    std::atomic<int> manualCount { 0 };
 };
 } // namespace prism::lights
