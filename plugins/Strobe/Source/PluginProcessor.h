@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/Random.h>
 
 #include "StrobeModel.h"
@@ -36,6 +37,8 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
 
     juce::AudioProcessorValueTreeState apvts;
+    float depthS = 1.0f, pumpDepthS = 0.0f, mixS = 1.0f, outGainS = 1.0f;
+    bool smoothersReady = false;
     static constexpr int numBanks = 8;
     std::array<strobe::GatePattern, numBanks> banks;
     strobe::GatePattern& gate = banks[0]; // banque A (compatibilité des anciens réglages et des outils de test)
@@ -54,7 +57,8 @@ public:
 private:
     double sampleRate = 44100.0;
     float envL = 1.0f, envR = 1.0f;
-    float bypassL = 1.0f, bypassR = 1.0f, pumpNow = 1.0f, scEnv = 0.0f;
+    float bypassL = 1.0f, bypassR = 1.0f, pumpNow = 1.0f;
+    ravie::dsp::DuckFollower scFollower;
     juce::dsp::LinkwitzRileyFilter<float> crossover;
     ravie::dsp::FastRandom rng { 0x5770BEu };
     long long lastStep = -1;

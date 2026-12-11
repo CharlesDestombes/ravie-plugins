@@ -23,6 +23,12 @@ public:
     void process (float& l, float& r) noexcept
     {
         const float peak = std::max (std::abs (l), std::abs (r));
+        if (! std::isfinite (peak)) // jamais de NaN / inf vers l'hôte
+        {
+            l = r = 0.0f;
+            envelope = 0.0f;
+            return;
+        }
         envelope = peak > envelope ? peak : envelope * release + peak * (1.0f - release);
         if (envelope > threshold)
         {

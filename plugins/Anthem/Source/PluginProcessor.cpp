@@ -185,6 +185,11 @@ AnthemAudioProcessor::AnthemAudioProcessor()
     active.reserve (64);
 }
 
+AnthemAudioProcessor::~AnthemAudioProcessor()
+{
+    ravie::keylink::clear(); // Anthem retiré : les autres plugins ne suivent plus sa tonalité
+}
+
 bool AnthemAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
 {
     const auto out = layouts.getMainOutputChannelSet();
@@ -196,6 +201,8 @@ void AnthemAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     fxL.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f); // tampons de la réverbe : pas d'allocation pendant le son
     fxR.assign ((size_t) juce::jmax (512, samplesPerBlock), 0.0f);
     sampleRate = sr;
+    limiter.prepare (sr, 0.97f, 120.0f);
+    midiOut.ensureSize (4096);
     synth.prepare (sr);
     fxDelay.prepare (sr, 4.0);
     fxDelay.setDamping (5500.0f);
@@ -462,7 +469,8 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         }
     }
 
-    juce::MidiBuffer out;
+    auto& out = midiOut; // tampon réservé dans prepareToPlay : pas d'allocation pendant le son
+    out.clear();
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     const auto host = ravie::ui::HostPosition::read (getPlayHead());
     synth.setParams (get ("tone"), get ("shape"));
@@ -473,7 +481,7 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const int arpRate = juce::jlimit (0, 5, (int) get ("arprate"));
     const double arpSpq = arpStepsPerQuarter[arpRate];
     const float arpGate = get ("arpgate");
-    const auto hits = anthem::rhythmHits ((int) get ("rhythm"));
+    const auto& hits = anthem::rhythmHits ((int) get ("rhythm"));
     const bool sustainRhythm = hits.size() == 1 && hits[0].length == 0;
     std::array<int, 8> degrees {};
     const int count = getProgression (degrees);
@@ -700,6 +708,16 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     else if (reverbWasOn)
         reverb.reset();
     reverbWasOn = revMix > 0.001f;
+
+    // Sécurité : un gros accord au volume maximum ne dépasse plus 0 dBFS (transparent en dessous)
+    for (int i = 0; i < n; ++i)
+    {
+        float l = left[i], r = right != nullptr ? right[i] : left[i];
+        limiter.process (l, r);
+        left[i] = l;
+        if (right != nullptr)
+            right[i] = r;
+    }
 
     publishNotes();
     midi.swapWith (out);

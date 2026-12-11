@@ -96,6 +96,10 @@ public:
 
         if (finished && ! released)
             startRelease();
+        // ONE SHOT : la note n'a pas de relâchement, RELEASE devient le fondu de fin du sample
+        // (il commence RELEASE avant la fin de la zone jouée : utile avec LENGTH pour raccourcir un stab)
+        if (settings.oneShot && ! released && ! finished && remainingSeconds() <= settings.release)
+            startRelease();
         const float e = nextEnvelope();
         if (! active)
             return;
@@ -123,6 +127,14 @@ private:
     }
 
     bool inside (double pos) const noexcept { return pos >= first && pos <= last; }
+
+    /** Temps qu'il reste avant la fin de la zone jouée (secondes de sortie). */
+    double remainingSeconds() const noexcept
+    {
+        const double left = dir > 0.0 ? last - timeline : timeline - first;
+        const double step = (settings.stretch ? settings.speed : pitchRatio) * rateRatio;
+        return step > 1.0e-9 ? std::max (0.0, left) / step / fs : 1.0e9;
+    }
 
     void renderDirect (float& l, float& r) noexcept
     {

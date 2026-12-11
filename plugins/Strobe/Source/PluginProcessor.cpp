@@ -79,7 +79,7 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
     crossover.prepare (spec);
     crossover.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
-    scEnv = 0.0f;
+    scFollower.prepare (sr, 0.001f, 0.12f);
     lastStep = -1;
     stepPlays = true;
     currentBank = -1;
@@ -88,6 +88,7 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     panPos = 0.0f;
     crushPhase = 0.0f;
     crushHeldL = crushHeldR = 0.0f;
+    smoothersReady = false;
 }
 
 void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
@@ -115,12 +116,19 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const double swing = get ("swing") / 3.0;       // décalage des pas impairs (jusqu'à 1/3 de pas)
     const float smoothMs = get ("smooth");
     const float duty = get ("duty");
-    const float depth = get ("depth");
+    const float depthTarget = get ("depth");
     const bool stereo = get ("stereo") > 0.5f;
     const double pumpLen = pumpQuarters[juce::jlimit (0, 3, (int) get ("prate"))];
-    const float pumpDepth = get ("pdepth");
-    const float mix = get ("mix");
-    const float outGain = juce::Decibels::decibelsToGain (get ("output"));
+    const float pumpDepthTarget = get ("pdepth");
+    const float mixTarget = get ("mix");
+    const float outGainTarget = juce::Decibels::decibelsToGain (get ("output"));
+    // DEPTH, PUMP DEPTH, MIX et OUTPUT glissent (≈ 10 ms) : plus de clics quand on les automatise
+    const float paramSlew = 1.0f - std::exp (-1.0f / (0.01f * (float) sampleRate));
+    if (! smoothersReady)
+    {
+        depthS = depthTarget; pumpDepthS = pumpDepthTarget; mixS = mixTarget; outGainS = outGainTarget;
+        smoothersReady = true;
+    }
     const int bankParam = juce::jlimit (1, numBanks, (int) get ("bank")) - 1;
     if (bankParam != lastBankParam)
     {
@@ -152,8 +160,6 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             sc[1] = scBus.getReadPointer (scBus.getNumChannels() > 1 ? 1 : 0);
         }
     }
-    const float scAttack = 1.0f - std::exp (-1.0f / (0.001f * (float) sampleRate));
-    const float scRelease = 1.0f - std::exp (-1.0f / (0.12f * (float) sampleRate));
 
     const float attack = 1.0f - std::exp (-1.0f / (0.5f * smoothMs * 0.001f * (float) sampleRate));
     const float release = 1.0f - std::exp (-1.0f / (smoothMs * 0.001f * (float) sampleRate));
@@ -167,6 +173,11 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     float gL = 1.0f, gR = 1.0f;
     for (int i = 0; i < n; ++i)
     {
+        depthS += (depthTarget - depthS) * paramSlew;
+        pumpDepthS += (pumpDepthTarget - pumpDepthS) * paramSlew;
+        mixS += (mixTarget - mixS) * paramSlew;
+        outGainS += (outGainTarget - outGainS) * paramSlew;
+        const float depth = depthS, pumpDepth = pumpDepthS, mix = mixS, outGain = outGainS;
         float targetL = 1.0f, targetR = 1.0f, pumpGain = 1.0f;
 
         if (host.playing)
@@ -211,8 +222,8 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             if (scMode)
             {
                 const float x = sc[0] != nullptr ? juce::jmax (std::abs (sc[0][i]), std::abs (sc[1][i])) : 0.0f;
-                scEnv += (x - scEnv) * (x > scEnv ? scAttack : scRelease);
-                pumpGain = 1.0f - pumpDepth * juce::jlimit (0.0f, 1.0f, scEnv * 2.0f); // à -6 dBFS : creusement maximal
+                // creusement relatif à la crête récente du kick : il respire entre deux coups, quel que soit le fader du kick
+                pumpGain = 1.0f - pumpDepth * scFollower.process (x);
                 if (i == 0)
                     pumpPhase.store (-1.0f, std::memory_order_relaxed);
             }

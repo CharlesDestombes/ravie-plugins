@@ -94,6 +94,11 @@ EuclideAudioProcessor::EuclideAudioProcessor()
       apvts (*this, nullptr, "PARAMS", createParameterLayout())
 {
     kitName = kits()[0].name;
+    static constexpr const char* fields[numTrackFields] = { "on", "sound", "steps", "hits", "rot", "acc", "rate", "note",
+                                                             "chance", "tune", "decay", "drive", "level", "pan", "choke" };
+    for (int t = 0; t < numTracks; ++t)
+        for (int f = 0; f < numTrackFields; ++f)
+            trackRaw[(size_t) t][(size_t) f] = apvts.getRawParameterValue (trackParam (t, fields[f]));
     pendingHits.reserve (64);
     pendingOffs.reserve (64);
     triggers.reserve (256);
@@ -136,6 +141,7 @@ void EuclideAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     outGain.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
     pendingHits.clear();
     pendingOffs.clear();
+    midiOut.ensureSize (4096);
     lastQ = -1.0;
     resetSequencer();
 }
@@ -147,23 +153,24 @@ void EuclideAudioProcessor::resetSequencer() noexcept
 
 EuclideAudioProcessor::TrackState EuclideAudioProcessor::readTrack (int t) const noexcept
 {
-    auto get = [this, t] (const char* name) { return apvts.getRawParameterValue (trackParam (t, name))->load(); };
+    const auto& raw = trackRaw[(size_t) t];
+    auto get = [&raw] (int f) { return raw[(size_t) f]->load (std::memory_order_relaxed); };
     TrackState s;
-    s.on = get ("on") > 0.5f;
-    s.sound = juce::jlimit (0, numSounds - 1, (int) get ("sound"));
-    s.steps = juce::jlimit (1, maxSteps, (int) get ("steps"));
-    s.hits = juce::jlimit (0, s.steps, (int) get ("hits"));
-    s.rot = (int) get ("rot") % s.steps;
-    s.acc = juce::jlimit (0, s.hits, (int) get ("acc"));
-    s.rate = (int) get ("rate");
-    s.note = (int) get ("note");
-    s.chance = get ("chance");
-    s.tune = get ("tune");
-    s.decay = get ("decay");
-    s.drive = get ("drive");
-    s.levelDb = get ("level");
-    s.pan = get ("pan");
-    s.choke = (int) get ("choke");
+    s.on = get (0) > 0.5f;
+    s.sound = juce::jlimit (0, numSounds - 1, (int) get (1));
+    s.steps = juce::jlimit (1, maxSteps, (int) get (2));
+    s.hits = juce::jlimit (0, s.steps, (int) get (3));
+    s.rot = (int) get (4) % s.steps;
+    s.acc = juce::jlimit (0, s.hits, (int) get (5));
+    s.rate = (int) get (6);
+    s.note = (int) get (7);
+    s.chance = get (8);
+    s.tune = get (9);
+    s.decay = get (10);
+    s.drive = get (11);
+    s.levelDb = get (12);
+    s.pan = get (13);
+    s.choke = (int) get (14);
     return s;
 }
 
@@ -200,7 +207,7 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     juce::ScopedNoDenormals noDenormals;
     buffer.clear();
     const int n = buffer.getNumSamples();
-    auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
+    auto get = [this] (const char* id) { return params (id); };
     const auto host = ravie::ui::HostPosition::read (getPlayHead());
     const double swing = get ("swing");
     const float human = get ("human"), busDrive = get ("drive");
@@ -210,7 +217,8 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         blockTracks[(size_t) t] = readTrack (t);
 
     triggers.clear();
-    juce::MidiBuffer out;
+    auto& out = midiOut;
+    out.clear();
 
     // MIDI entrant : une note = la piste réglée sur cette note (jouer le kit au clavier / au pad)
     for (const auto meta : midi)
@@ -398,7 +406,10 @@ void EuclideAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     fillActive.store (anyFill);
 
     // --- Rendu audio (suréchantillonné ×2) -----------------------------------------
-    std::stable_sort (triggers.begin(), triggers.end(), [] (const Trigger& a, const Trigger& b) { return a.sample < b.sample; });
+    // tri par insertion (stable, sans mémoire temporaire : std::stable_sort alloue)
+    for (size_t a = 1; a < triggers.size(); ++a)
+        for (size_t b = a; b > 0 && triggers[b].sample < triggers[b - 1].sample; --b)
+            std::swap (triggers[b], triggers[b - 1]);
     for (int t = 0; t < numTracks; ++t)
     {
         const auto& ts = blockTracks[(size_t) t];

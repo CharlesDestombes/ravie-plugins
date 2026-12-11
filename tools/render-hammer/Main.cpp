@@ -5,6 +5,7 @@
 //   HammerRender stress                         : réglages extrêmes, vérifie l'absence de NaN / explosion
 //   HammerRender hit <out.wav> <preset> [id=valeur ...] : une frappe d'un preset modifié
 
+#include <ravie/KeyLink.h>
 #include "PluginProcessor.h"
 #include "Presets.h"
 
@@ -231,6 +232,62 @@ int main (int argc, char* argv[])
             set (proc, "dtype", (float) t);
             const auto hit = renderHits (proc, 0.5, { 0 });
             check (finite (hit) && hit.getMagnitude (0, 0, hit.getNumSamples()) > 0.2f, "distorsion " + HammerAudioProcessor::typeChoices[t]);
+        }
+        // VELO : la vélocité change le volume, malgré la distorsion
+        {
+            proc.loadFactoryPreset (0);
+            set (proc, "velsens", 1.0f);
+            proc.prepareToPlay (sr, blockSize);
+            const auto loud = renderHits (proc, 0.4, { 0 }, 36, 1.0f);
+            proc.prepareToPlay (sr, blockSize);
+            const auto soft = renderHits (proc, 0.4, { 0 }, 36, 0.5f);
+            const float d = juce::Decibels::gainToDecibels (rms (soft, 0.0, 0.3) / rms (loud, 0.0, 0.3));
+            check (d < -4.0f && d > -8.0f, "VELO 100 % : velocite 64 = " + juce::String (d, 1) + " dB (attendu ~-6)");
+        }
+        // RMB DUCK : règle le creusement du rumble sous le kick, même sans BASS
+        {
+            auto underKick = [&] (float duck)
+            {
+                proc.loadFactoryPreset (0);
+                set (proc, "rumble", 0.8f);
+                set (proc, "rduck", duck);
+                proc.prepareToPlay (sr, blockSize);
+                const auto out = renderHits (proc, 3.0, { 0, (int) (0.5 * sr), (int) (1.0 * sr), (int) (1.5 * sr) });
+                proc.prepareToPlay (sr, blockSize);
+                set (proc, "rumble", 0.0f);
+                const auto dry = renderHits (proc, 3.0, { 0, (int) (0.5 * sr), (int) (1.0 * sr), (int) (1.5 * sr) });
+                juce::AudioBuffer<float> diff (dry);
+                diff.addFrom (0, 0, out, 0, 0, out.getNumSamples(), -1.0f);
+                return diff.getRMSLevel (0, (int) (1.5 * sr + 0.01 * sr), (int) (0.15 * sr)); // rumble pendant le kick
+            };
+            const float full = underKick (1.0f), none = underKick (0.0f);
+            check (none > full * 3.0f, "RMB DUCK sans BASS : rumble sous le kick x" + juce::String (none / juce::jmax (1.0e-6f, full), 1) + " entre 100 % et 0 %");
+        }
+        // KEY LINK : la note d'Anthem est suivie même avec KEY TRACK sur OFF
+        {
+            proc.loadFactoryPreset (0);
+            set (proc, "keytrack", 0.0f);
+            set (proc, "link", 1.0f);
+            set (proc, "drive", 0.0f);
+            set (proc, "smash", 0.0f);
+            set (proc, "amount", 0.0f);
+            set (proc, "pstart", 0.0f);
+            set (proc, "tdrop", 0.0f);
+            ravie::keylink::publish (7, 0); // sol
+            proc.prepareToPlay (sr, blockSize);
+            const auto hit = renderHits (proc, 0.4, { 0 }, 36);
+            const float hz = estimateHz (hit.getReadPointer (0, (int) (0.05 * sr)), (int) (0.2 * sr));
+            check (std::abs (hz - 49.0f) < 4.0f, "KEY LINK avec KEY TRACK OFF : " + juce::String (hz, 1) + " Hz (sol1 = 49 Hz)");
+            set (proc, "link", 0.0f);
+        }
+        // TAIL par défaut : à 150 BPM, le kick INIT laisse un creux avant le suivant
+        {
+            proc.loadFactoryPreset (0);
+            proc.prepareToPlay (sr, blockSize);
+            const int beat = (int) (0.4 * sr);
+            const auto out = renderHits (proc, 1.2, { 0, beat, 2 * beat });
+            const float gap = out.getMagnitude (0, 2 * beat - (int) (0.02 * sr), (int) (0.015 * sr));
+            check (gap < 0.1f, "INIT a 150 BPM : niveau juste avant le kick suivant " + juce::String (juce::Decibels::gainToDecibels (gap + 1.0e-9f), 1) + " dBFS");
         }
         std::cout << (failures == 0 ? "TESTS HAMMER OK" : "ECHECS HAMMER") << "\n";
         return failures == 0 ? 0 : 3;

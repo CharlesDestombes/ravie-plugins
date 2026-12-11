@@ -318,7 +318,8 @@ entrée ──► (suréchantillonnage ×2) ──► filtre ──► saturatio
   - **SEQ** : la rangée de 16 pas, calée sur le tempo (TRIG ou ACCENT par pas) ;
   - **MIDI** : un clip MIDI envoyé au plugin, vélocité ≥ 110 = accent ;
   - **INPUT** : un suiveur d'enveloppe sur le son qui entre → effet auto-wah, chaque coup
-    ouvre le filtre (SENS règle la sensibilité) ;
+    ouvre le filtre (SENS règle la sensibilité : 50 % = le son tel quel, l'enveloppe
+    s'ouvre à fond à 0 dBFS) ;
   - **SIDECHAIN** : même suiveur, mais sur une autre piste (le kick) : le filtre s'ouvre sur
     chaque kick, même si le son filtré est une nappe continue.
 - **LFO** : une sinusoïde calée sur la position d'Ableton (de 1/1 à 1/8T) ajoute un balayage
@@ -482,8 +483,16 @@ note MIDI ──► oscillateur (sinus <> sinus saturé) ◄── enveloppe de 
   avant le CRUSH : il passe dans la même fin de chaîne que le kick et s'y fond. Le fichier est
   stocké **dans** la session et les presets `.ravie`.
 - **RUMBLE** : le kick est envoyé dans une réverbe, dont la sortie est saturée, filtrée
-  (garde seulement le grave, TONE) puis **creusée à chaque coup** par un suiveur d'enveloppe
-  du kick. Le grondement remplit l'espace entre les kicks sans jamais masquer l'attaque.
+  (garde seulement le grave, TONE) puis **creusée à chaque coup** par l'enveloppe du kick
+  (prise avant la distorsion). **RMB DUCK** règle la profondeur de ce creusement, sous le
+  kick comme sous la basse BASS. Le grondement remplit l'espace entre les kicks sans masquer
+  l'attaque.
+- **VELO** : la vélocité MIDI change le volume du kick après la distorsion (sinon la
+  saturation remettait tout à niveau) ; BASS LEVEL agit de la même façon sur la basse.
+- **TAIL** vaut 300 ms par défaut : avec HOLD, le kick laisse un petit creux avant le suivant
+  jusqu'à 160 BPM. Les sidechains des autres plugins (Pump, Strobe, Orbit) ont besoin de ce
+  creux pour respirer ; une queue qui remplit tout le temps reste « à fond » pour eux.
+- **KEY LINK** impose la note d'Anthem même si KEY TRACK est sur OFF.
 - **CRUSH** réduit la résolution (moins de bits) et la fréquence (chaque échantillon est
   répété) : grain numérique sale.
 - **CLIP** écrête à -0,3 dBFS : le kick ne dépasse jamais, même avec tout à fond.
@@ -582,7 +591,8 @@ entrée ──► séparation à SPLIT (grave continu | aigu haché)
 - **Le pump** multiplie tout le signal par une courbe qui se répète sur PUMP RATE. La
   courbe dessinée (points reliés en douceur) est précalculée en table de 512 valeurs pour
   rester légère. En **SIDECHAIN**, la courbe est remplacée par un suiveur du kick (attaque
-  1 ms, relâchement 120 ms) : plus le kick tape fort, plus le son se creuse.
+  1 ms, relâchement 120 ms) : creusement maximal sur la crête du kick, plus rien quand il est
+  retombé de 12 dB. Ça respire entre deux coups quel que soit le volume du kick.
 
 ### Astuces
 
@@ -1239,8 +1249,11 @@ note MIDI ──► CHORD (mémoire d'accord : 1 touche = 3 à 5 voix, écartée
   bourdonnement métallique des voix time-stretchées de la jungle et du hardcore.
 - **CHORD** : chaque touche joue un accord entier (MINOR, MAJOR, MIN7, MAJ7, SUS4, POWER,
   OCTAVES, MIN9), transposé avec la touche : le stab rave d'un seul doigt.
-- **ONE SHOT** : le sample va jusqu'au bout même si tu lâches la touche. Éteint, le
+- **ONE SHOT** : le sample va jusqu'au bout même si tu lâches la touche, et RELEASE devient
+  le fondu de fin du sample (avec LENGTH, de quoi raccourcir un stab proprement). Éteint, le
   relâchement suit RELEASE.
+- **ENV** du filtre en positif ouvre le filtre au-dessus de CUTOFF : avec CUTOFF à fond, il
+  n'a plus de place pour monter, l'affichage le signale (« BAISSE CUTOFF »).
 - **VINTAGE** reproduit les convertisseurs d'époque : la sortie est tenue à 32, 26, 22 ou
   11 kHz et quantifiée sur 12 ou 8 bits. Les repliements qui en sortent font partie du son.
 - Pitch bend ±2 demi-tons. 24 voix : au-delà, la plus ancienne (relâchée en priorité) est volée.
@@ -1293,7 +1306,9 @@ entrée ─┬──────────────────────
   pour poser le break.
 - **PHASER** : 6 étages balayés de 150 Hz à 5 kHz, un aller-retour en 1/4 à 8 mesures,
   calé sur la position d'Ableton. Les canaux gauche et droit sont décalés d'un quart de tour.
-- **DUCK** suit le volume du son sec (attaque 2 ms, relâchement 300 ms) et baisse l'effet
+- **DUCK** suit le volume du son sec, ou du kick en SIDECHAIN (attaque 2 ms, relâchement
+  150 ms), par rapport à sa crête récente : effet creusé au maximum sur la crête, revenu à
+  fond 12 dB plus bas. Il respire donc entre deux kicks, même à 128 BPM, et baisse l'effet
   d'autant : la voix ou le lead restent clairs, l'espace s'ouvre dès qu'ils se taisent.
 - **MIX** : jusqu'à 50 %, le sec reste à fond et seul l'effet monte ; au-delà, le sec
   descend. À 100 %, que l'effet : idéal sur une piste de retour.
@@ -1401,7 +1416,8 @@ C'est aussi un compresseur complet pour une piste ou un bus.
   qui dure **RATE** (1/16 à 1 mesure) et creuse jusqu'à **DEPTH**. **TRIGGER** dit quand elle
   repart : **TEMPO** (en boucle, calée sur Ableton, sans rien brancher), **MIDI** (à chaque
   note reçue : envoie un clip MIDI de kicks), **KICK** (à chaque coup qui dépasse **KICK THR**
-  sur le signal de détection). Le ducking s'ajoute au compresseur ; mets RATIO à 1 pour
+  dans le grave du signal de détection ; un kick saturé dont la queue reste à fond est
+  reconnu au creux que fait chaque nouveau coup). Le ducking s'ajoute au compresseur ; mets RATIO à 1 pour
   n'avoir que la courbe.
 - **MULTIBAND** coupe le son en 3 bandes (filtres Linkwitz-Riley : sans réduction, le son
   ressort à l'identique). **LOW / MID / HIGH** disent quelle part de la réduction chaque bande

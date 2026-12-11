@@ -141,6 +141,8 @@ void ShredAudioProcessor::prepareToPlay (double sr, int)
     currentStep = LLONG_MIN;
     wetGain = 0.0f;
     fadeCoef = 1.0f - std::exp (-1.0f / (0.002f * (float) sr));
+    outSmooth.reset (sr, 0.03);
+    outSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
 }
 
 void ShredAudioProcessor::runSequencer (double stepPos, double stepSamples)
@@ -316,7 +318,7 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         playingBank.store (juce::jlimit (0, shred::numBanks - 1, (int) get ("bank")), std::memory_order_relaxed);
 
     const float mix = get ("mix");
-    const float outGain = juce::Decibels::decibelsToGain (get ("output"));
+    outSmooth.setTargetValue (juce::Decibels::decibelsToGain (get ("output")));
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (numCh > 1 ? 1 : 0);
 
@@ -347,6 +349,7 @@ void ShredAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             engine.renderEvent (wL, wR);
         wetGain += ((active ? mix * (midiNote >= 0 ? midiGain : 1.0f) : 0.0f) - wetGain) * fadeCoef;
 
+        const float outGain = outSmooth.getNextValue();
         left[i] = (inL + (wL - inL) * wetGain) * outGain;
         if (numCh > 1)
             right[i] = (inR + (wR - inR) * wetGain) * outGain;

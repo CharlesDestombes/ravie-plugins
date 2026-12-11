@@ -219,6 +219,38 @@ int main (int argc, char* argv[])
         const float off = wetUnder (0.0f), on = wetUnder (1.0f);
         t.check (db (off) - db (on) > 12.0f, "DUCK : effet sous le son " + juce::String (db (off) - db (on), 1) + " dB plus bas");
     }
+    // 5 bis. DUCK sur des kicks forts à 128 BPM : l'effet se creuse sur chaque kick et revient avant le suivant
+    {
+        const int beat128 = (int) (60.0 / 128.0 * sr);
+        juce::AudioBuffer<float> kicks (2, 8 * beat128);
+        kicks.clear();
+        for (int k = 0; k < 8; ++k)
+            for (int i = 0; i < (int) (0.18 * sr); ++i)
+            {
+                const double t = i / sr;
+                const float v = 0.95f * (float) std::tanh (6.0 * std::sin (2.0 * juce::MathConstants<double>::pi * 55.0 * t));
+                kicks.setSample (0, k * beat128 + i, v);
+                kicks.setSample (1, k * beat128 + i, v);
+            }
+        auto wet = [&] (float duck)
+        {
+            OrbitAudioProcessor p;
+            wetOnly (p, true, true);
+            setParam (p.apvts, "duck", duck);
+            return process (p, kicks, 128.0);
+        };
+        const auto off = wet (0.0f), on = wet (1.0f);
+        float before = 0.0f, during = 0.0f;
+        for (int k = 4; k < 7; ++k)
+        {
+            before += db (rms (on, k * beat128 - (int) (0.06 * sr), (int) (0.05 * sr))) - db (rms (off, k * beat128 - (int) (0.06 * sr), (int) (0.05 * sr)));
+            during += db (rms (on, k * beat128 + (int) (0.02 * sr), (int) (0.1 * sr))) - db (rms (off, k * beat128 + (int) (0.02 * sr), (int) (0.1 * sr)));
+        }
+        before /= 3.0f;
+        during /= 3.0f;
+        t.check (during < -15.0f && before > -6.0f, "DUCK sur kicks 128 BPM : " + juce::String (during, 1) + " dB pendant le kick, "
+                                                      + juce::String (before, 1) + " dB juste avant le suivant");
+    }
     // 6. SHIFT +12 : le 2e écho d'un la 440 sort surtout à 880 Hz
     {
         OrbitAudioProcessor p;

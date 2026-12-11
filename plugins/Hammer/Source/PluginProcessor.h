@@ -23,7 +23,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 3.0; }
+    double getTailLengthSeconds() const override { return 15.0; } // RUMBLE (réverbe) + TAIL longs, drive à fond
 
     int getNumPrograms() override;
     int getCurrentProgram() override { return 0; }
@@ -77,6 +77,7 @@ private:
 
     juce::CriticalSection layerLock;
     juce::MemoryBlock layerFileData;
+    juce::String layerBase64;
     juce::String layerName;
 
     std::atomic<float>* raw[32] {};
