@@ -33,7 +33,6 @@ env:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 150 # garde-fou : une compilation bloquée ne tourne pas 6 h (sans cache, tout compiler prend ~2 h)
     steps:
       - uses: actions/checkout@v7
         with:
