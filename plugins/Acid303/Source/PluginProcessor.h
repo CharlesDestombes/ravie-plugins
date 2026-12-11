@@ -31,7 +31,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 30.0; } // delay ping-pong réinjecté
+    double getTailLengthSeconds() const override { return 40.0; } // delay ping-pong réinjecté (fuzz : encore -71 dBFS à 32 s, tout au maximum)
 
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
