@@ -494,7 +494,7 @@ void VisualView::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xffb54dff));
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 18.0f, juce::Font::bold));
-        g.drawText ("PRISM EST SUR L'AUTRE ECRAN  //  ECHAP POUR REVENIR", getLocalBounds(), juce::Justification::centred);
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("PRISM EST SUR L'AUTRE ÉCRAN  //  ÉCHAP POUR REVENIR")), getLocalBounds(), juce::Justification::centred);
     }
 }
 
@@ -624,6 +624,7 @@ void VisualView::newOpenGLContextCreated()
     logoTexture.loadImage (logoImage);
     bounceLogoTexture.loadImage (bounceLogoImage);
     glTextVersion = -1;
+    swapIntervalSet = -1;
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
     glGenBuffers (1, &quadBuffer);
@@ -702,6 +703,18 @@ void VisualView::updateLasers (double now)
 {
     const bool calm = lastKickTime <= 0.0 || now - lastKickTime > 1.6;
     const auto phrase = (long long) std::floor (drive.beats / 16.0);
+    // FIGURE choisie (panneau du texte, mémorisée dans les looks) : elle reste ; le drop change seulement la couleur
+    if (const int fig = juce::roundToInt (param ("laserfig")); fig >= 1 && fig <= 5)
+    {
+        laserPattern = fig - 1;
+        if (dropCount != laserDropsSeen)
+        {
+            laserDropsSeen = dropCount;
+            laserAlt = 1.0f - laserAlt;
+        }
+        laserPhrase = phrase;
+        return;
+    }
     if (dropCount != laserDropsSeen)
     {
         laserDropsSeen = dropCount;
@@ -888,17 +901,57 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
         if (frame != g.frame)
         {
             const double t0 = juce::Time::getMillisecondCounterHiRes();
-            auto image = clip.decode (frame);
+            juce::Image image;
+            if (g.prefetch != nullptr)
+            {
+                const juce::ScopedLock sl (g.prefetch->lock);
+                if (g.prefetch->frame == frame)
+                {
+                    image = g.prefetch->image; // déjà prête
+                    g.prefetch->image = {};
+                    g.prefetch->frame = -1;
+                }
+            }
+            if (! image.isValid())
+                image = clip.decode (frame); // saut (coupe, drop) ou décodage d'avance pas fini : tout de suite
             if (image.isValid())
             {
                 g.texture->loadImage (image);
                 g.frame = frame;
             }
             clipDecodeMs.store (juce::Time::getMillisecondCounterHiRes() - t0);
+            prefetchClipFrame (g, img);
         }
         clipFrameShown.store (g.frame);
     }
     return &g;
+}
+
+void VisualView::prefetchClipFrame (GpuImage& g, const std::shared_ptr<const PrismImage>& img)
+{
+    if (img == nullptr || img->clip == nullptr || img->clip->numFrames() < 2)
+        return;
+    if (g.prefetch == nullptr)
+        g.prefetch = std::make_shared<GpuImage::Prefetch>();
+    // L'image d'après dans le sens de lecture (BOUNCE et vitesses négatives : en arrière)
+    const int n = img->clip->numFrames();
+    const int next = ((g.frame + (clipStep < 0.0 ? -1 : 1)) % n + n) % n;
+    auto pf = g.prefetch;
+    {
+        const juce::ScopedLock sl (pf->lock);
+        if (pf->busy || pf->frame == next)
+            return;
+        pf->busy = true;
+    }
+    // Le travail garde le clip et la place du résultat en vie (shared_ptr) : rien ne pointe vers la vue
+    clipDecoder.addJob ([pf, img, next]
+    {
+        auto image = img->clip->decode (next);
+        const juce::ScopedLock sl (pf->lock);
+        pf->image = image;
+        pf->frame = image.isValid() ? next : -1;
+        pf->busy = false;
+    });
 }
 
 void VisualView::updateCamera()
@@ -1367,6 +1420,31 @@ void VisualView::renderOpenGL()
     {
         renderExport();
         return;
+    }
+
+    // Synchro écran : seulement pour la vue principale (plein écran ou fenêtre). Toutes les vues OpenGL
+    // de l'appli sont dessinées l'une après l'autre par le même fil : si l'aperçu attendait lui aussi le
+    // rafraîchissement de l'écran, chacune de ses images retarderait le plein écran (moins de 60 i/s).
+    if (const int wanted = isPreview ? 0 : 1; wanted != swapIntervalSet)
+    {
+        context.setSwapInterval (wanted);
+        swapIntervalSet = wanted;
+    }
+
+    if (! isPreview)
+    {
+        // Moins de 4 ms entre deux images, 30 fois de suite : aucun écran ne va si vite (240 Hz au plus),
+        // la synchro écran est ignorée. On attend alors pour rester à 60 images par seconde.
+        const double startMs = juce::Time::getMillisecondCounterHiRes();
+        if (lastRenderStartMs > 0.0)
+        {
+            const double interval = startMs - lastRenderStartMs;
+            fastFrames = interval < 4.0 ? fastFrames + 1 : 0;
+            noVsync = noVsync || fastFrames >= 30;
+            if (noVsync && 1000.0 / 60.0 - interval > 1.0)
+                juce::Thread::sleep ((int) (1000.0 / 60.0 - interval));
+        }
+        lastRenderStartMs = juce::Time::getMillisecondCounterHiRes();
     }
 
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
@@ -1853,7 +1931,10 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
         // Les figures changent à la phrase (16 temps) : extinction d'un demi-temps de part et d'autre
         const float inPhrase = (float) std::fmod (juce::jmax (0.0, drive.beats), 16.0);
-        const float env = juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
+        // (figure choisie : pas d'extinction, elle ne change pas)
+        const float env = juce::roundToInt (param ("laserfig")) >= 1
+                              ? 1.0f
+                              : juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
         f1 (*lasersProg, "uPattern", (float) laserPattern);
         f1 (*lasersProg, "uEnv", juce::jmax (env, drive.dropFx));
         f1 (*lasersProg, "uCalm", laserCalm);

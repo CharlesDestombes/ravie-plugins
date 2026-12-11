@@ -115,7 +115,8 @@ public:
         g.setFont (monoFont (10.0f, true));
         g.setColour (textDim);
         g.drawText ("PRESET", 16, 0, 60, getHeight(), juce::Justification::centredLeft);
-        g.drawText ("COMPARE", compareLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
+        if (compareVisible)
+            g.drawText ("COMPARE", compareLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
         g.drawText ("HISTORY", historyLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
         if (sizeLabelX > redoButton.getRight() + 6)
             g.drawText ("SIZE", sizeLabelX, 0, 40, getHeight(), juce::Justification::centredLeft);
@@ -133,13 +134,16 @@ public:
         r.removeFromLeft (4);
         saveButton.setBounds (r.removeFromLeft (64));
         r.removeFromLeft (24);
-        compareLabelX = r.getX();
-        r.removeFromLeft (70);
-        aButton.setBounds (r.removeFromLeft (30));
-        bButton.setBounds (r.removeFromLeft (30).translated (2, 0));
-        r.removeFromLeft (6);
-        copyButton.setBounds (r.removeFromLeft (70));
-        r.removeFromLeft (24);
+        if (compareVisible)
+        {
+            compareLabelX = r.getX();
+            r.removeFromLeft (70);
+            aButton.setBounds (r.removeFromLeft (30));
+            bButton.setBounds (r.removeFromLeft (30).translated (2, 0));
+            r.removeFromLeft (6);
+            copyButton.setBounds (r.removeFromLeft (70));
+            r.removeFromLeft (24);
+        }
         historyLabelX = r.getX();
         r.removeFromLeft (70);
         undoButton.setBounds (r.removeFromLeft (64));
@@ -149,6 +153,16 @@ public:
         auto right = getLocalBounds().reduced (16, 5);
         scaleBox.setBounds (right.removeFromRight (92));
         sizeLabelX = scaleBox.getX() - 42;
+    }
+
+    /** Masque la comparaison A / B (Prism Live : sans intérêt pendant un set). Visible par défaut. */
+    void setCompareVisible (bool shouldShow)
+    {
+        compareVisible = shouldShow;
+        for (auto* b : { &aButton, &bButton, &copyButton })
+            b->setVisible (shouldShow);
+        resized();
+        repaint();
     }
 
     /** Appelé par la coque juste après un chargement d'état venu d'ailleurs. */
@@ -395,7 +409,7 @@ private:
     std::deque<juce::MemoryBlock> undoStack, redoStack;
     std::array<juce::MemoryBlock, 2> slots;
     int activeSlot = 0;
-    bool resyncPending = false, dirty = false;
+    bool resyncPending = false, dirty = false, compareVisible = true;
     juce::File currentFile;
     int compareLabelX = 0, historyLabelX = 0, sizeLabelX = 0;
 
@@ -440,6 +454,21 @@ public:
     ~EditorShell() override { setLookAndFeel (nullptr); }
 
     Inner& getInner() { return *inner; }
+
+    /** Sans le bandeau de presets (Prism Live : les LOOKS et la sauvegarde automatique le remplacent,
+        et la fenêtre de l'appli se met déjà à l'échelle). */
+    void hidePresetStrip()
+    {
+        strip.setVisible (false);
+        inner->setTopLeftPosition (0, 0);
+        designH = inner->getHeight();
+        content.setSize (designW, designH);
+        if (auto* c = getConstrainer())
+            c->setFixedAspectRatio ((double) designW / (double) designH);
+        setResizeLimits (juce::roundToInt (designW * minScale), juce::roundToInt (designH * minScale),
+                         juce::roundToInt (designW * maxScale), juce::roundToInt (designH * maxScale));
+        setSize (getWidth(), juce::roundToInt (getWidth() * (double) designH / (double) designW));
+    }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::background); }
 

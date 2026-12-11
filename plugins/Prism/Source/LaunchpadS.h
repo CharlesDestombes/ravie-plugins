@@ -29,7 +29,7 @@ class PrismAudioProcessor;
 
 namespace prism::live
 {
-class LaunchpadS : private juce::Timer, private juce::MidiInputCallback
+class LaunchpadS : private juce::Timer, private juce::MidiInputCallback, private juce::AsyncUpdater
 {
 public:
     LaunchpadS (PrismAudioProcessor&, juce::AudioDeviceManager*);
@@ -69,6 +69,8 @@ public:
 
 private:
     void timerCallback() override;
+    void handleAsyncUpdate() override { playPresses(); } // appui joué tout de suite, sans attendre le minuteur
+    void playPresses();
     void handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMessage&) override;
     void connect();
     void disconnect();

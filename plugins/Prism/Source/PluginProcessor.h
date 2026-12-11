@@ -103,10 +103,17 @@ public:
         virtual ~ExternalClock() = default;
         /** Position (noires, mesures de 4 alignées) et tempo maintenant ; faux si personne d'autre n'est connecté. */
         virtual bool read (double& beat, double& bpm) noexcept = 0;
+        /** Même chose, lu ailleurs que dans le fil du son (horloge de secours sans carte son). */
+        virtual bool readOffAudioThread (double& beat, double& bpm) noexcept { return read (beat, bpm); }
         virtual void setEnabled (bool) = 0;
         virtual int numPeers() const noexcept = 0;
     };
     std::atomic<ExternalClock*> externalClock { nullptr };
+    /** Appli autonome : horloge de secours quand la carte son ne tourne plus (débranchée, perdue). Sans elle,
+        l'image et les lumières se figeraient sur le même temps. Appelée 40 fois par seconde par le fil DMX. */
+    void runClockWithoutAudio() noexcept;
+    /** Heure du dernier bloc de son reçu (ms). */
+    std::atomic<double> lastBlockMs { 0.0 };
     /** Vrai quand le tempo vient vraiment de Link (au moins une autre appli connectée). */
     std::atomic<bool> linkActive { false };
 
@@ -124,6 +131,9 @@ public:
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
+    /** Appli autonome : clavier verrouillé (bouton VERROU, Ctrl+L / Cmd+L). Seuls TAP (espace),
+        TEMPS 1 (Entrée) et BLACKOUT (B) passent : une touche effleurée ne change plus la scène. */
+    std::atomic<bool> keysLocked { false };
     /** STROBE des lumières tenu à la main (pad MIDI maintenu, bouton du mode SCENE). */
     std::atomic<bool> lightsStrobe { false };
     /** STROBE tenu sur le téléphone : la page le confirme toutes les 300 ms ; sans confirmation
@@ -144,6 +154,26 @@ public:
     std::atomic<double> fogUntilMs { 0.0 };
     void fogPuff (double seconds) noexcept { fogUntilMs.store (juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds); }
     bool fogManual() const noexcept { return fogHeld.load() || juce::Time::getMillisecondCounterHiRes() < fogUntilMs.load(); }
+    /** Lumières à la main (pads, Launchpad, téléphone) : lyres sur la BOULE (pad tenu, ou bascule du téléphone),
+        laser coupé (bascule), flash blanc d'un groupe (pad tenu ; le téléphone le confirme toutes les 300 ms). */
+    std::atomic<bool> aimHeld { false }, aimLatched { false }, lightsLaserKill { false };
+    std::atomic<int> groupFlashHeld { 0 };
+    std::array<std::atomic<double>, 4> remoteFlashUntilMs {};
+    bool lightsAimAll() const noexcept { return aimHeld.load() || aimLatched.load(); }
+    int lightsGroupFlash() const noexcept
+    {
+        int mask = groupFlashHeld.load();
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        for (size_t g = 0; g < remoteFlashUntilMs.size(); ++g)
+            if (now < remoteFlashUntilMs[g].load())
+                mask |= 1 << (int) g;
+        return mask;
+    }
+    void flashGroupFromRemote (int group, bool on) noexcept
+    {
+        if (group >= 1 && group <= (int) remoteFlashUntilMs.size())
+            remoteFlashUntilMs[(size_t) group - 1].store (on ? juce::Time::getMillisecondCounterHiRes() + 1000.0 : 0.0);
+    }
     /** Le STROBE est-il tenu maintenant ? (éteint celui du téléphone s'il n'est plus confirmé) */
     bool strobeHeld() noexcept
     {
@@ -191,7 +221,10 @@ public:
         midiLook9,              // .. midiLook9 + 7 : LOOKS 9 à 16 (banque B)
         midiFog = midiLook9 + 8, // FUMEE tant que le pad est tenu
         midiBankToggle,         // passe de la banque A à la B (et retour)
-        numMidiActions
+        midiAimAll,             // toutes les lyres sur la BOULE tant que le pad est tenu
+        midiLaserKill,          // laser coupé / relancé
+        midiFlashGroup1,        // .. midiFlashGroup1 + 3 : flash blanc d'un groupe tant que le pad est tenu
+        numMidiActions = midiFlashGroup1 + 4
     };
     static juce::String midiActionName (int action);
     /** Joue une action comme un pad appris (Launchpad, fil des messages). */
@@ -269,6 +302,7 @@ public:
 
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
+    double fallbackStampMs = 0.0; // horloge de secours (fil DMX seulement)
     std::atomic<double> hostPpqEnd { 0.0 };
 
     /** Derniers échantillons (gauche / droite) pour l'oscilloscope et le spectre. */
@@ -356,7 +390,7 @@ public:
     // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 16, looksPerBank = 8;
-    static constexpr int numLookParams = 31;
+    static constexpr int numLookParams = 32;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -409,6 +443,10 @@ private:
     juce::CriticalSection setlistLock;
     mutable juce::CriticalSection messageLock;
     mutable juce::SpinLock beamLock;
+    /** Un seul changement de look à la fois (pad MIDI, téléphone, Launchpad, écran, drop) : sinon, au passage
+        d'une banque à l'autre, deux demandes mêlées pouvaient afficher un troisième look. */
+    juce::SpinLock lookChangeLock;
+    void selectLookUnlocked (int slot);
     std::array<Beam, maxBeams> beams {};
     int numBeams = 0;
     double beamsStampMs = -1.0e9;

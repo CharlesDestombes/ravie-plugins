@@ -12,9 +12,11 @@ Ce guide accompagne le premier essai de **RAVIE Prism Live** avec le vrai matér
    - dernière version : onglet **Actions** du dépôt GitHub, dernier build vert, section *Artifacts*, archive `RAVIE-plugins-Windows` ;
    - ou version publiée : onglet **Releases**.
 2. **Lancer** `RAVIE-plugins-Setup.exe` et laisser cochée la case **Prism Live**.
-   - Windows peut afficher « Windows a protégé votre ordinateur » : clique sur *Informations complémentaires* puis *Exécuter quand même*.
+   - Windows affiche « Windows a protégé votre ordinateur » (SmartScreen) : clique sur *Informations complémentaires* puis *Exécuter quand même*. C'est normal : l'installeur n'est pas signé (la signature coûte un abonnement, on s'en passe). Le message revient à chaque nouvelle version ; il ne veut pas dire que le fichier est dangereux.
+   - Si le navigateur (Edge, Chrome) bloque le téléchargement : menu *...* du téléchargement > *Conserver* > *Conserver quand même*.
 3. L'appli est installée dans `C:\Program Files\RAVIE\RAVIE Prism Live.exe`, avec un raccourci dans le menu Démarrer (et sur le bureau si tu l'as coché).
-4. **Pare-feu** : au premier lancement, Windows demande si Prism Live peut utiliser le réseau. Réponds **Autoriser**, sur les réseaux privés au minimum, sinon Ableton Link ne trouvera pas rekordbox.
+4. **Pare-feu** : l'installeur autorise lui-même Prism Live sur les réseaux **privés** (Ableton Link, télécommande du téléphone) ; les wifi publics restent fermés. Si tu lances le .exe sans passer par l'installeur, Windows pose la question au premier lancement : réponds **Autoriser** sur les réseaux privés.
+5. **Version** : **RÉGLAGES... > À PROPOS** affiche la version (date et numéro, par exemple « VERSION DU 8 DÉCEMBRE 2026 (bb95b26) »). Donne-la quand tu signales un souci.
 
 ### Sur Mac
 
@@ -22,7 +24,7 @@ Prism Live existe aussi pour Mac (puce Apple M1 à M4 ou Intel, macOS 11 ou plus
 
 1. **Récupérer** `RAVIE-Prism-Live-Mac.dmg` : onglet **Actions**, build vert « Prism Live Mac », section *Artifacts* (ou onglet **Releases**).
 2. **Installer** : double-clic sur le .dmg, glisser **RAVIE Prism Live** sur **Applications**.
-3. **Première ouverture** : l'appli n'est pas notarisée par Apple (il faudrait un compte développeur payant), macOS la bloque une fois.
+3. **Première ouverture** : l'appli n'est pas notarisée par Apple (il faudrait un compte développeur à 99 $/an, on s'en passe), macOS la bloque une fois, puis à chaque nouvelle version. Ce n'est pas un virus : c'est le message de toute appli non notarisée.
    - macOS 15 Sequoia et plus récent : double-clic, *Terminé*, puis **Réglages Système > Confidentialité et sécurité**, rubrique *Sécurité* : **Ouvrir quand même**, et confirmer avec le mot de passe.
    - macOS 11 à 14 : **clic droit > Ouvrir** sur l'appli dans Applications, puis **Ouvrir**.
    - En dernier recours (« l'appli est endommagée ») : dans le Terminal, `xattr -dr com.apple.quarantine "/Applications/RAVIE Prism Live.app"`.
@@ -32,7 +34,12 @@ Prism Live existe aussi pour Mac (puce Apple M1 à M4 ou Intel, macOS 11 ou plus
 
 Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas à pas.
 
-**Écran de vérification** : au démarrage, Prism Live affiche une page **VERIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTREE AUDIO... et LUMIERES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VERIF** de la barre LIVE, ou décocher « AFFICHER A CHAQUE DEMARRAGE ».
+**La barre du haut** :
+- 1re ligne : la carte son et son vu-mètre à gauche (un clic dessus ouvre les réglages du son), puis **LUMIÈRES...**, **SPOUT** (Windows), **MODE SCÈNE**, **VÉRIF** et **RÉGLAGES...**.
+- 2e ligne : le tempo (MANUEL / AUTO / LINK, BPM, TAP, TEMPS 1, les 4 temps), puis **DROPS...**, **MIDI...**, **VERROU**, **/2** et **x2**.
+- **RÉGLAGES...** ouvre une seule fenêtre à onglets : SON, PADS MIDI, DROPS, SETLIST, TÉLÉPHONE, LUMIÈRES, À PROPOS. Les anciennes fenêtres ENTRÉE AUDIO, SETLIST et TÉLÉPHONE y sont rangées. Échap la ferme.
+
+**Écran de vérification** : au démarrage, Prism Live affiche une page **VÉRIFICATION** avec un voyant vert, orange ou rouge pour chaque point : entrée audio et son reçu, tempo (LINK trouvé ?), boîtier DMX et adresses, contrôleur MIDI et pads appris, projecteur, looks et setlist, FLASH SAFE. Les boutons ENTRÉE AUDIO... et LUMIÈRES... permettent de corriger tout de suite, puis **C'EST PARTI**. Tu peux la rouvrir à tout moment avec le bouton **VÉRIF** de la barre du haut, ou décocher « AFFICHER À CHAQUE DÉMARRAGE ».
 
 **Sauvegarde automatique** : Prism Live garde tout seul tous les réglages : looks, lumières, pads MIDI, drops, mapping, tempo. Il enregistre toutes les 20 secondes et à la fermeture, puis rouvre la dernière session au démarrage.
 
@@ -42,11 +49,12 @@ Le fichier « A LIRE - premier lancement.txt » du .dmg reprend ces étapes pas 
 
 Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charleys, énergie, tempo).
 
-> **Premier lancement** : un assistant en français s'ouvre (carte son avec vu-mètre, tempo, vidéoprojecteur, lumières et contrôleur, puis un résumé). Il ne revient plus ensuite ; le bouton **ASSISTANT...** de la page VERIF le rouvre.
+> **Premier lancement** : un assistant en français s'ouvre (carte son avec vu-mètre, tempo, vidéoprojecteur, lumières et contrôleur, puis un résumé). Il ne revient plus ensuite ; le bouton **ASSISTANT...** de la page VÉRIF le rouvre. Sa dernière page reprend les pastilles de VÉRIF et dit « C'EST PRÊT » ou « PRESQUE PRÊT : 1 PROBLÈME ».
 
 1. Branche une sortie de la table (REC, BOOTH ou une sortie ligne libre) sur l'entrée de ta carte son.
-2. Clique **ENTREE AUDIO...** : la fenêtre est maintenant en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active dans cette même fenêtre (voir la section 7).
+2. Clique sur le nom de la carte en haut à gauche (ou **RÉGLAGES... > SON**) : la page est en français (PILOTE, CARTE SON, ENTREES « 1 + 2 », vu-mètre). Les réglages complets de JUCE (en anglais : fréquence, tampon) sont derrière **AVANCE**. Le **contrôleur MIDI** s'active aussi derrière AVANCÉ (voir la section 7).
 3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
+   - **Carte son débranchée pendant le set** (câble tiré, faux contact) : la barre affiche en rouge **CARTE SON PERDUE : nom (REBRANCHE-LA)**. Prism n'écoute pas le micro du PC à la place (il fausserait le tempo). Rebranche la carte : Prism la reprend tout seul en 3 secondes environ, sans relancer.
 4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
    - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT).
 
@@ -87,13 +95,14 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - Pas de note MIDI pour BOUNCE (les 12 notes sont déjà prises) : passe par un LOOK sur un pad.
 - **RUBANS** (nouvelle scène, touche **R**) : des rubans de lumière ondulent en rythme, gonflent avec les basses et se resserrent au drop. Ils prennent les couleurs de la palette ; TRAILS allonge les traînées.
 - **FAISCEAUX** (nouvelle scène, touche **V**) : des faisceaux de lumière dans la fumée. **Avec des lumières DMX déclarées** (page Lumières), chaque faisceau suit un vrai appareil : position sur le pont, angle des lyres (pan), couleur et niveau, strobe compris. Sans lumières, la scène invente 6 faisceaux qui balaient en rythme. À vérifier : bouger une lyre (TESTER, ou trajectoire CERCLE) et voir le faisceau correspondant bouger à l'écran.
-- **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **CUT** coupe net ; **FADE BEAT** fondu sur un temps (par défaut) ; **FADE BAR** sur une mesure ; **WIPE** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
+- **LASERS** (réglage **LASERS** du panneau TEXTE, mémorisé dans chaque look) : la figure de la scène LASERS. **AUTO** change de figure toutes les 4 mesures et au drop ; **ÉVENTAIL**, **4 TÊTES**, **CROISEMENT**, **NAPPE** ou **TUNNEL** garde cette figure (le drop change seulement sa couleur), sans extinction entre deux phrases.
+- **TRANSITION** (panneau SCENE, mémorisée dans chaque look) : comment on passe d'une scène ou d'un look à l'autre. **COUPE** coupe net ; **FONDU TEMPS** fondu sur un temps (par défaut) ; **FONDU MESURE** sur une mesure ; **VOLET** volet ; **IRIS** la nouvelle image s'ouvre depuis le centre ; **FLASH** éclair blanc (adouci avec FLASH SAFE). Les fondus sont calés sur le tempo. Au drop, toujours une coupe nette (la transition de drop fait déjà le spectacle).
 - **Palette** : touche **P**. **HUE** tourne toutes les couleurs, **FADE** fait un fondu au noir.
 - **BANDS** (panneau REACT, sur toutes les scènes) : chaque bande de fréquences agit à sa façon. Les **basses** gonflent et zooment l'image, les **médiums** font tourner les couleurs, les **aigus** ajoutent des étincelles. 0 % coupe cet effet ; BANDS est mémorisé dans les looks.
 - **Transition de DROP** : à chaque drop de la page DROPS (détecté ou lancé à la main), l'image fait un zoom brusque avec une onde de choc lumineuse qui part du centre, puis retombe en une mesure environ. Avec FLASH SAFE, l'onde est plus douce.
 - **MOSAIC** (panneau IMAGE FX, choix IMAGE FX = MOSAIC, scène IMAGE) : ton image ou ton logo répété en grille de petites vignettes. Réglages sur la ligne MOSAIC :
   - **GRID** : BEAT change la grille en rythme sur les kicks (2×2, 4×4, 8×8, 4×4...) et revient à 2×2 au drop. SPEED choisit le rythme : toutes les 4 kicks (bas), toutes les 2 (milieu) ou à chaque kick (haut). 2×2 à 8×8 fixent la grille.
-  - **MOVE** : STILL immobile, SCROLL les lignes défilent en sens opposé, SPIN chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), WAVE une vague de zoom part du centre à chaque temps.
+  - **MOUVEMENT** : FIXE immobile, DÉFILE les lignes défilent en sens opposé, TOURNE chaque vignette tourne d'un quart de tour au début de chaque mesure (en damier), VAGUE une vague de zoom part du centre à chaque temps.
   - **MIRROR** : les vignettes voisines se reflètent, comme dans un kaléidoscope.
   - Sur le kick, quelques vignettes s'allument ; les médiums colorent quelques vignettes aux couleurs de la palette. BANDS et la transition de DROP s'appliquent par-dessus. MIX passe maintenant aussi par MOSAIC. GRID, MOVE et MIRROR sont mémorisés dans les looks.
 - **CLIPS VIDÉO** (panneau IMAGES / CLIPS) : mets tes clips **MP4 ou MOV** dans le dossier d'images, à côté des photos. Ils se mélangent aux images (même ordre par nom de fichier, mêmes CHANGE, SHOW, IMAGE FX, OVERLAY). Les vignettes des clips ont un ▶ et leur durée. La lecture d'un clip prend quelques secondes (« LECTURE 2/5 40 % » à côté du nom du dossier) : prépare le dossier avant la soirée. Chaque clip est gardé en 854 px, 30 images/s, **30 secondes au plus** (au-delà, seul le début est gardé). Ligne **CLIPS** :
@@ -106,7 +115,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - SPEED, CUT, TINT et le mélange sont mémorisés dans les looks.
 - **COULEUR et FLOU** (panneau IMAGE FX / OVERLAY, sous la ligne CLIPS) : filtres des images, des clips et de la caméra (aussi sur le calque, jamais sur le logo).
   - **COULEUR** : OFF, **N&B**, **SEPIA**, **NEGATIF** (permanent, en plus du négatif du drop), **DUOTONE** (ombres et clairs aux deux couleurs de la palette). **SAT** : 0 % = gris, 100 % = normal, 200 % = couleurs poussées. **CONTRAST** : 100 % = normal.
-  - **FLOU** : **MOTION** (traînée de mouvement qui tourne lentement, plus longue quand la musique pousse), **KICK** (flou radial qui aspire vers le centre sur chaque kick), **BASS** (flou doux qui respire avec les basses). **BLUR** règle la force (0 % = net). Le flou s'applique à la scène IMAGE.
+  - **FLOU** : **MOUVEMENT** (traînée de mouvement qui tourne lentement, plus longue quand la musique pousse), **KICK** (flou radial qui aspire vers le centre sur chaque kick), **BASS** (flou doux qui respire avec les basses). **BLUR** règle la force (0 % = net). Le flou s'applique à la scène IMAGE.
   - À tester : chaque effet sur un clip et sur la caméra, BLUR à 100 % en plein écran 1080p (fluidité), et que tout se mémorise dans un LOOK et s'automatise dans Ableton.
   - Windows lit le MP4 (H.264) sans rien installer. Les vidéos d'iPhone en HEVC demandent l'extension « HEVC Video Extensions » du Microsoft Store (ou exporte-les en H.264). Sur Mac, tout ce que QuickTime lit marche.
 - **CAMERA EN DIRECT** (panneau IMAGES / CLIPS, bouton **CAMERA** et menu de la caméra à droite) : une webcam, ou une **carte d'acquisition HDMI / USB** (elle se présente comme une webcam : caméra, console, autre PC...), remplace les images du dossier dans la scène IMAGE et dans le calque, avec tous les effets (IMAGE FX, TINT, SCREEN / MASK, TRAILS, négatif au drop). Le menu choisit la caméra (la liste se met à jour toute seule quand on en branche une). À côté du nom du dossier : « CAM 30 IMG/S » quand l'image arrive, « PAS DE SIGNAL » sinon.
@@ -127,8 +136,9 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **B** : blackout des lumières (aussi depuis la fenêtre Lumières) ;
   - **N** : setlist, étape suivante (MAJ+N : précédente) ;
   - **F2** : mode SCENE (entrer et sortir) ;
-  - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en plein écran.
-- **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : les boutons **A** (1 à 8) et **B** (9 à 16) à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
+  - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en vrai plein écran, sans barre de titre ni barre des tâches. F11 à nouveau pour revenir (sur Windows, passer à une autre appli avec Alt+Tab le quitte aussi).
+- **Images par seconde** : en haut à droite de la vue, à côté de la scène (ex. `FRACTAL  60 I/S`), le nombre d'images réellement affichées : celles du plein écran s'il est ouvert. 60 sur un écran à 60 Hz = parfait.
+- **LOOKS** : un look mémorise l'ensemble des réglages visuels. **16 looks en 2 banques** : dans Prism Live, les 16 sont visibles d'un coup (1 à 8 en haut = banque A, 9 à 16 en bas = banque B), comme en mode SCÈNE et sur le Launchpad ; dans le plug-in, boutons **A** et **B** à gauche de la rangée LOOKS. Dans Ableton, deux paramètres : LOOK BANK et LOOK (les automations faites avec 8 looks restent bonnes).
   - Clic sur un emplacement vide : mémorise.
   - Clic sur un emplacement plein : rappelle.
   - Clic droit : mémoriser à nouveau ou effacer.
@@ -138,7 +148,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ### Setlist (enchaînement de looks)
 
-1. **SETLIST...** dans la barre LIVE : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
+1. **RÉGLAGES... > SETLIST** : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
 2. Pendant le set, la **touche N** (MAJ+N : précédente), le pad MIDI **SETLIST SUIVANT** ou le bouton **SUIVANT** du mode SCENE lancent l'étape suivante. Prism s'arrête à la dernière étape. Une étape sur un look vide ne change rien : la page VERIF le signale.
 
 ### Mode SCENE (pour jouer dans le noir)
@@ -158,10 +168,10 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 ### Télécommande sur téléphone
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
-2. Bouton **TELEPHONE...** (2e ligne de la barre LIVE), puis **ACTIVER LA TELECOMMANDE**. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
-3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s).
+2. **RÉGLAGES... > TÉLÉPHONE**, puis **ACTIVER LA TÉLÉCOMMANDE**. Le code à 4 chiffres s'affiche en grand à côté du QR code. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s). Dernière rangée : **BOULE** (lyres sur la boule, appui = marche / arrêt), **LASER** (le coupe / le relance), **FLASH G** et **FLASH D** (tant que le doigt reste appuyé).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
-4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre.
+4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre. Après 5 codes faux, le téléphone qui essaie est bloqué 1 minute (puis 2, 4...) : impossible de deviner le code au hasard sur le wifi d'un club. Après un NOUVEAU CODE, l'ancienne page affiche « CODE REFUSE » : rescanne le QR code.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
 
 > Au premier lancement, Windows demande d'autoriser Prism Live sur le réseau : accepte, au moins sur les réseaux privés. Sur le wifi d'un club, l'isolation entre appareils peut bloquer la page : passe alors par le partage de connexion du téléphone.
@@ -209,7 +219,9 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 ### 6.3 Déclarer les appareils (patch)
 
-Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d001, A001...) ainsi que le **nombre de canaux**, d'après son manuel. Ensuite :
+Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d001, A001...) ainsi que le **nombre de canaux**, d'après son manuel.
+
+Tant qu'aucun appareil n'est ajouté, la page affiche un accueil avec **AJOUTER UN APPAREIL...** et trois **kits** tout prêts (4 PAR LED ; 4 PAR + 2 LYRES + STROBE ; 2 LYRES + LASER + HAZER). Un kit ajoute les appareils d'un coup, aux adresses qui se suivent : il reste à changer le profil ou l'adresse de ceux qui diffèrent. Ensuite :
 
 1. **AJOUTER...** et choisis le profil : PAR LED RGB 3/7 CH, PAR LED RGBW 8 CH, PAR LED RGBWA+UV 6/10 CH, LYRE SPOT 11 CH, LYRE WASH RGBW 14 CH, LASER DMX 7 CH, STROBE 2 CH ou DIMMER 1 CH.
 2. Prism propose l'adresse libre suivante. Corrige **ADRESSE DMX** pour qu'elle corresponde à celle réglée sur l'appareil. Une adresse en **rouge** chevauche un autre appareil.
@@ -222,6 +234,11 @@ Sur chaque appareil, mets-le en mode DMX et règle son **adresse** (affichée d0
    - **FIXE 0** est un canal toujours à 0.
    - **STROBE 10** indique où commence la plage strobe.
    - **LASER MODE 200** est la valeur qui allume le laser en mode DMX.
+   - Une **plage** limite un canal à ce que dit le manuel : **LASER X 0-127** (sur beaucoup de lasers, 128-255 lance un mouvement automatique), **LASER TAILLE 0-63**. Pour **LASER MOTIF**, **LASER COULEUR**, **ROUE COULEURS** et **GOBO**, **/N** donne le nombre de positions dans la plage : **LASER MOTIF 0-255 /32** = 32 motifs répartis de 0 à 255. Sans /N : 16 motifs, 8 couleurs, 8 gobos.
+   - **REPOS=n** sur un canal STROBE : la valeur envoyée hors strobe, pour les appareils dont l'obturateur est fermé à 0 (ex. **STROBE 16-255 REPOS=11**).
+   - **AUTO=n SON=n** sur le canal LASER MODE : les valeurs des programmes intégrés du laser (voir la ligne LASER, PILOTE).
+   - **IMPORTER...** (page PROFILS) : un fichier d'appareil **QLC+ (.qxf)**. Sur **open-fixture-library.org**, cherche ton appareil puis *Download* > *QLC+ 4.12* : Prism crée un profil par mode (intensité, couleurs, pan / tilt, roues, strobe et obturateur, vitesse, fumée reconnus ; le reste à FIXE). Vérifie ensuite chaque canal avec le manuel, comme pour un profil fait à la main.
+   - **Laser BoomToneDJ KUB 1500 RGB** : profil fourni **LASER BOOMTONE KUB 1500 RGB 12 CH** (mode DMX : interrupteur 10 sur ON, adresse sur les interrupteurs 1 à 9). D'après le manuel (p. 9-10) : CH1 mode (60 = DMX), CH2 motifs groupe A, CH3 motifs groupe B (laissé à 0), CH4 rotation (0-127), CH5 et CH6 rotations gauche/droite et haut/bas (laissées à 0), CH7 et CH8 position (0-127), CH9 taille (0-63), CH10 dessin progressif et CH11 balayage/points (laissés à 0), CH12 couleur. Programmes intégrés : **AUTO=105** (animation automatique), **SON=190** (animation au son). Le manuel en ligne est mal lisible : avec **TESTER** et le tableau UNIVERS DMX, vérifie chaque canal ; si un canal ne fait pas ce qui est écrit, **PROFILS... > NOUVEAU (COPIE)...** depuis ce profil et corrige la ligne (par exemple **LASER COULEUR 0-255 /7** si ton laser a 7 couleurs, ou **FIXE 0** remplacé par **LASER MOTIF 0-255** sur CH3 pour essayer le groupe B). Il prend 12 canaux : laisse 12 adresses libres après lui (sinon l'adresse passe en rouge).
    - Les valeurs des profils fournis sont génériques. Vérifie dans le manuel de chaque appareil le **canal strobe**, la **roue de couleurs**, les **gobos** et le **mode DMX du laser**, et adapte le profil si besoin.
 
 Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque canal : c'est l'outil idéal pour vérifier qu'un appareil reçoit bien ce qu'on attend.
@@ -230,7 +247,8 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 
 - **AMBIANCE** :
   - **AUTO** alterne PULSE et CHASE toutes les 8 mesures, avec STROBE DROP sur les drops et CALME sans kick ;
-  - on peut aussi forcer PULSE, CHASE, STROBE DROP ou CALME.
+  - on peut aussi forcer PULSE, CHASE, STROBE DROP, CALME ou **GAUCHE-DROITE** : les groupes GAUCHE et DROITE s'allument chacun leur tour, un temps sur deux, aux 2 couleurs de la palette (les autres groupes pulsent ; sans groupes, un appareil sur deux).
+- **Fondu entre looks** : quand on change de look, les lumières (position des lyres, couleurs, niveaux) suivent la **TRANSITION** du look : FONDU TEMPS, VOLET et IRIS en un temps, FONDU MESURE en une mesure, COUPE et FLASH tout de suite. Au drop, toujours une coupe nette.
 - **PAR LOOK** : une ambiance propre à chaque LOOK des visuels (« = » : l'ambiance générale).
 - **MASTER** : niveau général. **LASERS** et **STROBE** autorisent ou interdisent ces effets.
 - **BLACKOUT (B)** éteint tout immédiatement. Les lyres gardent leur position.
@@ -251,6 +269,28 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 
 Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux du public ou ne tape dans un obstacle.
 
+### 6.5 bis Composer une scène dans un LOOK (lyre sur la boule, laser choisi)
+
+Exemple : une lyre bloquée sur la boule à facettes, l'autre qui continue de bouger, le laser sur un motif choisi.
+
+1. Mémorise d'abord le look dans la fenêtre principale (clic sur un look vide), par exemple la scène **LASERS** avec la figure **CROISEMENT**.
+2. Page Lumières, ligne **LYRES** : choisis **LOOK 1** dans la première liste. Les lignes LASER et DANS LE LOOK règlent alors ce look-là (la ligne suit le look actif pendant le set).
+3. Dans **APPAREILS**, sélectionne la lyre qui doit viser la boule :
+   - **DANS LOOK 1** : **FIXE SUR LA CIBLE**, et à droite la cible **BOULE** (ou DJ, PISTE, PLAFOND) ;
+   - **SUR LA CIBLE** : sa couleur (BLANC, une des 3 couleurs de la palette, ou ROUGE, ORANGE, JAUNE, VERT, CYAN, BLEU, VIOLET) et son NIVEAU ;
+   - **CIBLE** : allume **VISER** (la lyre va sur la cible choisie, en blanc fixe), règle **PAN** et **TILT** jusqu'à ce que le faisceau tombe dessus, puis éteins VISER. Chaque lyre a sa propre position pour chacune des 4 cibles, qui sert dans tous les looks ;
+   - **TOUR DES CIBLES** (au lieu de FIXE) : la lyre passe d'une cible réglée à l'autre, une par mesure.
+4. Les autres appareils : **SUIT LE LOOK** (ambiance et trajectoire habituelles) ou **ÉTEINT** (ils restent noirs dans ce look, par exemple les PAR pour ne garder que la boule).
+5. **GROUPE** : range les appareils en GAUCHE, DROITE, CENTRE ou FOND. **COPIER AU GROUPE** recopie le réglage DANS LE LOOK (de tous les looks) et la SÉCURITÉ de l'appareil choisi aux autres appareils de son groupe.
+6. Ligne **LASER** (pour ce look) : **MOTIF n** (toujours ce motif, même en ambiance CALME), **AUTO** (change toutes les 4 mesures et au drop, éteint en CALME) ou **ÉTEINT** ; **COULEUR n** (la n-ième couleur du canal LASER COULEUR de ton laser) ou **COULEUR AUTO** (la palette) ; **FIGÉ** : au centre, sans rotation ni balancement ; **PILOTE** : **PILOTÉ PAR PRISM**, ou les programmes intégrés du laser **AUTO DU LASER** / **SON DU LASER** (il fait ses propres animations, Prism l'allume et l'éteint seulement). **= GÉNÉRAL** remet le réglage général.
+7. Lance le look : la lyre file sur la boule (en fondu si la TRANSITION du look est un fondu) et y reste, même au drop et au strobe (seul BLACKOUT l'éteint) ; le laser prend son motif ou son programme.
+
+### 6.5 ter Sécurité public
+
+Ligne **SÉCURITÉ** de chaque appareil : **MIN** et **MAX** bornent le tilt d'une lyre, ou la position haut / bas d'un laser (SÉCURITÉ Y). Rien ne peut sortir de ces bornes : ni les trajectoires, ni les cibles, ni le test, ni VISER. Avec TESTER et VISER, cherche la valeur à partir de laquelle le faisceau arriverait à hauteur des yeux de la piste et mets la borne juste avant, avec de la marge pour un laser (la borne s'applique au centre du motif, pas à ses bords). Un laser ne doit jamais balayer le public.
+
+Ligne LYRES sur **GÉNÉRAL** : la ligne LASER règle le laser de tous les looks qui n'ont pas le leur.
+
 ### 6.6 Machine à fumée / hazer
 
 1. **AJOUTER** un appareil de type **FUMEE**, profil **MACHINE A FUMEE 1 CH** (débit) ou **HAZER 2 CH** (débit + ventilateur), à l'adresse réglée sur la machine. Vérifie le nombre de canaux dans sa notice : sinon crée un profil perso avec les rôles FUMEE et VENTILATEUR.
@@ -266,10 +306,10 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
 
 ## 7. Le contrôleur MIDI (pads)
 
-1. Branche le contrôleur. Dans **ENTREE AUDIO...**, coche-le dans la liste des entrées MIDI.
+1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
-   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B.
+   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B, LYRES SUR LA BOULE (MAINTENU), LASER COUPÉ / RELANCÉ, FLASH GAUCHE / DROITE / CENTRE / FOND (MAINTENU).
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
    - **NOTES NON APPRISES = SCENES** (en haut de la page, éteint par défaut) : allumé, une note qui n'est apprise nulle part choisit une scène, comme dans Ableton (C à G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour au réglage). Laisse-le éteint avec un contrôleur DJ : ses boutons (play, cue, hot cues) envoient aussi des notes. Choisir un LOOK reprend toujours la main sur une scène imposée par une note.
@@ -277,7 +317,10 @@ Conseil : commence avec une petite TAILLE et vérifie que rien ne vise les yeux 
    - **STROBE** n'agit que tant que le pad est tenu (3 éclairs par seconde au plus avec FLASH SAFE) ;
    - **BLACKOUT** s'allume au premier appui et s'éteint au second ;
    - un **LOOK** vide est ignoré ;
-   - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés.
+   - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés ;
+   - **LYRES SUR LA BOULE** : tant que le pad est tenu, toutes les lyres vont sur leur cible BOULE en blanc plein, puis reviennent au look ;
+   - **LASER COUPÉ / RELANCÉ** : un appui coupe le laser, le suivant le relance ;
+   - **FLASH GAUCHE / DROITE...** : tant que le pad est tenu, les appareils de ce groupe passent en blanc plein (pas d'éclairs : FLASH SAFE respecté).
 5. Quand tu frappes un pad, le bouton MIDI... affiche l'action reçue pendant un instant.
 
 ### 7.1 Mode Launchpad S (sans rien apprendre)
@@ -288,12 +331,12 @@ Branche le **Novation Launchpad S** (marche aussi avec le Launchpad et le Launch
 |---|---|
 | 1 | LOOKS 1 à 8, aux couleurs de leur palette (le look actif brille fort, vide = éteint) |
 | 2 | LOOKS 9 à 16 |
-| 3 | LOOK OFF, LOOK PRECEDENT, LOOK SUIVANT, -, -, -, SETLIST PRECEDENT, SETLIST SUIVANT |
+| 3 | LOOK OFF, LOOK PRECEDENT, LOOK SUIVANT, LYRES SUR LA BOULE (tenu), LASER COUPÉ / RELANCÉ (rouge qui clignote = coupé), -, SETLIST PRECEDENT, SETLIST SUIVANT |
 | 4 | Scènes TUNNEL, PARTICLES, KALEIDO, SCOPE, TERRAIN, LASERS, GLITCH, IMAGE |
 | 5 | Scènes RETRO, TEXT, FRACTAL, BOUNCE, RUBANS, FAISCEAUX, AUTO |
 | 6 | Les 7 palettes, puis TEXTE par-dessus |
-| 7 | Les 6 transitions (CUT, FADE BEAT, FADE BAR, WIPE, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
-| 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1 |
+| 7 | Les 6 transitions (COUPE, FONDU TEMPS, FONDU MESURE, VOLET, IRIS, FLASH), CALQUE, témoin FLASH SAFE (vert = activé, rouge = coupé ; le pad ne le change pas) |
+| 8 | BLACKOUT, STROBE (tenu), FUMEE (tenue), DROP, TAP, TEMPS 1, FLASH GAUCHE (tenu), FLASH DROITE (tenu) |
 | Ronds du haut | Les 4 temps de la mesure (le 1 en rouge), puis DROP PRET qui clignote pendant le break (appui = drop) |
 | Ronds de droite | INTENSITY comme un fader : en haut 100 %, en bas 12 % |
 
@@ -313,7 +356,7 @@ Clique **DROPS...** dans la barre LIVE.
   - **DROP = TEMPS 1** : les mesures sont recalées pour que le drop tombe sur un « 1 » (sauf en LINK, qui donne déjà les mesures) ;
   - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant, sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
   - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté ;
-  - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en ON DROP, image en ON DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
+  - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en AU DROP, image en AU DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
 - **Contrôles** :
   - **DETECTION AUTO** coupée : seuls le bouton **DROP MAINTENANT**, le pad MIDI DROP et le bouton DROP (mode SCENE, téléphone) déclenchent, visuels et lumières compris ;
   - pendant le break, la fenêtre et le bouton de la barre affichent **DROP PRET**, puis **DROP !** au moment du drop.
@@ -325,7 +368,7 @@ Clique **DROPS...** dans la barre LIVE.
 **Installation et son**
 - [ ] Premier lancement : l'assistant en français s'ouvre ; la carte son se choisit dans ses menus et le vu-mètre bouge ; il ne revient pas au lancement suivant (ASSISTANT... dans VERIF le rouvre).
 - [ ] Prism Live se lance et affiche la page VERIFICATION. Le pare-feu est autorisé.
-- [ ] ENTREE AUDIO : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
+- [ ] SON : la carte son et le canal sont choisis, le vu-mètre bouge, KICK et HATS clignotent.
 
 **Tempo**
 - [ ] LINK : rekordbox est vu (« LINK : 1 APPLI »), le BPM suit et le 1er point s'allume sur le « 1 ».
@@ -348,6 +391,16 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] BLACKOUT (B) éteint tout.
 - [ ] Quitter Prism Live pendant que ça joue : toutes les lumières s'éteignent (laser compris).
 - [ ] Trajectoires : CERCLE, HUIT et BALAYAGE suivent le tempo. Un look avec sa propre trajectoire la prend bien quand on l'active.
+- [ ] Scène composée (6.5 bis) : VISER amène la lyre sur la boule ; dans le look, elle y reste en blanc fixe pendant que l'autre lyre bouge ; un PAR sur ÉTEINT reste noir ; le laser garde le MOTIF choisi, sa COULEUR, et reste allumé quand la musique s'arrête (CALME). Un autre look sans réglage propre retrouve le laser AUTO.
+- [ ] Laser KUB 1500 RGB : avec le profil fourni, TESTER l'allume ; dans le tableau UNIVERS DMX, CH1 = 60, les positions (CH7, CH8) ne dépassent jamais 127. Chaque MOTIF et chaque COULEUR choisis donnent bien un motif / une couleur différents sur le laser (sinon, ajuste /N dans une copie du profil).
+- [ ] Sécurité : MIN réglé sur une lyre en trajectoire VAGUE ample : elle ne descend plus sous la borne, même en VISER sur une cible plus basse ; même chose pour le laser (SÉCURITÉ Y).
+- [ ] Programmes du KUB : PILOTE = AUTO DU LASER puis SON DU LASER dans un look : il fait ses propres animations ; retour à PILOTÉ PAR PRISM : il reprend le motif choisi.
+- [ ] Fondus : deux looks avec la lyre sur des cibles différentes, TRANSITION FONDU MESURE : elle glisse de l'une à l'autre en une mesure ; COUPE : elle saute.
+- [ ] Cibles : BOULE, DJ et PISTE réglées avec VISER ; un look en TOUR DES CIBLES passe de l'une à l'autre à chaque mesure ; couleur VIOLET à 40 % sur la boule.
+- [ ] Groupes : PAR de gauche en GAUCHE, de droite en DROITE, ambiance GAUCHE-DROITE : ça alterne à chaque temps. COPIER AU GROUPE recopie bien le réglage.
+- [ ] À la main : pads LYRES SUR LA BOULE (tenu), LASER coupé / relancé, FLASH GAUCHE (tenu), au Launchpad (rangées 3 et 8) et au téléphone (BOULE, LASER, FLASH G / D).
+- [ ] Import : un fichier .qxf téléchargé sur open-fixture-library.org (un de tes appareils) : les profils apparaissent, l'appareil réagit comme prévu (TESTER).
+- [ ] Scène LASERS à l'écran : figure CROISEMENT mémorisée dans un look, elle reste pendant plusieurs phrases ; retour en AUTO : elle change toutes les 4 mesures.
 
 **Setlist et mode SCENE**
 - [ ] Setlist de 3 ou 4 étapes, N (et le pad SETLIST SUIVANT) les enchaîne dans l'ordre.
@@ -355,9 +408,9 @@ Clique **DROPS...** dans la barre LIVE.
 - [ ] Téléphone : la page s'ouvre, LOOK, SUIVANT, BLACKOUT et STROBE tenu agissent dans la seconde. Strobe tenu puis wifi du téléphone coupé : le strobe s'arrête en une seconde.
 
 **Nouveautés (16 looks, transitions, fumée, Launchpad, téléphone)**
-- [ ] 16 looks : mémoriser un look en banque B (bouton B, puis clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
+- [ ] 16 looks : mémoriser un look en banque B (rangée du bas, clic), le rappeler depuis la banque A, depuis le mode SCENE et depuis le téléphone.
 - [ ] Aperçu : il montre le look suivant de la setlist ; en survolant un look de la rangée, il montre celui-là.
-- [ ] TRANSITION : FADE BEAT et FADE BAR fondent en rythme, IRIS et WIPE s'ouvrent, CUT coupe net ; au drop, toujours une coupe nette.
+- [ ] TRANSITION : FONDU TEMPS et FONDU MESURE fondent en rythme, IRIS et VOLET s'ouvrent, COUPE coupe net ; au drop, toujours une coupe nette.
 - [ ] RUBANS et FAISCEAUX en plein écran 1080p : fluides. FAISCEAUX avec les lyres branchées : chaque faisceau suit sa lyre.
 - [ ] Fumée : FUMEE ! tenu fait fumer la machine ; AUTO lance une bouffée toutes les N secondes ; pendant un break (DROP PRET), la bouffée part et s'arrête au drop ; BLACKOUT coupe.
 - [ ] Launchpad S : les LOOKS s'allument à leurs couleurs, chaque rangée répond, STROBE et FUMEE n'agissent que tenus, les ronds de droite règlent INTENSITY, les ronds du haut battent la mesure. MODE LAUNCHPAD éteint : il redevient un contrôleur à apprendre.
@@ -365,7 +418,7 @@ Clique **DROPS...** dans la barre LIVE.
 
 **MIDI et drops**
 - [ ] Pads appris : LOOK 1 et 2, STROBE tenu, BLACKOUT, TAP, DROP. Les autres boutons du contrôleur ne changent pas la scène (NOTES NON APPRISES = SCENES éteint).
-- [ ] MOSAIC : avec ton logo ou une photo, GRID BEAT passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, WAVE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
+- [ ] MOSAIC : avec ton logo ou une photo, GRILLE TEMPS passe de 2×2 à 4×4 puis 8×8 sur les kicks, revient à 2×2 au drop ; SCROLL, SPIN, VAGUE et MIRROR bougent bien en rythme ; un look rappelle la mosaïque telle quelle.
 - [ ] BANDS : à 100 %, l'image respire sur les basses et scintille sur les charleys ; à 0 %, plus rien.
 - [ ] CAMERA : webcam du portable puis carte d'acquisition HDMI : l'image arrive (CAM 30 IMG/S), le menu change de caméra, CUT BEAT fige l'image au rythme, calque SCREEN sur LASERS. CAMERA éteint : le voyant de la webcam s'éteint.
 - [ ] CLIPS : un dossier avec 2 ou 3 clips MP4 (dont une vidéo de téléphone filmée en hauteur : elle doit s'afficher droite). Le clip se lit, pompe sur les kicks en TEMPO, ralentit au break ; CUT BEAT saute dans le clip à chaque temps ; au drop il repart du début en négatif. Calque SCREEN sur LASERS, MASK sur FRACTAL. En plein écran 1080p, ça reste fluide.
@@ -374,11 +427,30 @@ Clique **DROPS...** dans la barre LIVE.
 
 ---
 
+### Pendant le set : verrou, fermeture, plantage
+
+- **VERROU** (2e ligne de la barre LIVE, ou **Ctrl+L** ; Mac : **Cmd+L**) : seules **Espace** (TAP), **Entrée** (TEMPS 1) et **B** (BLACKOUT) agissent encore. Une touche effleurée ne change plus la scène, et Échap / F ne ferment plus le plein écran du projecteur. La souris, les pads MIDI et le téléphone marchent toujours. Le verrou est gardé d'un lancement à l'autre.
+- **Quitter** (croix, Alt+F4, Cmd+Q) demande confirmation : « Quitter PRISM LIVE ? ». Entrée = QUITTER.
+- Après un **plantage** (ou une coupure de courant, ou l'appli forcée à quitter), le lancement suivant le dit, rappelle que les réglages sont sauvegardés toutes les 20 s, et propose **VOIR LE RAPPORT** s'il y en a un.
+
+### Ce qui se passe si un câble saute (à vérifier une fois)
+
+- [ ] **Câble du projecteur débranché** pendant le plein écran : l'image se retire (« PROJECTEUR DÉBRANCHÉ : PLEIN ÉCRAN EN ATTENTE ») au lieu de couvrir rekordbox sur le portable. **Rebranché** : elle repart toute seule sur le projecteur.
+- [ ] **Carte son débranchée** : l'image et les lumières gardent le rythme (au dernier tempo, ou celui de Link). Rebranchée : Prism la reprend (aussitôt en Windows Audio ; en ASIO, la recherche s'espace jusqu'à toutes les 20 s).
+- [ ] **Boîtier DMX rebranché sur une autre prise USB** (son numéro de COM change) : s'il n'y a qu'un boîtier de ce genre, Prism le retrouve ; la page Lumières et VÉRIF affichent « BOÎTIER RETROUVÉ, CHOISI SUR COM3 ». Pense à le rechoisir dans la page Lumières pour la prochaine fois.
+
+### Sur un portable : VUE LIVE
+
+- Le bouton **VUE LIVE** (1re ligne de la barre) cache les lignes de préparation (IMAGES / CLIPS, EFFETS, TEXTE, RACCOURCIS) : le reste est plus grand et lisible. Recliquer pour tout revoir. Sur un écran de moins de 900 points de haut (1366 x 768, 1440 x 900), Prism Live s'ouvre en VUE LIVE et en fenêtre agrandie la première fois.
+- La fenêtre garde sa taille, sa place et la vue choisie d'un lancement à l'autre.
+
 ## 10. Dépannage
 
 | Problème | Que faire |
 |---|---|
-| Rien ne bouge avec la musique | ENTREE AUDIO : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
+| Une touche ne fait rien, « CLAVIER VERROUILLÉ » | Le VERROU est mis : Ctrl+L (Mac : Cmd+L) ou le bouton VERROUILLÉ pour le libérer. |
+| « Windows a protégé votre ordinateur » | Normal pour une appli non signée : *Informations complémentaires* > *Exécuter quand même* (voir section 1). Mac : section « Sur Mac ». |
+| Rien ne bouge avec la musique | RÉGLAGES... > SON : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
 | LINK : « PERSONNE » | Link est-il activé dans rekordbox (mode Performance) ? Les deux ordinateurs sont-ils sur le même réseau ? Le pare-feu autorise-t-il Prism Live (Paramètres Windows > Pare-feu > Autoriser une application) ? |
 | Tempo AUTO double ou moitié | Boutons **/2** ou **x2**. |
 | Le « 1 » est décalé | **TEMPS 1** (Entrée) sur le premier temps. Avec les drops, active DROP = TEMPS 1. |
@@ -386,11 +458,14 @@ Clique **DROPS...** dans la barre LIVE.
 | TRAMES/S mais aucun appareil ne réagit | Appareil en mode DMX ? Bonne adresse ? Câble ou adaptateur 5 vers 3 broches ? Bouchon DMX en bout de chaîne ? Regarde le tableau UNIVERS DMX : les valeurs bougent-elles aux bonnes adresses ? |
 | Couleurs fausses ou appareil qui fait n'importe quoi | Le nombre de canaux réglé sur l'appareil ne correspond pas au profil. Choisis le bon profil, ou crée-le dans PROFILS... d'après le manuel. |
 | Lyre qui part dans le mauvais sens | **MIROIR**, ou ajuste PAN REPOS et TILT REPOS. |
-| Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME ? Vérifie la valeur LASER MODE du profil. |
+| Laser éteint | Mode DMX activé sur le laser ? LASERS autorisé ? Ambiance différente de CALME (ou un MOTIF choisi) ? Le look n'a pas le laser sur ÉTEINT ? Vérifie la valeur LASER MODE du profil. |
 | Pas de strobe | **STROBE** autorisé dans la page Lumières ? FLASH SAFE limite à 3 éclairs par seconde sans utiliser le canal strobe : c'est voulu. |
-| Un pad MIDI ne fait rien | Contrôleur coché dans ENTREE AUDIO... ? Assignation visible dans MIDI... ? Réapprends le pad. |
+| Un pad MIDI ne fait rien | Contrôleur coché dans RÉGLAGES... > SON > AVANCÉ ? Assignation visible dans MIDI... ? Réapprends le pad. |
 | Les drops ne se déclenchent pas | DETECTION AUTO activée ? Le break dure-t-il au moins la valeur de BREAK ? Il faut que la musique continue pendant le break. |
-| La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? Pare-feu Windows : autoriser Prism Live. Wifi public ou de club : utilise le partage de connexion du téléphone. |
+| La page du téléphone ne s'ouvre pas | Même wifi ? Télécommande activée ? L'adresse commence-t-elle par 192.168 (sinon **ADRESSE SUIVANTE**) ? Pare-feu Windows : autoriser Prism Live sur les réseaux **privés**, et le wifi de la maison doit être déclaré « réseau privé » (Paramètres > Réseau > Wi-Fi > propriétés). Wifi public ou de club : utilise le partage de connexion du téléphone. |
+| L'interface clignote ou devient noire au survol | Corrigé (rendu logiciel des fenêtres de Prism Live). Si ça revient : mets à jour le pilote de la carte graphique et envoie une vidéo de l'écran. |
+| Le plein écran saccade (moins de 60 I/S) | Regarde le compteur I/S. Portable : branche le chargeur et mets le mode d'alimentation sur « Performances ». Carte graphique double (Intel + NVIDIA/AMD) : Paramètres > Système > Écran > Graphiques, choisis « Hautes performances » pour RAVIE Prism Live. |
+| Une ligne de couleur au bord du plein écran | Corrigé (bord du plein écran mal arrondi avec la mise à l'échelle Windows 125 % / 150 %). Si elle revient : note la mise à l'échelle et la résolution du projecteur. |
 | Le plein écran n'est pas sur le projecteur | Windows + P > Étendre, puis choisis l'écran dans SCREEN. |
 | CAMERA : « PAS DE SIGNAL » ou « CAMERA OCCUPEE » | Ferme les autres applis qui utilisent la caméra (Teams, OBS, Zoom...). Carte d'acquisition : vérifie que la source envoie bien une image (résolution 1080p ou 720p). Mac : autorisation dans Réglages Système > Confidentialité > Caméra. |
 | Un clip n'apparaît pas dans les vignettes | Format lu par Windows ? (MP4 H.264 conseillé ; HEVC : extension du Microsoft Store). Attends la fin de LECTURE x/y à côté du nom du dossier. |

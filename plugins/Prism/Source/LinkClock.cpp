@@ -31,6 +31,17 @@ public:
         return true;
     }
 
+    bool readOffAudioThread (double& beat, double& bpm) noexcept override
+    {
+        if (! enabled.load (std::memory_order_relaxed) || peers.load (std::memory_order_relaxed) == 0)
+            return false;
+        const auto now = link.clock().micros();
+        const auto state = link.captureAppSessionState(); // hors du fil du son : la version « appli »
+        bpm = state.tempo();
+        beat = state.beatAtTime (now, 4.0);
+        return true;
+    }
+
     void setEnabled (bool on) override
     {
         if (on != enabled.load())

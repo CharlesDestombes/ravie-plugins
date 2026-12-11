@@ -1,9 +1,13 @@
 #include "DmxOutput.h"
 
+#include <ravie/ui/RavieLookAndFeel.h>
+
 static_assert (PrismAudioProcessor::numLooks == prism::lights::Rig::numLooks, "Lights.h : une ambiance et une trajectoire par look");
 
 namespace prism::lights
 {
+using ravie::ui::operator""_fr;
+
 DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), processor (p)
 {
     reloadFromProcessor();
@@ -115,6 +119,10 @@ Inputs DmxOutput::readInputs() const
     in.dropBurst = processor.dropFlashNow.load();
     in.fog = processor.fogManual();
     in.breakNow = processor.dropEnabled.load() && processor.dropState.load() == (int) prism::DropDetector::State::armed;
+    in.transition = juce::roundToInt (processor.value ("transition"));
+    in.aimAll = processor.lightsAimAll();
+    in.laserKill = processor.lightsLaserKill.load();
+    in.groupFlash = processor.lightsGroupFlash();
     return in;
 }
 
@@ -127,11 +135,13 @@ void DmxOutput::run()
     std::array<uint8_t, 512> universe {};
     std::vector<FixtureView> views;
     Status status = Status::simulator;
-    juce::String message = "SIMULATEUR (aucun boitier choisi)";
+    juce::String message = "SIMULATEUR (aucun boîtier choisi)"_fr;
     double fps = 0.0;
+    juce::String openedAs; // port vraiment ouvert (celui du réglage, ou celui où le boîtier a été retrouvé)
 
     while (! threadShouldExit())
     {
+        processor.runClockWithoutAudio(); // carte son perdue : le rythme continue quand même
         const double now = juce::Time::getMillisecondCounterHiRes();
         Rig current;
         bool reopen = false;
@@ -142,6 +152,8 @@ void DmxOutput::run()
             portChanged = false;
         }
         engine.testFixture = testFixture.load();
+        engine.testAim = testAim.load();
+        engine.testTarget = testTarget.load();
         engine.render (current, readInputs(), now / 1000.0, (now - last) / 1000.0, universe, views);
         last = now;
         publishBeams (current, views);
@@ -156,7 +168,7 @@ void DmxOutput::run()
         {
             port.close();
             status = Status::simulator;
-            message = "SIMULATEUR (aucun boitier choisi)";
+            message = "SIMULATEUR (aucun boîtier choisi)"_fr;
         }
         else
         {
@@ -164,10 +176,15 @@ void DmxOutput::run()
             {
                 lastAttempt = now;
                 status = Status::connecting;
+                openedAs = current.port;
                 if (! port.open (current.port.toStdString()))
                 {
                     status = Status::error;
                     message = current.port + " : " + juce::String (port.lastError());
+                    // Boîtier rebranché ailleurs : son port a changé de nom ; s'il n'y en a qu'un du même genre, c'est lui
+                    const auto moved = SerialPort::findMovedPort (current.port.toStdString());
+                    if (! moved.empty() && port.open (moved))
+                        openedAs = juce::String (moved);
                 }
             }
             if (port.isOpen())
@@ -176,7 +193,8 @@ void DmxOutput::run()
                 if (port.write (frame.data(), frame.size()))
                 {
                     status = Status::sending;
-                    message = current.port + " : ENVOI DMX";
+                    message = openedAs == current.port ? current.port + " : ENVOI DMX"
+                                                       : openedAs + " : ENVOI DMX (BOÎTIER RETROUVÉ, CHOISI SUR "_fr + current.port + ")";
                     ++framesInWindow;
                 }
                 else

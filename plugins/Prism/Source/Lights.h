@@ -12,6 +12,7 @@
 #include <juce_graphics/juce_graphics.h>
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -43,7 +44,35 @@ struct Channel
 {
     Role role = Role::fixed;
     int value = 0; // voir Role
+    /** Plage utile du canal (manuel de l'appareil) : Prism n'envoie rien en dehors. Ex. LASER X 0-127 quand
+        128-255 lance un mouvement automatique. Pour MOTIF, COULEUR, ROUE, GOBO : « steps » positions
+        réparties dans la plage (0 = le nombre par défaut : 16 motifs, 8 couleurs / gobos). */
+    int lo = 0, hi = 255, steps = 0;
+    /** STROBE : valeur hors strobe (« REPOS=255 » quand 0 ferme l'obturateur). LASER MODE : valeurs des programmes
+        internes du laser (« AUTO=105 SON=190 », -1 = pas de programme). */
+    int rest = 0, autoValue = -1, soundValue = -1;
+
+    bool hasRange() const noexcept { return lo != 0 || hi != 255; }
+    /** 0..1 -> lo..hi */
+    uint8_t scaled (float v) const noexcept
+    {
+        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt (juce::jlimit (0.0f, 1.0f, v) * (float) (hi - lo)));
+    }
+    /** Position n (0..steps-1) au milieu de sa part de la plage ; « offset » (value) décale le tout. */
+    uint8_t step (int n, int defaultSteps) const noexcept
+    {
+        const int count = steps > 0 ? steps : defaultSteps;
+        n = ((n % count) + count) % count;
+        const float width = (float) (hi - lo + 1) / (float) count;
+        return (uint8_t) juce::jlimit (0, 255, value + lo + (int) std::floor (((float) n + 0.5f) * width));
+    }
+    int numSteps (int defaultSteps) const noexcept { return steps > 0 ? steps : defaultSteps; }
 };
+/** Texte d'un canal dans l'éditeur de profils : « ROLE », « ROLE 200 », « ROLE 0-127 », « ROLE 0-255 /32 »,
+    « STROBE 64 REPOS=255 », « LASER MODE 60 AUTO=105 SON=190 ». */
+juce::String channelText (const Channel& c);
+/** Lit une ligne de l'éditeur de profils ; false si le rôle est inconnu. */
+bool parseChannel (const juce::String& line, Channel& out);
 
 enum class Kind { par, movingHead, laser, other, fog };
 const char* kindName (Kind k);
@@ -61,6 +90,41 @@ struct Profile
 /** Profils fournis (appareils génériques courants). */
 std::vector<Profile> builtInProfiles();
 
+/** Import d'un fichier d'appareil QLC+ (.qxf, aussi exporté par open-fixture-library.org) : un profil par mode.
+    Les canaux reconnus (intensité, couleurs, pan / tilt, roues, strobe, vitesse, fumée) prennent leur rôle,
+    les autres restent à FIXE 0. Vide + « error » si le fichier n'est pas lisible. */
+std::vector<Profile> importQxf (const juce::String& xml, juce::String& error);
+
+/** Ce que fait un appareil dans un LOOK. */
+enum FixtureRole { roleFollow = 0, roleAim, roleOff, roleTour, numFixtureRoles };
+const char* fixtureRoleName (int role);
+
+/** Cibles nommées (où les lyres peuvent viser) : chaque lyre a sa position pour chacune. */
+constexpr int numTargets = 4;
+const char* targetName (int target);
+
+/** Couleurs d'un appareil sur sa cible : BLANC, les 3 couleurs de la palette, puis des couleurs fixes. */
+constexpr int numAimColours = 11;
+const char* aimColourName (int c);
+
+/** Réglage d'un appareil dans un LOOK. */
+struct LookPart
+{
+    uint8_t role = roleFollow;   // FixtureRole
+    uint8_t target = 0;          // cible (0..numTargets-1) pour FIXE SUR LA CIBLE
+    uint8_t colour = 0;          // couleur sur la cible (aimColourName)
+    uint8_t level = 100;         // niveau sur la cible, en %
+
+    bool operator== (const LookPart& o) const noexcept
+    {
+        return role == o.role && target == o.target && colour == o.colour && level == o.level;
+    }
+};
+
+/** Groupes d'appareils : pour régler plusieurs appareils d'un coup, l'ambiance GAUCHE-DROITE et les flashs de groupe. */
+constexpr int numGroups = 4;
+const char* groupName (int group); // 0 = AUCUN, 1..4
+
 struct Fixture
 {
     juce::String name;
@@ -68,10 +132,19 @@ struct Fixture
     int address = 1;          // 1..512
     float panCentre = 0.5f, tiltCentre = 0.35f; // position de repos des lyres (0..1)
     bool invert = false;      // lyre montée à l'envers / en miroir : mouvements inversés
+    /** Position de chaque CIBLE (BOULE, DJ, PISTE, PLAFOND) pour cette lyre. */
+    std::array<float, numTargets> aimPan { 0.5f, 0.5f, 0.5f, 0.5f }, aimTilt { 0.35f, 0.35f, 0.35f, 0.35f };
+    uint8_t aimsSet = 0;      // cibles réglées (bit par cible) : le TOUR DES CIBLES passe seulement par elles
+    /** Réglage de l'appareil dans chaque LOOK. */
+    std::array<LookPart, 16> look {};
+    int group = 0;            // 0 = aucun, 1..numGroups
+    /** SÉCURITÉ PUBLIC : le tilt (lyres) ou la position haut / bas (lasers) reste entre ces bornes (0..1),
+        pour qu'un faisceau ne descende jamais à hauteur des yeux de la piste. */
+    float tiltMin = 0.0f, tiltMax = 1.0f;
 };
 
 /** Ambiance des lumières. */
-enum class Style { autoStyle = 0, pulse, chase, drop, calm, numStyles };
+enum class Style { autoStyle = 0, pulse, chase, drop, calm, leftRight, numStyles };
 const char* styleName (Style s);
 
 /** Trajectoire des lyres. AUTO : celle de l'ambiance (huit en PULSE, 4 coins en CHASE, cercle lent en CALME, centre au drop). */
@@ -92,6 +165,24 @@ struct Motion
     {
         return own == o.own && move == o.move && juce::exactlyEqual (beats, o.beats) && juce::exactlyEqual (size, o.size)
                && juce::exactlyEqual (pan, o.pan) && juce::exactlyEqual (tilt, o.tilt) && spread == o.spread;
+    }
+};
+
+/** Laser DMX : général, ou propre à un LOOK. */
+struct LaserLook
+{
+    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 32, numColours = 8;
+    bool own = false;     // LOOK : false = comme le réglage général
+    int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
+    int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser
+    bool still = false;   // FIGÉ : au centre, sans rotation ni balancement, taille fixe
+    /** Qui pilote le laser : PRISM (DMX), ou un programme interne du laser (valeurs AUTO= / SON= du canal LASER MODE). */
+    enum Program { prismProgram = 0, autoProgram, soundProgram, numPrograms };
+    int program = prismProgram;
+
+    bool operator== (const LaserLook& o) const noexcept
+    {
+        return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still && program == o.program;
     }
 };
 
@@ -126,6 +217,12 @@ struct Rig
     {
         return look >= 1 && look <= numLooks && lookMotion[(size_t) look - 1].own ? lookMotion[(size_t) look - 1] : motion;
     }
+    LaserLook laser;           // laser général
+    std::array<LaserLook, numLooks> lookLaser {}; // par LOOK (own = false : le général)
+    const LaserLook& laserFor (int look) const noexcept
+    {
+        return look >= 1 && look <= numLooks && lookLaser[(size_t) look - 1].own ? lookLaser[(size_t) look - 1] : laser;
+    }
     FogSettings fog;
     bool lasers = true;        // lasers autorisés
     bool strobe = true;        // strobe autorisé (toujours limité par FLASH SAFE)
@@ -157,6 +254,10 @@ struct Inputs
     bool dropBurst = true; // le drop demande la rafale
     bool fog = false;      // FUMEE à la main (pad tenu, bouffée du téléphone / de la touche H)
     bool breakNow = false; // break repéré : le drop peut tomber (drop cues de l'appli)
+    int transition = 1;    // TRANSITION du look (COUPE, FONDU TEMPS, FONDU MESURE, VOLET, IRIS, FLASH) : fondu des lumières
+    bool aimAll = false;   // à la main : toutes les lyres sur la 1re cible (BOULE)
+    bool laserKill = false; // à la main : laser coupé
+    int groupFlash = 0;    // à la main : flash blanc des groupes (bit 0 = groupe 1)
 };
 
 /** État d'un appareil pour le visualiseur. */
@@ -184,6 +285,9 @@ public:
 
     /** Appareil en test (index dans rig.fixtures, -1 = aucun) : blanc plein, qui clignote. */
     int testFixture = -1;
+    /** Test sur la CIBLE : l'appareil en test vise sa cible, en blanc fixe (pour régler la boule à facettes). */
+    bool testAim = false;
+    int testTarget = 0; // cible visée pendant ce test (0..numTargets-1)
 
     /** Style vraiment utilisé à la dernière trame (AUTO choisit). */
     Style currentStyle() const noexcept { return shownStyle; }
@@ -207,6 +311,15 @@ private:
     bool fogBreakServed = false, fogInBreak = false, fogWasOn = false;
     float fogOut = 0.0f;
     int fogPuffCount = 0;
+    // Fondu entre looks : ce que montrait chaque appareil au changement, et où on en est
+    struct Shown
+    {
+        float pan = 0.5f, tilt = 0.5f, level = 0.0f;
+        juce::Colour colour;
+    };
+    std::vector<Shown> shown, fadeFrom;
+    int lastLook = -1;
+    double fadeStart = -1.0, fadeLength = 0.0;
 };
 
 /** Trame Enttec DMX USB Pro « Output Only Send DMX » (label 6) : 0x7E 6 lenLSB lenMSB 0 dmx... 0xE7. */
