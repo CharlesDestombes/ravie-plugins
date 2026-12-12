@@ -103,7 +103,7 @@ class StageWindow : public juce::Component
 public:
     StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenArea, std::function<void()> onClose);
     ~StageWindow() override;
-    void resized() override { view.setBounds (getLocalBounds()); }
+    void resized() override;
     void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
@@ -148,6 +148,8 @@ private:
 
     void chooseFolder();
     void showFeedback (const juce::String& text);
+    void showStageOptions();
+    void updateStageOptionsButton();
     void toggleRecording();
     void chooseVideoFile();
     void updateVideoPanel();
@@ -163,6 +165,7 @@ private:
     juce::ComboBox screenBox;
     juce::Label screenLabel, nowLabel;
     juce::TextButton stageButton { "PLEIN ECRAN" };
+    juce::TextButton stageOptionsButton { "AUTO" }; // qualité et fenêtre du plein écran
     std::unique_ptr<StageWindow> stage;
     bool compact = false;
     juce::Array<juce::Component::SafePointer<juce::Component>> compactHidden; // cachés par la VUE LIVE
