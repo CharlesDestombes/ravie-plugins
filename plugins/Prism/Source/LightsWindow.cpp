@@ -669,6 +669,55 @@ public:
         }
         releaseButton.setTooltip ("Rendre tous les canaux à Prism"_fr);
         copyButton.setTooltip ("Copier les valeurs des canaux tenus (une ligne par canal), pour les noter ou les mettre dans un profil"_fr);
+        // CATALOGUE : fait défiler tout seul les motifs (canal famille x canal motif), numéro en grand, pour les filmer
+        styleLabel (catalogueLabel, 11.0f);
+        catalogueLabel.setText ("CATALOGUE", juce::dontSendNotification);
+        addAndMakeVisible (catalogueLabel);
+        for (auto* sl : { &famChannel, &famCount, &motifChannel, &motifCount, &catSeconds })
+        {
+            styleSlider (*sl);
+            addAndMakeVisible (*sl);
+        }
+        famChannel.setRange (1.0, 32.0, 1.0);
+        famChannel.setValue (2.0, juce::dontSendNotification);
+        famChannel.setTextValueSuffix (" = FAMILLE"_fr);
+        famChannel.setTooltip ("Canal qui choisit la famille de motifs (KUB 1500 : canal 2)"_fr);
+        famCount.setRange (1.0, 64.0, 1.0);
+        famCount.setValue (8.0, juce::dontSendNotification);
+        famCount.setTextValueSuffix (" FAMILLES");
+        motifChannel.setRange (1.0, 32.0, 1.0);
+        motifChannel.setValue (3.0, juce::dontSendNotification);
+        motifChannel.setTextValueSuffix (" = MOTIF");
+        motifChannel.setTooltip ("Canal qui choisit le motif dans la famille (KUB 1500 : canal 3)"_fr);
+        motifCount.setRange (1.0, 64.0, 1.0);
+        motifCount.setValue (16.0, juce::dontSendNotification);
+        motifCount.setTextValueSuffix (" MOTIFS");
+        catSeconds.setRange (1.0, 10.0, 0.5);
+        catSeconds.setValue (3.0, juce::dontSendNotification);
+        catSeconds.setTextValueSuffix (" S / MOTIF");
+        for (auto* b : { &catalogueButton, &prevButton, &nextButton })
+        {
+            styleButton (*b);
+            addAndMakeVisible (*b);
+        }
+        catalogueButton.setClickingTogglesState (true);
+        catalogueButton.setTooltip ("Fait défiler tous les motifs (familles x motifs), chacun quelques secondes, avec son numéro en grand : "
+                                    "filme le laser et cet écran. Le canal LASER MODE est tenu sur sa valeur DMX, les autres canaux du profil à 0 "
+                                    "(taille au milieu)."_fr);
+        catalogueButton.onClick = [this]
+        {
+            if (catalogueButton.getToggleState())
+                startCatalogue();
+            else
+                catalogueRunning = false;
+        };
+        prevButton.onClick = [this] { stepCatalogue (-1, true); };
+        nextButton.onClick = [this] { stepCatalogue (1, true); };
+        catalogueNumber.setFont (monoFont (34.0f, true));
+        catalogueNumber.setColour (juce::Label::textColourId, colours::highlight);
+        catalogueNumber.setJustificationType (juce::Justification::centred);
+        addAndMakeVisible (catalogueNumber);
+
         styleLabel (help, 11.0f);
         help.setText ("Bouge un curseur : le canal est tenu à la main (MAIN) et l'appareil réagit tout de suite, même pendant "
                       "un blackout. Note ce que fait chaque plage de valeurs, puis corrige le profil (PROFILS...). Les canaux "
@@ -705,7 +754,7 @@ public:
         releaseButton.onClick = [this] { releaseAll(); };
         copyButton.onClick = [this] { copyValues(); };
         refreshFixtures (fixtureIndex);
-        setSize (640, 760);
+        setSize (640, 860);
         startTimerHz (15);
     }
 
@@ -741,6 +790,24 @@ public:
         copyButton.setBounds (top.removeFromLeft (70));
         top.removeFromLeft (6);
         releaseButton.setBounds (top);
+        r.removeFromTop (8);
+        auto cat = r.removeFromTop (26);
+        catalogueLabel.setBounds (cat.removeFromLeft (80));
+        const int cw = (cat.getWidth() - 4 * 4) / 5;
+        for (auto* sl : { &famChannel, &famCount, &motifChannel, &motifCount, &catSeconds })
+        {
+            sl->setBounds (cat.removeFromLeft (cw));
+            cat.removeFromLeft (4);
+        }
+        r.removeFromTop (4);
+        auto cat2 = r.removeFromTop (44);
+        catalogueButton.setBounds (cat2.removeFromLeft (150).withSizeKeepingCentre (150, 30));
+        cat2.removeFromLeft (6);
+        prevButton.setBounds (cat2.removeFromLeft (40).withSizeKeepingCentre (40, 30));
+        cat2.removeFromLeft (4);
+        nextButton.setBounds (cat2.removeFromLeft (40).withSizeKeepingCentre (40, 30));
+        cat2.removeFromLeft (8);
+        catalogueNumber.setBounds (cat2);
         r.removeFromTop (8);
         help.setBounds (r.removeFromTop (48));
         r.removeFromTop (6);
@@ -823,6 +890,8 @@ private:
 
     void releaseAll()
     {
+        catalogueRunning = false;
+        catalogueButton.setToggleState (false, juce::dontSendNotification);
         output.releaseManual();
         for (auto* row : rows)
             row->hold.setToggleState (false, juce::dontSendNotification);
@@ -837,8 +906,71 @@ private:
         juce::SystemClipboard::copyTextToClipboard (lines.joinIntoString ("\n"));
     }
 
+    void startCatalogue()
+    {
+        catalogueIndex = -1;
+        catalogueRunning = true;
+        stepCatalogue (1, false);
+    }
+
+    /** Motif suivant / précédent du catalogue : tient le canal LASER MODE (valeur DMX), les canaux famille / motif au milieu
+        de leur position, la taille au milieu, tout le reste du profil à 0. */
+    void stepCatalogue (int delta, bool manualStep)
+    {
+        const auto rig = rigOf();
+        const int index = fixtureBox.getSelectedId() - 1;
+        if (index < 0 || index >= (int) rig.fixtures.size())
+            return;
+        const auto& fx = rig.fixtures[(size_t) index];
+        const auto* profile = rig.findProfile (fx.profile);
+        const int fams = juce::roundToInt (famCount.getValue()), motifs = juce::roundToInt (motifCount.getValue());
+        const int total = fams * motifs;
+        catalogueIndex = ((catalogueIndex + delta) % total + total) % total;
+        if (manualStep)
+        {
+            // < et > : pas à pas, le défilement automatique s'arrête
+            catalogueRunning = false;
+            catalogueButton.setToggleState (false, juce::dontSendNotification);
+        }
+        const int fam = catalogueIndex / motifs, motif = catalogueIndex % motifs;
+        const int famCh = juce::roundToInt (famChannel.getValue()), motifCh = juce::roundToInt (motifChannel.getValue());
+        auto mid = [] (int n, int count) { return juce::jlimit (0, 255, (int) std::floor (((float) n + 0.5f) * 256.0f / (float) count)); };
+        const int numProfile = profile != nullptr ? (int) profile->channels.size() : 0;
+        for (int i = 0; i < std::max ({ numProfile, famCh, motifCh, shown }); ++i)
+        {
+            int v = 0;
+            if (i + 1 == famCh)
+                v = mid (fam, fams);
+            else if (i + 1 == motifCh)
+                v = mid (motif, motifs);
+            else if (i < numProfile)
+            {
+                const auto& c = profile->channels[(size_t) i];
+                if (c.role == Role::laserMode)
+                    v = c.value;
+                else if (c.role == Role::laserSize)
+                    v = (c.lo + c.hi) / 2;
+                else if (c.role == Role::dimmer)
+                    v = 255;
+            }
+            output.setManual (fx.address + i, v);
+            if (i < maxRows)
+            {
+                const juce::ScopedValueSetter<bool> svs (updating, true);
+                rows[i]->hold.setToggleState (true, juce::dontSendNotification);
+                rows[i]->value.setValue (v, juce::dontSendNotification);
+            }
+        }
+        catalogueNumber.setText ("N° "_fr + juce::String (catalogueIndex + 1) + "   F" + juce::String (fam + 1) + " M"
+                                     + juce::String (motif + 1).paddedLeft ('0', 2),
+                                 juce::dontSendNotification);
+        catalogueSince = juce::Time::getMillisecondCounterHiRes();
+    }
+
     void timerCallback() override
     {
+        if (catalogueRunning && juce::Time::getMillisecondCounterHiRes() - catalogueSince >= catSeconds.getValue() * 1000.0)
+            stepCatalogue (1, false);
         // Canaux non tenus : la valeur que Prism envoie en ce moment
         const auto snap = output.snapshot();
         const juce::ScopedValueSetter<bool> svs (updating, true);
@@ -858,6 +990,12 @@ private:
     juce::Viewport viewport;
     juce::Component content;
     juce::OwnedArray<Row> rows;
+    juce::Label catalogueLabel, catalogueNumber;
+    juce::Slider famChannel, famCount, motifChannel, motifCount, catSeconds;
+    juce::TextButton catalogueButton { "CATALOGUE" }, prevButton { "<" }, nextButton { ">" };
+    bool catalogueRunning = false;
+    int catalogueIndex = -1;
+    double catalogueSince = 0.0;
     int shown = 16;
     bool updating = false;
 };

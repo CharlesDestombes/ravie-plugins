@@ -313,6 +313,7 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
 3. **COPIER** met les valeurs tenues dans le presse-papiers ; **TOUT RELÂCHER** ou fermer la fenêtre rend tout à Prism.
 4. Dans la grille **UNIVERS DMX**, un clic sur une case permet de taper directement sa valeur (Entrée) ; la case tenue est encadrée en jaune. Clic droit sur la case : la rendre à Prism (clic droit sur une case libre : tout rendre).
 5. Corrige ensuite le profil (PROFILS...). Pour le canal LASER MOTIF, `/N` donne le nombre de motifs : la liste MOTIF de la ligne LASER en propose autant (jusqu'à 64).
+6. **CATALOGUE** (laser à motifs combinés, comme le KUB : canal 2 = famille, canal 3 = motif) : règle les canaux FAMILLE / MOTIF, leur nombre (8 et 16 par défaut) et la durée par motif (3 s), puis clique **CATALOGUE**. Le laser passe tous les motifs un par un (128 en 6 min 24 s), le grand numéro « N° k  F f  M m » s'affiche dans la fenêtre : filme le laser et l'écran ensemble pour retrouver chaque motif. Les flèches **<** et **>** avancent à la main (et arrêtent le défilement). Les autres canaux sont tenus à 0 (mode DMX, taille et gradateur à une valeur visible).
 
 ## 7. Le contrôleur MIDI (pads)
 
