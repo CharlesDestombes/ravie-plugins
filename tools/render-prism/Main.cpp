@@ -655,9 +655,19 @@ int main (int argc, char* argv[])
         juce::String fb;
         auto press = [&] (int code, juce::juce_wchar c, int mods = 0) { return handlePrismShortcut (k, juce::KeyPress (code, juce::ModifierKeys (mods), c), fb); };
         auto value = [&] (const char* id) { return k.apvts.getRawParameterValue (id)->load(); };
-        bool ok = press ('3', '3') && (int) value ("scene") == 2;
-        ok = ok && press (0xe9, 0xe9) && (int) value ("scene") == 1;                // AZERTY : é = 2
-        ok = ok && press ('0', '0') && (int) value ("scene") == PrismAudioProcessor::textScene;
+        const int sh = juce::ModifierKeys::shiftModifier;
+        bool ok = press ('3', '3', sh) && (int) value ("scene") == 2;               // MAJ + chiffre = scène
+        ok = ok && press ('2', '2', sh) && (int) value ("scene") == 1;              // AZERTY : MAJ+é donne 2
+        ok = ok && press ('0', '0', sh) && (int) value ("scene") == PrismAudioProcessor::textScene;
+        // Sans MAJ : looks de la banque en cours (vide = rien), 9 = banque, 0 = OFF
+        k.storeLook (3);
+        k.storeLook (10);
+        ok = ok && press ('3', '3') && k.activeLook() == 3 && (int) value ("scene") == PrismAudioProcessor::textScene;
+        ok = ok && press (0xe9, 0xe9) && k.activeLook() == 3 && fb.contains ("VIDE");  // AZERTY : é = look 2 (vide)
+        ok = ok && press ('9', '9') && k.currentBank() == 1;
+        ok = ok && press ('2', '2') && k.activeLook() == 10;
+        ok = ok && press (juce::KeyPress::numberPad0, '0') && k.activeLook() == 0;
+        k.selectBank (0);
         ok = ok && press ('A', 'a') && (int) value ("scene") == PrismAudioProcessor::autoScene;
         ok = ok && press ('P', 'p') && (int) value ("palette") == 1;
         const float speed0 = value ("speed"), int0 = value ("intensity"), trails0 = value ("trails");
@@ -1250,6 +1260,101 @@ int main (int argc, char* argv[])
             const auto lines = prism::live::runChecks (*proc, nullptr, nullptr);
             const bool checks = lines.size() >= 6 && lines[0].level == 2 && lines.back().name == "FLASH SAFE" && lines.back().level == 0;
             check (stepsOk && back && saved && checks, "setlist : SUIVANT au pad (look vide saute, arret au bout), PRECEDENT, sauvegarde ; verification");
+        }
+
+        // LOOKS AUTO : looks remplis en boucle toutes les N mesures (sur un 1), vides sautés, banque B comprise ;
+        // look du drop puis look suivant ; drop sans look du drop = look suivant ; look à la main = arrêt ; sauvegarde
+        {
+            auto proc = makeLive();
+            proc->liveBpm.store (120.0);
+            proc->storeLook (2);
+            proc->storeLook (5);
+            proc->storeLook (11);
+            juce::AudioBuffer<float> buf (2, 512);
+            buf.clear();
+            juce::MidiBuffer midi;
+            auto runFor = [&] (double seconds, std::vector<int>* changes, std::vector<double>* phases)
+            {
+                for (int b = 0; b < (int) (seconds * sr / 512); ++b)
+                {
+                    const int before = proc->activeLook();
+                    proc->processBlock (buf, midi);
+                    if (proc->activeLook() != before && changes != nullptr)
+                    {
+                        changes->push_back (proc->activeLook());
+                        const double ppq = proc->hostPpq.load();
+                        phases->push_back (ppq - 4.0 * std::floor (ppq / 4.0));
+                    }
+                }
+            };
+            proc->autoLooksBars.store (4); // 4 mesures à 120 BPM = 8 s
+            proc->setAutoLooks (true);
+            std::vector<int> seen;
+            std::vector<double> phases;
+            runFor (0.05, &seen, &phases); // mise en marche sans look : premier look rempli tout de suite
+            const bool startOk = proc->activeLook() == 2;
+            seen.clear();
+            phases.clear();
+            runFor (25.0, &seen, &phases);
+            bool onBar = ! phases.empty();
+            for (auto ph : phases)
+                onBar = onBar && (ph < 0.1 || ph > 3.9);
+            const bool cycleOk = seen == std::vector<int> { 5, 11, 2 };
+            // Drop avec LOOK DU DROP : le look du drop 1 mesure, puis le look qui suit celui d'avant
+            proc->dropLook.store (11);
+            proc->dropBars.store (1);
+            const int lookBefore = proc->activeLook(); // 2
+            proc->triggerDrop();
+            runFor (0.02, nullptr, nullptr);
+            const bool dropLookOk = proc->activeLook() == 11 && proc->autoLooks.load();
+            runFor (2.5, nullptr, nullptr);
+            const bool afterDropOk = lookBefore == 2 && proc->activeLook() == 5 && proc->autoLooks.load();
+            // Drop sans look du drop : look suivant tout de suite
+            proc->dropLook.store (0);
+            proc->triggerDrop();
+            runFor (0.02, nullptr, nullptr);
+            const bool plainDropOk = proc->activeLook() == 11;
+            // AU DROP seulement : rien ne change en 20 s
+            proc->autoLooksBars.store (0);
+            runFor (20.0, nullptr, nullptr);
+            const bool dropOnlyOk = proc->activeLook() == 11 && proc->autoLooks.load();
+            // Pad MIDI LOOKS AUTO, sauvegarde, puis look choisi à la main : arrêt
+            proc->autoLooksBars.store (16);
+            proc->runAction (PrismAudioProcessor::midiLooksAuto, true);
+            const bool padOff = ! proc->autoLooks.load();
+            proc->runAction (PrismAudioProcessor::midiLooksAuto, true);
+            const bool padOn = proc->autoLooks.load() && PrismAudioProcessor::midiActionName (PrismAudioProcessor::midiLooksAuto).startsWith ("LOOKS AUTO");
+            juce::MemoryBlock state;
+            proc->getStateInformation (state);
+            auto other = makeLive();
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            const bool saved = other->autoLooks.load() && other->autoLooksBars.load() == 16;
+            const int stops = proc->autoLooksStops.load();
+            proc->runAction (PrismAudioProcessor::actionForLook (5), true);
+            runFor (1.0, nullptr, nullptr);
+            const bool manualStops = ! proc->autoLooks.load() && proc->autoLooksStops.load() == stops + 1 && proc->activeLook() == 5;
+            // Setlist : une étape reprend la main aussi
+            proc->setAutoLooks (true);
+            runFor (0.05, nullptr, nullptr);
+            proc->setlist[0].store (2);
+            proc->setlistLength.store (1);
+            proc->setlistGo (0);
+            const bool setlistStops = ! proc->autoLooks.load() && proc->activeLook() == 2;
+            // Sans setlist, PRÉC / SUIVANT (téléphone, mode SCÈNE, pad, touche N) passent d'un look mémorisé à l'autre
+            proc->setlistLength.store (0);
+            proc->setlistStep (1);
+            const bool noSetlistNext = proc->activeLook() == 5;
+            proc->setlistStep (-1);
+            proc->setlistStep (-1);
+            const bool noSetlistPrev = proc->activeLook() == 11; // en boucle : 2 -> 11
+            if (! (noSetlistNext && noSetlistPrev))
+                check (false, "setlist vide : PREC / SUIVANT devraient changer de look");
+            check (startOk && cycleOk && onBar && dropLookOk && afterDropOk && plainDropOk && dropOnlyOk && padOff && padOn && saved && manualStops && setlistStops,
+                   "LOOKS AUTO : 2 -> 5 -> 11 -> 2 toutes les 4 mesures sur le 1 (vides sautes, banque B), look du drop puis suivant, "
+                   "drop = look suivant, AU DROP, pad MIDI, sauvegarde, look a la main et setlist = arret ("
+                       + juce::String ((int) startOk) + juce::String ((int) cycleOk) + juce::String ((int) onBar) + juce::String ((int) dropLookOk)
+                       + juce::String ((int) afterDropOk) + juce::String ((int) plainDropOk) + juce::String ((int) dropOnlyOk) + juce::String ((int) padOff)
+                       + juce::String ((int) padOn) + juce::String ((int) saved) + juce::String ((int) manualStops) + juce::String ((int) setlistStops) + ")");
         }
 
         // Carte son perdue : l'horloge de secours fait avancer le temps (au tempo), puis rend la main au son

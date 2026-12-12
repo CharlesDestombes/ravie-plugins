@@ -228,6 +228,10 @@ private:
     juce::Label previewLabel;
     ravie::ui::Choice transitionChoice;
     juce::TextButton lookOffButton { "OFF" }, lookEditButton { "EDITER" };
+    // LOOKS AUTO (Prism Live) : les looks s'enchaînent tout seuls toutes les N mesures et au drop
+    juce::TextButton autoLooksButton { "LOOKS AUTO" };
+    juce::ComboBox autoLooksBox;
+    int seenAutoLooksStops = 0;
     juce::Label lookHelp;
 
     // Vidéo

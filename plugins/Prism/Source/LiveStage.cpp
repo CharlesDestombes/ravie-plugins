@@ -271,11 +271,17 @@ private:
 
         const int length = processor.setlistLength.load(), pos = processor.setlistPos.load();
         const bool hasSetlist = length > 0;
-        prevButton.dim = nextButton.dim = ! hasSetlist;
-        const auto title = hasSetlist ? "SETLIST  " + juce::String (pos + 1) + " / " + juce::String (length) : juce::String ("SETLIST VIDE");
-        const auto now = hasSetlist ? (pos >= 0 ? stepText (processor, pos) : juce::String ("PAS COMMENCÉE"_fr)) : juce::String ("A PRÉPARER : BOUTON SETLIST"_fr);
-        const auto next = hasSetlist ? (pos + 1 < length ? "ENSUITE : " + stepText (processor, pos + 1) : juce::String ("FIN DE LA SETLIST")) : juce::String();
-        nextButton.subText = hasSetlist && pos + 1 < length ? lookName (processor.setlist[(size_t) pos + 1].load()) : juce::String();
+        // Sans setlist, PRÉC / SUIVANT passent d'un look mémorisé à l'autre
+        const int nextMemo = hasSetlist ? 0 : processor.nextLook();
+        prevButton.dim = nextButton.dim = ! hasSetlist && nextMemo == 0;
+        const auto title = hasSetlist ? "SETLIST  " + juce::String (pos + 1) + " / " + juce::String (length)
+                                      : juce::String (processor.autoLooks.load() ? "LOOKS AUTO" : "PAS DE SETLIST : LOOKS MÉMORISÉS"_fr);
+        const auto now = hasSetlist ? (pos >= 0 ? stepText (processor, pos) : juce::String ("PAS COMMENCÉE"_fr))
+                                    : juce::String ("PRÉC / SUIVANT : LOOK PRÉCÉDENT / SUIVANT"_fr);
+        const auto next = hasSetlist ? (pos + 1 < length ? "ENSUITE : " + stepText (processor, pos + 1) : juce::String ("FIN DE LA SETLIST"))
+                                     : (nextMemo > 0 ? "ENSUITE : " + lookName (nextMemo) : juce::String ("AUCUN LOOK MÉMORISÉ"_fr));
+        nextButton.subText = hasSetlist ? (pos + 1 < length ? lookName (processor.setlist[(size_t) pos + 1].load()) : juce::String())
+                                        : (nextMemo > 0 ? lookName (nextMemo) : juce::String());
 
         const juce::String cur = lookName (active);
         const auto bpm = juce::String (processor.liveBpm.load(), 1);
@@ -297,6 +303,9 @@ private:
         st.push_back ({ juce::String ("FLASH SAFE ") + (processor.value ("safe") > 0.5f ? "ON" : "OFF"),
                         processor.value ("safe") > 0.5f ? stageGreen : stageAmber });
         st.push_back ({ processor.dropEnabled.load() ? (armed ? "BREAK : DROP PRÊT"_fr : "DROPS AUTO") : "DROPS À LA MAIN"_fr, armed ? stageAmber : stageDim });
+        if (processor.autoLooks.load())
+            st.push_back ({ processor.autoLooksBars.load() > 0 ? "LOOKS AUTO : " + juce::String (processor.autoLooksBars.load()) + " MES. (L)"
+                                                               : juce::String ("LOOKS AUTO : AU DROP (L)"), stageGreen });
         // Spout : l'aperçu est arrêté en mode SCENE, l'image ne part que depuis le plein écran
         if (processor.spoutOut.load() && prism::VisualView::frameSinkStatus().load() == 3)
             st.push_back ({ "SPOUT EN PAUSE (PLEIN ÉCRAN : F)"_fr, stageAmber });

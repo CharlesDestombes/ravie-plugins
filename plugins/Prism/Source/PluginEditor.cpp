@@ -18,7 +18,7 @@ juce::String formatTime (double seconds)
 }
 } // namespace
 
-const juce::String prismShortcutHelp = "1-0 SCÈNES  Z FRACTAL  X BOUNCE  R RUBANS  V FAISCEAUX  A AUTO  P PALETTE  <-> SPEED (MAJ SENS)  HAUT/BAS INTENS. (MAJ TRAILS)  "
+const juce::String prismShortcutHelp = "1-8 LOOKS  9 BANQUE  0 OFF  MAJ+1-0 SCÈNES  Z FRACTAL  X BOUNCE  R RUBANS  V FAISCEAUX  A AUTO  P PALETTE  <-> SPEED (MAJ SENS)  HAUT/BAS INTENS. (MAJ TRAILS)  "
                                 "T TEXTE  O CALQUE  F ÉCRAN  M MAP"_fr;
 
 void prismUseEmbeddedFont()
@@ -85,20 +85,51 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
     const int code = key.getKeyCode();
     const auto ch = juce::CharacterFunctions::toUpperCase (key.getTextCharacter());
 
-    // Scènes : rangée de chiffres (QWERTY, ou AZERTY sans Maj : & é " ' ( - è _ ç à) (le pavé numérique donne aussi des chiffres)
+    // Rangée de chiffres (QWERTY, ou AZERTY : & é " ' ( - è _ ç à sans Maj, chiffres avec Maj ; le pavé numérique aussi) :
+    // sans MAJ, 1 à 8 = LOOKS de la banque en cours, 9 = banque A / B, 0 = LOOK OFF ; avec MAJ = scènes (1 à 0)
     static const juce::juce_wchar azerty[] = { '&', 0xe9, '"', '\'', '(', '-', 0xe8, '_', 0xe7, 0xe0 };
-    int sceneKey = -1;
+    int digitKey = -1;
     if (ch >= '1' && ch <= '9')
-        sceneKey = (int) (ch - '1');
+        digitKey = (int) (ch - '1');
     else if (ch == '0')
-        sceneKey = 9;
-    for (int i = 0; i < 10 && sceneKey < 0; ++i)
+        digitKey = 9;
+    for (int i = 0; i < 10 && digitKey < 0; ++i)
         if (key.getTextCharacter() == azerty[i])
-            sceneKey = i;
-    if (sceneKey >= 0)
+            digitKey = i;
+    if (digitKey < 0 && code >= '0' && code <= '9')
+        digitKey = code == '0' ? 9 : code - '1'; // MAJ + chiffre en QWERTY (! @ # ...)
+    for (int i = 0; i < 10 && digitKey < 0; ++i)
+        if (code == juce::KeyPress::numberPad0 + i)
+            digitKey = i == 0 ? 9 : i - 1;
+    if (digitKey >= 0 && mods.isShiftDown())
     {
+        // MAJ : scène, comme avant
         p.midiScene.store (-1); // le clavier reprend la main sur les notes MIDI
-        return setIndex ("scene", sceneKey);
+        return setIndex ("scene", digitKey);
+    }
+    if (digitKey >= 0)
+    {
+        if (digitKey == 9)
+        {
+            p.selectLook (0);
+            feedback = "LOOK OFF";
+            return true;
+        }
+        if (digitKey == 8)
+        {
+            p.selectBank (1 - p.currentBank());
+            feedback = p.currentBank() == 0 ? "BANQUE A : LOOKS 1 À 8"_fr : "BANQUE B : LOOKS 9 À 16"_fr;
+            return true;
+        }
+        const int look = p.currentBank() * PrismAudioProcessor::looksPerBank + digitKey + 1;
+        if (! p.hasLook (look))
+        {
+            feedback = "LOOK " + juce::String (look) + " : VIDE";
+            return true;
+        }
+        p.selectLook (look);
+        feedback = "LOOK " + juce::String (look);
+        return true;
     }
 
     // Appli autonome : barre d'espace = TAP (tempo), Entrée = TEMPS 1 (recaler la mesure)
@@ -122,13 +153,26 @@ bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juc
         feedback = on ? "LUMIÈRES : BLACKOUT"_fr : "LUMIÈRES : ON"_fr;
         return true;
     }
-    // Setlist : N = étape suivante, MAJ+N = précédente
-    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'N' && p.setlistLength.load() > 0)
+    // L = LOOKS AUTO marche / arrêt (Ctrl+L reste le verrou du clavier)
+    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'L')
     {
-        p.setlistStep (mods.isShiftDown() ? -1 : 1);
+        const bool on = ! p.autoLooks.load();
+        p.setAutoLooks (on);
+        int filled = 0;
+        for (int i = 1; i <= PrismAudioProcessor::numLooks; ++i)
+            filled += p.hasLook (i) ? 1 : 0;
+        feedback = on ? (filled > 0 ? "LOOKS AUTO : MARCHE (" + juce::String (filled) + " LOOKS)" : juce::String ("LOOKS AUTO : AUCUN LOOK MÉMORISÉ"_fr))
+                      : juce::String ("LOOKS AUTO : ARRÊT"_fr);
+        return true;
+    }
+    // Setlist : N = étape suivante, MAJ+N = précédente
+    if (p.isLive() && juce::CharacterFunctions::toUpperCase (key.getTextCharacter()) == 'N')
+    {
+        p.setlistStep (mods.isShiftDown() ? -1 : 1); // sans setlist : look mémorisé suivant / précédent
         const int pos = p.setlistPos.load();
-        feedback = "SETLIST " + juce::String (pos + 1) + "/" + juce::String (p.setlistLength.load()) + "  LOOK "
-                   + juce::String (p.setlist[(size_t) juce::jmax (0, pos)].load());
+        feedback = p.setlistLength.load() > 0 ? "SETLIST " + juce::String (pos + 1) + "/" + juce::String (p.setlistLength.load()) + "  LOOK "
+                                                    + juce::String (p.setlist[(size_t) juce::jmax (0, pos)].load())
+                                              : (p.activeLook() > 0 ? "LOOK " + juce::String (p.activeLook()) : juce::String ("AUCUN LOOK MÉMORISÉ"_fr));
         return true;
     }
     if (p.isLive() && code == juce::KeyPress::returnKey)
@@ -862,6 +906,29 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     lookEditButton.onClick = [this] { processor.leaveLook(); };
     addAndMakeVisible (lookOffButton);
     addAndMakeVisible (lookEditButton);
+    if (processor.isLive())
+    {
+        autoLooksButton.setClickingTogglesState (true);
+        autoLooksButton.setColour (juce::TextButton::buttonOnColourId, colours::accent);
+        autoLooksButton.setToggleState (processor.autoLooks.load(), juce::dontSendNotification);
+        autoLooksButton.setWantsKeyboardFocus (false);
+        autoLooksButton.setTooltip ("Les looks mémorisés s'enchaînent tout seuls (les vides sont sautés) toutes les N mesures, "
+                                    "et au drop (avec un LOOK DU DROP : il passe d'abord, puis on repart au look suivant). "
+                                    "Choisir un look à la main (clic, pad, setlist, téléphone) coupe LOOKS AUTO. Touche L."_fr);
+        autoLooksButton.onClick = [this] { processor.setAutoLooks (autoLooksButton.getToggleState()); };
+        autoLooksBox.addItemList ({ "4 MESURES", "8 MESURES", "16 MESURES", "32 MESURES", "AU DROP" }, 1);
+        static constexpr int barsChoices[] = { 4, 8, 16, 32, 0 };
+        for (int i = 0; i < 5; ++i)
+            if (barsChoices[i] == processor.autoLooksBars.load())
+                autoLooksBox.setSelectedId (i + 1, juce::dontSendNotification);
+        autoLooksBox.onChange = [this] { processor.autoLooksBars.store (barsChoices[juce::jlimit (0, 4, autoLooksBox.getSelectedId() - 1)]); };
+        autoLooksBox.setTooltip ("LOOKS AUTO : look suivant toutes les N mesures (sur un début de mesure), "
+                                 "ou seulement au drop. Il change aussi à chaque drop."_fr);
+        autoLooksBox.setWantsKeyboardFocus (false);
+        seenAutoLooksStops = processor.autoLooksStops.load();
+        addAndMakeVisible (autoLooksButton);
+        addAndMakeVisible (autoLooksBox);
+    }
     lookHelp.setText (processor.isLive() ? "CLIC : RAPPELER (VIDE : MÉMORISER)  //  CLIC DROIT : MÉMORISER, EFFACER  //  1-8 : BANQUE A, 9-16 : BANQUE B"_fr
                                          : "CLIC : RAPPELER (VIDE : MÉMORISER)  //  CLIC DROIT : MÉMORISER, EFFACER  //  A / B : BANQUE  //  AUTOMATION : LOOK + BANK"_fr,
                       juce::dontSendNotification);
@@ -896,7 +963,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     fpsBox.setTooltip ("Images par seconde : 60 = plus fluide, 30 = fichier plus léger et export plus rapide"_fr);
     addAndMakeVisible (formatBox);
     addAndMakeVisible (fpsBox);
-    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTRÉE TEMPS 1  B BLACKOUT  N SETLIST  F2 MODE SCÈNE"_fr : ""), juce::dontSendNotification);
+    keysLabel.setText (juce::String (prismShortcutHelp) + (processor.isLive() ? "  ESPACE TAP  ENTRÉE TEMPS 1  B BLACKOUT  N SUIVANT  L LOOKS AUTO  F2 MODE SCÈNE"_fr : ""), juce::dontSendNotification);
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
     keysLabel.setJustificationType (juce::Justification::centredLeft);
@@ -1229,12 +1296,30 @@ void PrismAudioProcessorEditor::timerCallback()
         dim (*c, manual);
     bankA.setToggleState (looks.shownBank == 0, juce::dontSendNotification);
     bankB.setToggleState (looks.shownBank == 1, juce::dontSendNotification);
+    const bool autoLooksOn = processor.isLive() && processor.autoLooks.load();
+    if (processor.isLive())
+    {
+        if (autoLooksButton.getToggleState() != autoLooksOn)
+            autoLooksButton.setToggleState (autoLooksOn, juce::dontSendNotification); // touche L, pad MIDI, session
+        if (const int stops = processor.autoLooksStops.load(); stops != seenAutoLooksStops)
+        {
+            seenAutoLooksStops = stops;
+            showFeedback ("LOOKS AUTO : ARRÊTÉ (LOOK CHOISI À LA MAIN)"_fr);
+        }
+    }
     if (preview != nullptr)
     {
         const int hover = processor.hoverLook.load(), next = preview->previewShown.load();
-        const bool fromSetlist = processor.setlistLength.load() > 0 && processor.setlistPos.load() + 1 < processor.setlistLength.load();
+        const bool fromSetlist = ! autoLooksOn && processor.setlistLength.load() > 0 && processor.setlistPos.load() + 1 < processor.setlistLength.load();
+        juce::String autoText;
+        if (autoLooksOn)
+        {
+            const double due = processor.autoLooksDue.load();
+            const int bars = due >= 0.0 ? juce::jmax (1, (int) std::ceil ((due - processor.hostPpq.load()) / 4.0 - 1.0e-3)) : 0;
+            autoText = due >= 0.0 ? " (AUTO, DANS " + juce::String (bars) + " MES.)" : juce::String (" (AUTO, AU DROP)");
+        }
         const juce::String text = hover > 0 ? "APERÇU : LOOK "_fr + juce::String (hover)
-                                  : next > 0 ? "ENSUITE : LOOK " + juce::String (next) + (fromSetlist ? " (SETLIST)" : "")
+                                  : next > 0 ? "ENSUITE : LOOK " + juce::String (next) + (fromSetlist ? " (SETLIST)" : autoText)
                                              : juce::String ("ENSUITE : AUCUN LOOK");
         if (previewLabel.getText() != text)
             previewLabel.setText (text, juce::dontSendNotification);
@@ -1264,7 +1349,7 @@ void PrismAudioProcessorEditor::timerCallback()
         }
     }
     if (juce::Time::getMillisecondCounterHiRes() > feedbackUntil)
-        nowLabel.setText ((look > 0 ? "LOOK " + juce::String (look) + " > " : juce::String())
+        nowLabel.setText ((autoLooksOn ? juce::String ("AUTO ") : juce::String()) + (look > 0 ? "LOOK " + juce::String (look) + " > " : juce::String())
                               + (midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown])
                               + (fpsShown >= 0 ? "  " + juce::String (fpsShown) + " I/S" : juce::String()),
                           juce::dontSendNotification);
@@ -1523,7 +1608,16 @@ void PrismAudioProcessorEditor::resized()
         lookOffButton.setBounds (buttons.removeFromTop (buttons.getHeight() / 2 - 2));
         buttons.removeFromTop (4);
         lookEditButton.setBounds (buttons);
-        r.removeFromRight (10);
+        r.removeFromRight (6);
+        if (processor.isLive())
+        {
+            auto autoCol = r.removeFromRight (104);
+            autoLooksButton.setBounds (autoCol.removeFromTop (autoCol.getHeight() / 2 - 2));
+            autoCol.removeFromTop (4);
+            autoLooksBox.setBounds (autoCol);
+            r.removeFromRight (6);
+        }
+        r.removeFromRight (4);
         if (! looks.bothBanks)
         {
             auto banks = r.removeFromLeft (30);
