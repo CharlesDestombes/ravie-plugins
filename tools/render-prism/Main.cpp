@@ -2292,13 +2292,102 @@ int main (int argc, char* argv[])
         for (int k = 0; k < 200 && pr.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
             juce::Thread::sleep (20);
     };
+    // Photos de téléphone : orientation EXIF (1 à 8) appliquée au chargement, et grande photo réduite pour remplir le 1080p
+    {
+        auto exifDir = outDir.getChildFile ("images-exif");
+        exifDir.deleteRecursively();
+        exifDir.createDirectory();
+        // Image enregistrée « couchée » : moitié gauche rouge, moitié droite bleue, bande verte en haut
+        juce::Image stored (juce::Image::RGB, 400, 300, true);
+        {
+            juce::Graphics g (stored);
+            g.fillAll (juce::Colours::blue);
+            g.setColour (juce::Colours::red);
+            g.fillRect (0, 0, 200, 300);
+            g.setColour (juce::Colours::lime);
+            g.fillRect (0, 0, 400, 60);
+        }
+        juce::MemoryOutputStream jpg;
+        juce::JPEGImageFormat().writeImageToStream (stored, jpg);
+        auto withOrientation = [&] (int o)
+        {
+            // Bloc APP1 « Exif » minimal (TIFF petit-boutiste, un seul tag Orientation) inséré juste après SOI
+            const uint8_t tiff[] = { 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, (uint8_t) o, 0, 0, 0, 0, 0, 0, 0 };
+            juce::MemoryOutputStream out;
+            const auto* d = static_cast<const uint8_t*> (jpg.getData());
+            out.write (d, 2);
+            const int len = 2 + 6 + (int) sizeof (tiff);
+            const uint8_t head[] = { 0xFF, 0xE1, (uint8_t) (len >> 8), (uint8_t) (len & 0xff), 'E', 'x', 'i', 'f', 0, 0 };
+            out.write (head, sizeof (head));
+            out.write (tiff, sizeof (tiff));
+            out.write (d + 2, jpg.getDataSize() - 2);
+            return out.getMemoryBlock();
+        };
+        // Où doivent se trouver le rouge (gauche enregistrée) et le vert (haut enregistré) une fois redressée
+        struct Case { int o, w, h; juce::Point<int> red, blue, green; };
+        const Case cases[] = { { 1, 400, 300, { 100, 200 }, { 300, 200 }, { 200, 20 } },
+                               { 3, 400, 300, { 300, 100 }, { 100, 100 }, { 200, 280 } },
+                               { 6, 300, 400, { 100, 100 }, { 100, 300 }, { 280, 200 } },
+                               { 8, 300, 400, { 100, 300 }, { 100, 100 }, { 20, 200 } },
+                               { 2, 400, 300, { 300, 200 }, { 100, 200 }, { 200, 20 } },
+                               { 4, 400, 300, { 100, 100 }, { 300, 100 }, { 200, 280 } },
+                               { 5, 300, 400, { 100, 100 }, { 100, 300 }, { 20, 200 } },
+                               { 7, 300, 400, { 100, 300 }, { 100, 100 }, { 280, 200 } } };
+        auto near = [] (juce::Colour c, juce::Colour want)
+        { return std::abs (c.getRed() - want.getRed()) < 60 && std::abs (c.getGreen() - want.getGreen()) < 60 && std::abs (c.getBlue() - want.getBlue()) < 60; };
+        juce::String bad;
+        for (const auto& c : cases)
+        {
+            const auto f = exifDir.getChildFile ("o" + juce::String (c.o) + ".jpg");
+            f.replaceWithData (withOrientation (c.o).getData(), withOrientation (c.o).getSize());
+            size_t budget = PrismAudioProcessor::maxPhotoMemory;
+            auto e = PrismAudioProcessor::loadImageFile (f, budget);
+            const bool ok = e != nullptr && e->image.getWidth() == c.w && e->image.getHeight() == c.h
+                            && near (e->image.getPixelAt (c.red.x, c.red.y), juce::Colours::red)
+                            && near (e->image.getPixelAt (c.blue.x, c.blue.y), juce::Colours::blue)
+                            && near (e->image.getPixelAt (c.green.x, c.green.y), juce::Colours::lime);
+            if (! ok)
+                bad << " " << c.o;
+        }
+        check (bad.isEmpty(), "photos EXIF : les 8 orientations redressees" + (bad.isEmpty() ? juce::String() : " (fausses :" + bad + ")"));
+
+        // Grande photo de téléphone en portrait (3024 x 4032, orientation 6) : 1920 de large pour remplir un écran 1080p
+        juce::Image big (juce::Image::RGB, 4032, 3024, true);
+        {
+            juce::Graphics g (big);
+            g.fillAll (juce::Colours::grey);
+            for (int x = 0; x < 4032; x += 4) // fines rayures : un mauvais filtre ferait du moiré
+            {
+                g.setColour (juce::Colours::white);
+                g.fillRect (x, 0, 2, 3024);
+            }
+        }
+        juce::MemoryOutputStream bigJpg;
+        juce::JPEGImageFormat().writeImageToStream (big, bigJpg);
+        jpg.reset();
+        jpg.write (bigJpg.getData(), bigJpg.getDataSize());
+        const auto bigFile = exifDir.getChildFile ("telephone.jpg");
+        const auto bigData = withOrientation (6);
+        bigFile.replaceWithData (bigData.getData(), bigData.getSize());
+        size_t budget = PrismAudioProcessor::maxPhotoMemory;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        auto e = PrismAudioProcessor::loadImageFile (bigFile, budget);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        check (e != nullptr && e->image.getWidth() == 1920 && e->image.getHeight() == 2560 && e->thumbnail.getHeight() == 160,
+               "photo de telephone 3024x4032 : chargee en " + (e == nullptr ? juce::String ("ECHEC") : juce::String (e->image.getWidth()) + "x" + juce::String (e->image.getHeight()))
+                   + " en " + juce::String (ms, 0) + " ms (avant : 960x1280, agrandie 2x en plein ecran)");
+        // Budget épuisé : on retombe sur l'ancienne taille
+        size_t small = 1000;
+        auto e2 = PrismAudioProcessor::loadImageFile (bigFile, small);
+        check (e2 != nullptr && e2->image.getHeight() == PrismAudioProcessor::maxImageSide, "budget memoire epuise : photo reduite a 1280 px");
+    }
     proc.setImageFolder (imageDir.getFullPathName());
     waitLoaded (proc);
     {
         const auto imgs = proc.getImages();
         check (imgs.size() == 2 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready
-                   && imgs[0]->image.getWidth() == PrismAudioProcessor::maxImageSide && imgs[0]->name == "01-photo",
-               "dossier d'images : " + juce::String ((int) imgs.size()) + " images (le .txt est ignore), photo reduite a "
+                   && imgs[0]->image.getWidth() == 1920 && imgs[0]->name == "01-photo",
+               "dossier d'images : " + juce::String ((int) imgs.size()) + " images (le .txt est ignore), photo 1080p gardee a "
                    + juce::String (imgs.empty() ? 0 : imgs[0]->image.getWidth()) + " px");
         // La session garde le chemin et recharge le dossier
         juce::MemoryBlock mb;
@@ -3028,6 +3117,72 @@ int main (int argc, char* argv[])
             setP (proc, "tint", 0.0f);
             setP (proc, "clipcut", 0.0f);
             setP (proc, "imgfx", 0.0f);
+        }
+        // Interface avec un dossier de photos (PRISM_DEMO_PHOTOS) : bande de vignettes au début puis défilée,
+        // et chaque photo telle que Prism la garde en mémoire (redressée, réduite) dans photos-chargees/
+        {
+            const auto demoPhotos = juce::SystemStats::getEnvironmentVariable ("PRISM_DEMO_PHOTOS", {});
+            if (demoPhotos.isNotEmpty())
+            {
+                const auto previousFolder = proc.getImageFolder();
+                proc.setImageFolder (demoPhotos);
+                for (int k = 0; k < 3000 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                    pump (20);
+                auto loadedDir = outDir.getChildFile ("photos-chargees");
+                loadedDir.createDirectory();
+                for (const auto& img : proc.getImages())
+                {
+                    juce::FileOutputStream os (loadedDir.getChildFile (img->name + ".png"));
+                    os.setPosition (0);
+                    os.truncate();
+                    juce::PNGImageFormat().writeImageToStream (img->image, os);
+                }
+                ImageStrip* strip = nullptr;
+                std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (auto* st = dynamic_cast<ImageStrip*> (child))
+                            strip = st;
+                        else
+                            find (*child);
+                    }
+                };
+                find (*ed);
+                setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+                setP (proc, "imgfx", 0.0f);
+                setP (proc, "imgchange", 0.0f);
+                auto shoot = [&] (const juce::String& name)
+                {
+                    pump (1500);
+                    auto glFile = outDir.getChildFile (name + "-vue.png");
+                    view.requestCapture (glFile);
+                    for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                        pump (50);
+                    auto ui = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                    if (auto glImg = juce::ImageFileFormat::loadFrom (glFile); glImg.isValid())
+                    {
+                        juce::Graphics g (ui);
+                        g.drawImage (glImg, ed->getLocalArea (&view, view.getLocalBounds()).toFloat());
+                    }
+                    juce::FileOutputStream os (outDir.getChildFile (name + ".png"));
+                    os.setPosition (0);
+                    os.truncate();
+                    juce::PNGImageFormat().writeImageToStream (ui, os);
+                };
+                proc.showImageNow (4);
+                shoot ("prism-ui-photos-debut");
+                if (strip != nullptr)
+                    strip->scrollTo (strip->maxScroll());
+                proc.showImageNow (16);
+                shoot ("prism-ui-photos-defilee");
+                check (strip != nullptr && strip->maxScroll() > 0.0f && strip->getScroll() > 0.0f,
+                       "bande de vignettes : " + juce::String ((int) proc.getImages().size()) + " photos, defilement jusqu'a "
+                           + juce::String (strip != nullptr ? strip->getScroll() : 0.0f, 0) + " px");
+                proc.setImageFolder (previousFolder);
+                for (int k = 0; k < 3000 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                    pump (20);
+            }
         }
         setP (proc, "ovblend", 0.0f);
         setP (proc, "ovopacity", 0.85f);
