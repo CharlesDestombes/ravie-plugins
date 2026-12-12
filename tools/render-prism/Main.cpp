@@ -2656,7 +2656,9 @@ int main (int argc, char* argv[])
         const int corners0 = view.cornerHits.load();
         proc.dropCount.fetch_add (1);
         bool cornerShot = false;
-        for (int k = 0; k < 400 && view.cornerHits.load() == corners0; ++k)
+        // Jusqu'à 40 s : sur une machine lente (CI, rendu logiciel), l'image saccade et le temps de l'objet
+        // avance moins vite que l'horloge (pas d'image plafonné à 0,1 s) ; on s'arrête dès le coin touché
+        for (int k = 0; k < 800 && view.cornerHits.load() == corners0; ++k)
             pump (50);
         if (view.cornerHits.load() > corners0)
         {
