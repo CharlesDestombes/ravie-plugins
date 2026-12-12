@@ -33,6 +33,9 @@ enum class Role
     laserPattern, laserSize, laserX, laserY, laserRotate, laserColor,
     fog,        // machine à fumée / hazer : débit (0 = arrêt) ; voir Rig::fog
     fan,        // ventilateur d'un hazer : « value » (fixe), seulement pendant qu'il fume
+    // Lasers à motifs combinés (KUB 1500 RGB) : FAMILLE × MOTIF, rotations 3D, dessin progressif, points.
+    // Hors FIGURE / CHORÉ, Prism y envoie 0 (sauf FAMILLE : celle du motif choisi).
+    laserFamily, laser3dPan, laser3dTilt, laserDraw, laserDots,
     numRoles
 };
 
@@ -171,7 +174,10 @@ struct Motion
 /** Laser DMX : général, ou propre à un LOOK. */
 struct LaserLook
 {
-    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 64, numColours = 8;
+    static constexpr int autoPattern = 0, offPattern = -1, maxPatterns = 128, numColours = 8;
+    /** FIGURE : 0 = motif classique (ci-dessus), -1 = CHORÉ (Prism choisit les figures selon la musique),
+        1..numLaserFigures = toujours cette figure (LaserFigures.h). */
+    static constexpr int figureNone = 0, figureChore = -1;
     bool own = false;     // LOOK : false = comme le réglage général
     int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
     int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser
@@ -179,10 +185,15 @@ struct LaserLook
     /** Qui pilote le laser : PRISM (DMX), ou un programme interne du laser (valeurs AUTO= / SON= du canal LASER MODE). */
     enum Program { prismProgram = 0, autoProgram, soundProgram, numPrograms };
     int program = prismProgram;
+    int figure = figureNone;
+    int theme = 0;        // thème de couleur des figures (laserThemes) : 0 = SUIT LES LUMIÈRES
+    enum Fun { funNever = 0, funRare, funOften, numFun };
+    int fun = funRare;    // CHORÉ : figures rigolotes (cochon, autruche...) de temps en temps pendant le groove
 
     bool operator== (const LaserLook& o) const noexcept
     {
-        return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still && program == o.program;
+        return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still && program == o.program
+               && figure == o.figure && theme == o.theme && fun == o.fun;
     }
 };
 
@@ -258,6 +269,7 @@ struct Inputs
     bool aimAll = false;   // à la main : toutes les lyres sur la 1re cible (BOULE)
     bool laserKill = false; // à la main : laser coupé
     int groupFlash = 0;    // à la main : flash blanc des groupes (bit 0 = groupe 1)
+    int laserCountdown = 0; // pad COMPTE À REBOURS : change à chaque appui (4-3-2-1 sur les 4 temps suivants)
 };
 
 /** État d'un appareil pour le visualiseur. */
@@ -320,6 +332,20 @@ private:
     std::vector<Shown> shown, fadeFrom;
     int lastLook = -1;
     double fadeStart = -1.0, fadeLength = 0.0;
+    // CHORÉ du laser : moment de la musique, depuis quand, épisode (pour varier les figures)
+    int choreMoment = -1, choreEpisode = 0, seenCountdown = 0;
+    double momentStartBeat = 0.0, dropCueBeat = -1.0e9, breakStartBeat = 0.0, countdownBeat = -1.0e9;
+    bool wasBreak = false;
+    float hatRate = 0.0f; // charleys par temps (lissé)
+
+public:
+    /** CHORÉ : moment de la musique à la dernière trame (LaserMoment), figure montrée par le premier laser
+        (index dans laserFigures, -1 = aucune) ; pour les tests et l'affichage. */
+    int laserMoment() const noexcept { return choreMoment; }
+    int laserFigureShown() const noexcept { return figureShown; }
+
+private:
+    int figureShown = -1;
 };
 
 /** Trame Enttec DMX USB Pro « Output Only Send DMX » (label 6) : 0x7E 6 lenLSB lenMSB 0 dmx... 0xE7. */

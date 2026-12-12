@@ -315,6 +315,22 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
 5. Corrige ensuite le profil (PROFILS...). Pour le canal LASER MOTIF, `/N` donne le nombre de motifs : la liste MOTIF de la ligne LASER en propose autant (jusqu'à 64).
 6. **CATALOGUE** (laser à motifs combinés, comme le KUB : canal 2 = famille, canal 3 = motif) : règle les canaux FAMILLE / MOTIF, leur nombre (8 et 16 par défaut) et la durée par motif (3 s), puis clique **CATALOGUE**. Le laser passe tous les motifs un par un (128 en 6 min 24 s), le grand numéro « N° k  F f  M m » s'affiche dans la fenêtre : filme le laser et l'écran ensemble pour retrouver chaque motif. Les flèches **<** et **>** avancent à la main (et arrêtent le défilement). Les autres canaux sont tenus à 0 (mode DMX, taille et gradateur à une valeur visible).
 
+### 6.8 Laser KUB 1500 RGB : FIGURES et CHORÉ
+
+1. Dans la fiche de l'appareil, choisis le profil **LASER BOOMTONE KUB 1500 RGB 16 CH** (les 16 canaux mesurés : FAMILLE × MOTIF = 128 motifs, rotations 3D, dessin, points). La liste MOTIF de la ligne LASER propose alors les 128 motifs (n° 82 = le cochon).
+2. Ligne **FIGURE** : **CHORÉ (SELON LA MUSIQUE)** laisse Prism choisir :
+   - **calme** (début de break, ambiance CALME) : nappes, rideau, vagues, spirale, poussière d'étoiles, une figure toutes les 4 mesures, une seule couleur ;
+   - **groove** : éventail, carrés, gouttes, toutes les 2 mesures, 2 couleurs du thème ;
+   - **montée** (break de plus de 4 mesures) : tunnel, roue de pointillés, couronne, rangée qui s'écrit, toutes les 4 temps puis 2 puis à chaque temps ;
+   - **drop** (8 mesures après un drop) : étoile en vrille, hexagone, croix, grand cercle 3D, tous les 2 temps, multicolore les 2 premières mesures ;
+   - **rigolos** : un cochon, un cœur, une autruche qui court... pendant 2 à 4 temps, au groove seulement. RIGOLOS : JAMAIS / RARES (≈ 1 fois sur 32 mesures) / SOUVENT (toutes les 8 mesures).
+   Sans musique, CHORÉ éteint le laser. À droite de la ligne, Prism affiche le moment et la figure en cours (ex. « DROP : ÉTOILE EN VRILLE »).
+3. Ou choisis **une figure précise** dans la liste (elle reste tout le temps, même en CALME) : à régler par LOOK (LYRES = LOOK n), par exemple la NAPPE QUI DESCEND sur le look d'intro.
+4. **THÈME** : SUIT LES LUMIÈRES, GLACE, FEU, ACIDE, NÉON, PUR. COULEUR n sur la ligne LASER passe avant le thème.
+5. **4-3-2-1** : pad MIDI « LASER 4-3-2-1 » (MIDI...) ou bouton 4-3-2-1 du téléphone : les chiffres 4, 3, 2, 1 sur les 4 temps suivants. Appuie une mesure avant le drop.
+6. **Sécurité public** : la NAPPE QUI DESCEND et le KANGOUROU restent dans la SÉCURITÉ Y du laser. La FLEUR 3D (!) culbute haut / bas : avec une SÉCURITÉ réglée (min > 0 ou max < 100 %), CHORÉ ne la choisit jamais et la culbute est coupée.
+7. À vérifier sur le vrai laser (et à me dire) : les vitesses des mouvements auto (rotation 140 lente ? 230 rapide ?), le sens de la nappe (elle doit descendre vers le public), les animations (autruche, kangourou) assez fluides à une image par demi-temps.
+
 ## 7. Le contrôleur MIDI (pads)
 
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).

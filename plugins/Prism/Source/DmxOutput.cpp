@@ -141,6 +141,7 @@ Inputs DmxOutput::readInputs() const
     in.transition = juce::roundToInt (processor.value ("transition"));
     in.aimAll = processor.lightsAimAll();
     in.laserKill = processor.lightsLaserKill.load();
+    in.laserCountdown = processor.lightsLaserCountdown.load();
     in.groupFlash = processor.lightsGroupFlash();
     return in;
 }
@@ -246,6 +247,8 @@ void DmxOutput::run()
             snap.style = engine.currentStyle();
             snap.fog = engine.fogLevel();
             snap.fogPuffs = engine.fogPuffs();
+            snap.laserMoment = engine.laserMoment();
+            snap.laserFigure = engine.laserFigureShown();
         }
 
         next += period;

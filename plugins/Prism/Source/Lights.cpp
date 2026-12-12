@@ -1,5 +1,6 @@
 #include "Lights.h"
 #include "Visuals.h" // palettes de Prism
+#include "LaserFigures.h"
 
 #include <algorithm>
 #include <map>
@@ -24,6 +25,8 @@ const RoleInfo roleInfos[] = {
     { Role::laserSize, "LASER TAILLE" }, { Role::laserX, "LASER X" }, { Role::laserY, "LASER Y" },
     { Role::laserRotate, "LASER ROTATION" }, { Role::laserColor, "LASER COULEUR" },
     { Role::fog, "FUMEE" },          { Role::fan, "VENTILATEUR" },
+    { Role::laserFamily, "LASER FAMILLE" }, { Role::laser3dPan, "LASER 3D GD" }, { Role::laser3dTilt, "LASER 3D HB" },
+    { Role::laserDraw, "LASER DESSIN" }, { Role::laserDots, "LASER POINTS" },
 };
 } // namespace
 
@@ -268,6 +271,14 @@ std::vector<Profile> builtInProfiles()
               { { R::laserMode, 60, 0, 255, 0, 0, 105, 190 }, { R::laserPattern, 0, 0, 255, 0 }, { R::fixed, 0 }, { R::laserRotate, 0, 0, 127, 0 },
                 { R::fixed, 0 }, { R::fixed, 0 }, { R::laserX, 0, 0, 127, 0 }, { R::laserY, 0, 0, 127, 0 }, { R::laserSize, 0, 0, 63, 0 },
                 { R::fixed, 0 }, { R::fixed, 0 }, { R::laserColor, 0, 0, 255, 0 } }),
+        // Le même KUB, mesuré canal par canal par Charles (12/2026) : 16 canaux. CH2 FAMILLE (8 × 32) × CH3 MOTIF (16 × 16)
+        // = 128 motifs ; CH5 / CH6 rotations 3D (128+ auto) ; CH10 dessin ; CH11 points ; CH12 couleurs franches 8-63 par 8
+        // (blanc, rouge, jaune, vert, bleu clair, bleu foncé, rose) ; CH13-16 : rien / glitchs (à 0).
+        make ("LASER BOOMTONE KUB 1500 RGB 16 CH", Kind::laser,
+              { { R::laserMode, 60, 0, 255, 0, 0, 105, 190 }, { R::laserFamily, 0, 0, 255, 8 }, { R::laserPattern, 0, 0, 255, 16 },
+                { R::laserRotate, 0, 0, 127, 0 }, { R::laser3dPan }, { R::laser3dTilt }, { R::laserX, 0, 0, 127, 0 }, { R::laserY, 0, 0, 127, 0 },
+                { R::laserSize, 0, 0, 63, 0 }, { R::laserDraw }, { R::laserDots }, { R::laserColor, 0, 8, 63, 7 },
+                { R::fixed, 0 }, { R::fixed, 0 }, { R::fixed, 0 }, { R::fixed, 0 } }),
         make ("STROBE 2 CH", Kind::other, { { R::dimmer }, { R::strobe, 10 } }),
         make ("DIMMER 1 CH", Kind::other, { { R::dimmer } }),
         make ("MACHINE A FUMEE 1 CH", Kind::fog, { { R::fog } }),
@@ -324,6 +335,9 @@ juce::ValueTree Rig::toTree() const
         lt.setProperty ("colour", l.colour, nullptr);
         lt.setProperty ("still", l.still, nullptr);
         lt.setProperty ("program", l.program, nullptr);
+        lt.setProperty ("figure", l.figure, nullptr);
+        lt.setProperty ("theme", l.theme, nullptr);
+        lt.setProperty ("fun", l.fun, nullptr);
         return lt;
     };
     t.appendChild (laserTree (laser, 0), nullptr);
@@ -453,6 +467,9 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             l.colour = juce::jlimit (0, LaserLook::numColours, (int) child.getProperty ("colour", 0));
             l.still = (bool) child.getProperty ("still", false);
             l.program = juce::jlimit (0, (int) LaserLook::numPrograms - 1, (int) child.getProperty ("program", 0));
+            l.figure = juce::jlimit (LaserLook::figureChore, numLaserFigures, (int) child.getProperty ("figure", 0));
+            l.theme = juce::jlimit (0, numLaserThemes - 1, (int) child.getProperty ("theme", 0));
+            l.fun = juce::jlimit (0, (int) LaserLook::numFun - 1, (int) child.getProperty ("fun", (int) LaserLook::funRare));
             const int look = (int) child.getProperty ("look", 0);
             if (look == 0)
             {
@@ -530,6 +547,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         seenKicks = in.kickCount;
         seenHats = in.hatCount;
         seenDropCues = in.dropCount;
+        seenCountdown = in.laserCountdown;
         first = false;
     }
 
@@ -640,6 +658,37 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
 
     const float master = rig.master * in.fade * (0.35f + 0.65f * juce::jlimit (0.0f, 1.0f, in.intensity));
     calmLevel += ((0.25f + 0.6f * energy) - calmLevel) * (float) std::min (1.0, dt / 1.5);
+
+    // --- CHORÉ du laser : où en est la musique ? ---
+    // DROP : les 8 mesures après un drop cue ; MONTÉE : break repéré (ou plus de 4 mesures sans kick) avec des
+    // charleys / roulements ; CALME : début de break, break sans rien, ambiance CALME ; GROOVE : le reste.
+    hatRate += ((newHat && dt > 0.0 ? (float) (beatLen / dt) : 0.0f) - hatRate) * (float) std::min (1.0, dt / (2.0 * beatLen));
+    if (dropCueNow)
+        dropCueBeat = in.beats;
+    if (noKick && ! wasBreak)
+        breakStartBeat = in.beats - 2.0 / beatLen; // le break a commencé 2 s avant d'être repéré
+    wasBreak = noKick;
+    const double breakBeats = noKick ? in.beats - breakStartBeat : 0.0;
+    int moment = momentGroove;
+    if (in.beats - dropCueBeat < 32.0 && in.beats >= dropCueBeat && ! noKick)
+        moment = momentDrop;
+    else if (noKick)
+        moment = (in.breakNow || breakBeats >= 16.0) && (hatRate >= 1.5f || breakBeats >= 16.0) && energy >= 0.05f ? momentRise : momentCalm;
+    else if (style == Style::calm)
+        moment = momentCalm;
+    if (moment != choreMoment)
+    {
+        choreMoment = moment;
+        momentStartBeat = in.beats;
+        ++choreEpisode;
+    }
+    if (in.laserCountdown != seenCountdown)
+    {
+        // Compte à rebours : les 4 temps qui suivent l'appui (un chiffre par temps : 4, 3, 2, 1)
+        countdownBeat = std::ceil (in.beats - 0.05);
+        seenCountdown = in.laserCountdown;
+    }
+    figureShown = -1;
 
     // Appareils éclairants (pour le chenillard) : PAR, lyres, autres.
     // Réglage de chaque appareil dans le LOOK actif : ceux qui sont sur une cible ou éteints sortent du chenillard
@@ -870,10 +919,19 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                     return &c;
             return nullptr;
         }();
-        const int numPatterns = patternChannel != nullptr ? patternChannel->numSteps (16) : 16;
+        const auto* familyChannel = [&]() -> const Channel*
+        {
+            for (const auto& c : profile->channels)
+                if (c.role == Role::laserFamily)
+                    return &c;
+            return nullptr;
+        }();
+        // Motif combiné : FAMILLE × MOTIF quand le profil a un canal LASER FAMILLE (motif n -> famille n / motifs, motif n % motifs)
+        const int patSteps = patternChannel != nullptr ? patternChannel->numSteps (16) : 16;
+        const int numPatterns = patSteps * (familyChannel != nullptr ? familyChannel->numSteps (8) : 1);
         const bool pickedPattern = laserLook.pattern > 0;
         bool laserOn = rig.lasers && laserLook.pattern != LaserLook::offPattern && (pickedPattern || (style != Style::calm && ! noKick));
-        const int pattern = pickedPattern ? (laserLook.pattern - 1) % numPatterns : (int) ((bar / 4 + dropCount) % numPatterns);
+        int pattern = pickedPattern ? (laserLook.pattern - 1) % numPatterns : (int) ((bar / 4 + dropCount) % patSteps);
         float laserX = 0.5f + 0.3f * rig.movement * (float) std::sin (b / 16.0 * juce::MathConstants<double>::twoPi);
         float laserY = 0.5f + 0.2f * rig.movement * (float) std::sin (b / 8.0 * juce::MathConstants<double>::twoPi);
         float laserSize = 0.45f + 0.4f * kickPulse;
@@ -924,6 +982,141 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             level = juce::jlimit (0.0f, 1.0f, rig.master * in.fade);
             strobing = false;
             openWhite = true;
+        }
+        // FIGURE (motif + mouvement + rotation) ou CHORÉ : Prism choisit la figure selon la musique ; compte à rebours au pad
+        const LaserFigure* figure = nullptr;
+        int rawRot = -1, rawX = -1, rawSize = -1, raw3dPan = 0, raw3dTilt = 0, rawDraw = 0, rawDots = 0;
+        int figureColourRaw = -1, figureColourPos = -1;
+        if (profile->kind == Kind::laser && role != roleAim && role != roleOff && laserLook.program == LaserLook::prismProgram)
+        {
+            const bool safety = fx.tiltMin > 0.001f || fx.tiltMax < 0.999f;
+            auto mix = [] (long long v)
+            {
+                auto x = (uint64_t) v * 0x9E3779B97F4A7C15ull;
+                x ^= x >> 29;
+                return (int) (x % 1000003ull);
+            };
+            double figureStart = 0.0; // début de la figure (animations : une image par demi-temps)
+            static const LaserFigure countdownFigure { "4-3-2-1", momentFun,
+                                                       { laserCountdownFrames[0], laserCountdownFrames[1], laserCountdownFrames[2], laserCountdownFrames[3] },
+                                                       4, 0, 0, 0, fig::prism, fig::prism, 55, 0, 0, false, 4 };
+            if (familyChannel != nullptr && in.beats >= countdownBeat && in.beats < countdownBeat + 4.0)
+            {
+                figure = &countdownFigure;
+                figureStart = countdownBeat;
+                // un chiffre par temps (l'animation va à 2 images par temps : on la cale)
+                pattern = laserCountdownFrames[(size_t) juce::jlimit (0, 3, (int) std::floor (in.beats - countdownBeat))];
+            }
+            else if (laserLook.figure > 0 && laserLook.figure <= numLaserFigures)
+            {
+                figure = &laserFigures[laserLook.figure - 1];
+                figureStart = 0.0;
+            }
+            else if (laserLook.figure == LaserLook::figureChore && ! (noKick && energy < 0.02f)) // CHORÉ : rien sans musique
+            {
+                // Figure rigolote : pendant le groove, à la 7e mesure d'un bloc de 8 (SOUVENT : chaque bloc ; RARE : 1 sur 4)
+                if (choreMoment == momentGroove && laserLook.fun != LaserLook::funNever)
+                {
+                    const long long block = (long long) std::floor (in.beats / 32.0);
+                    const double pos = in.beats - (double) block * 32.0;
+                    const int h = mix (block + 17);
+                    int funs[numLaserFigures], numFuns = 0;
+                    for (int k = 0; k < numLaserFigures; ++k)
+                        if (laserFigures[k].moment == momentFun && ! (laserFigures[k].unsafeY && safety))
+                            funs[numFuns++] = k;
+                    if (numFuns > 0 && (laserLook.fun == LaserLook::funOften || h % 4 == 0))
+                    {
+                        const auto& f = laserFigures[funs[h % numFuns]];
+                        if (pos >= 24.0 && pos < 24.0 + f.beats)
+                        {
+                            figure = &f;
+                            figureStart = (double) block * 32.0 + 24.0;
+                        }
+                    }
+                }
+                if (figure == nullptr)
+                {
+                    // Une figure du moment ; on change toutes les 4 mesures au calme, 2 en groove, 2 temps au drop ;
+                    // en montée toutes les 4 temps, puis 2, puis à chaque temps
+                    const double progress = in.beats - momentStartBeat;
+                    long long segment = 0;
+                    double period = 8.0;
+                    if (choreMoment == momentRise)
+                    {
+                        segment = progress < 16.0 ? (long long) (progress / 4.0)
+                                  : progress < 24.0 ? 4 + (long long) ((progress - 16.0) / 2.0)
+                                                    : 8 + (long long) (progress - 24.0);
+                        figureStart = in.beats; // pas d'animation en montée
+                    }
+                    else
+                    {
+                        period = choreMoment == momentCalm ? 16.0 : choreMoment == momentDrop ? 2.0 : 8.0;
+                        segment = (long long) std::floor (in.beats / period);
+                        figureStart = (double) segment * period;
+                    }
+                    int list[numLaserFigures], n = 0;
+                    for (int k = 0; k < numLaserFigures; ++k)
+                        if (laserFigures[k].moment == choreMoment && ! (laserFigures[k].unsafeY && safety))
+                            list[n++] = k;
+                    if (n > 0)
+                        figure = &laserFigures[list[(mix (choreEpisode) + (int) (segment % 1000000)) % n]];
+                }
+            }
+            if (figure != nullptr)
+            {
+                if (figure != &countdownFigure)
+                {
+                    const int frame = figure->numFrames > 1 ? (int) std::floor (juce::jmax (0.0, in.beats - figureStart) * 2.0) % figure->numFrames : 0;
+                    pattern = figure->frames[frame];
+                }
+                figureShown = figureShown >= 0 ? figureShown : (figure == &countdownFigure ? numLaserFigures : (int) (figure - laserFigures));
+                laserOn = rig.lasers && laserLook.pattern != LaserLook::offPattern;
+                const double progress = in.beats - momentStartBeat;
+                rawRot = figure->rot >= 0 ? figure->rot
+                         : figure->rot == fig::rotAccel
+                             ? 128 + juce::roundToInt (63.0 * juce::jlimit (0.0, 1.0, choreMoment == momentRise ? progress / 32.0 : 0.5))
+                         : figure->rot == fig::rotFlip ? (((long long) std::floor (in.beats / 4.0)) % 2 == 0 ? 150 : 214)
+                                                       : -1;
+                raw3dPan = figure->h3d;
+                raw3dTilt = figure->unsafeY && safety ? 0 : figure->v3d; // SÉCURITÉ PUBLIC : pas de culbute haut / bas
+                rawX = figure->x;
+                rawSize = figure->size;
+                rawDraw = figure->draw;
+                rawDots = figure->dots;
+                laserX = 0.5f;
+                laserRotate = 0.0f;
+                laserY = 0.5f;
+                if (figure->y == fig::ySheet)
+                    laserY = 0.85f - 0.7f * (float) (std::fmod (juce::jmax (0.0, in.beats), 16.0) / 16.0); // vers le public, bornée plus bas
+                else if (figure->y == fig::yBounce)
+                    laserY = 0.5f + 0.15f * std::abs ((float) std::sin (in.beats * juce::MathConstants<double>::pi));
+                if (rawSize >= 0)
+                    laserSize = 0.6f;
+
+                // Couleur : choisie (COULEUR n), sinon le thème selon le moment de la musique
+                const auto& theme = laserThemes[juce::jlimit (0, numLaserThemes - 1, laserLook.theme)];
+                auto nearest = [] (juce::Colour c)
+                {
+                    if (c.getSaturation() < 0.3f)
+                        return 0;
+                    const float h = c.getHue();
+                    return h < 0.08f || h >= 0.92f ? 1 : h < 0.2f ? 2 : h < 0.42f ? 3 : h < 0.58f ? 4 : h < 0.75f ? 5 : 6;
+                };
+                const bool follow = theme.calm < 0;
+                const long long beat = (long long) std::floor (in.beats);
+                if (laserLook.colour > 0)
+                    figureColourPos = laserLook.colour - 1;
+                else if (choreMoment == momentDrop && in.beats - dropCueBeat < 8.0 && theme.dropRaw >= 0)
+                    figureColourRaw = theme.dropRaw; // le drop arrive en multicolore, 2 mesures
+                else if (follow)
+                    figureColourPos = nearest (colour);
+                else if (choreMoment == momentCalm)
+                    figureColourPos = theme.calm;
+                else if (choreMoment == momentDrop)
+                    figureColourPos = theme.after;
+                else
+                    figureColourPos = ((choreMoment == momentRise ? beat : beat / 8) % 2 == 0) ? theme.a : theme.b;
+            }
         }
         if (in.laserKill)
             laserOn = false;
@@ -1039,17 +1232,26 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 }
                 case Role::gobo: v = def.hasRange() || def.steps > 0 ? def.step (gobo, 8) : wheelStep (gobo, def.value); break;
                 case Role::laserMode: v = laserActive ? (uint8_t) (laserProgram ? programValue : def.value) : 0; break;
-                case Role::laserPattern: v = laserActive && ! laserProgram ? def.step (testing ? 0 : pattern, 16) : 0; break;
-                case Role::laserSize: v = laserProgram ? 0 : def.scaled (laserSize); break;
-                case Role::laserX: v = laserProgram ? 0 : def.scaled (laserX); break;
+                case Role::laserPattern: v = laserActive && ! laserProgram ? def.step (testing ? 0 : pattern % patSteps, 16) : 0; break;
+                case Role::laserFamily: v = laserActive && ! laserProgram ? def.step (testing ? 0 : pattern / patSteps, 8) : 0; break;
+                case Role::laserSize: v = laserProgram ? 0 : (figure != nullptr && rawSize >= 0 && ! testing ? (uint8_t) rawSize : def.scaled (laserSize)); break;
+                case Role::laserX: v = laserProgram ? 0 : (figure != nullptr && rawX >= 0 && ! testing ? (uint8_t) rawX : def.scaled (laserX)); break;
                 case Role::laserY: v = laserProgram ? 0 : def.scaled (laserY); break;
-                case Role::laserRotate: v = laserProgram ? 0 : def.scaled (laserRotate); break;
+                case Role::laserRotate: v = laserProgram ? 0 : (figure != nullptr && rawRot >= 0 && ! testing ? (uint8_t) rawRot : def.scaled (laserRotate)); break;
+                case Role::laser3dPan: v = laserActive && figure != nullptr && ! testing ? (uint8_t) raw3dPan : 0; break;
+                case Role::laser3dTilt: v = laserActive && figure != nullptr && ! testing ? (uint8_t) raw3dTilt : 0; break;
+                case Role::laserDraw: v = laserActive && figure != nullptr && ! testing ? (uint8_t) rawDraw : 0; break;
+                case Role::laserDots: v = laserActive && figure != nullptr && ! testing ? (uint8_t) rawDots : 0; break;
                 case Role::laserColor:
                 {
-                    // COULEUR choisie (général ou LOOK) : cette position ; sinon la teinte de la palette
+                    // FIGURE : couleur du thème (valeur brute pour le multicolore) ; sinon COULEUR choisie (général ou
+                    // LOOK) : cette position ; sinon la teinte de la palette
                     const int n = def.numSteps (8);
-                    const int pos = laserLook.colour > 0 ? laserLook.colour - 1 : (int) std::floor (colour.getHue() * (float) n);
-                    v = laserProgram ? 0 : (def.hasRange() || def.steps > 0 ? def.step (pos, 8) : wheelStep (pos, def.value));
+                    const int pos = figure != nullptr && figureColourPos >= 0 ? figureColourPos
+                                    : laserLook.colour > 0 ? laserLook.colour - 1 : (int) std::floor (colour.getHue() * (float) n);
+                    v = laserProgram ? 0
+                        : figure != nullptr && figureColourRaw >= 0 && ! testing ? (uint8_t) figureColourRaw
+                        : (def.hasRange() || def.steps > 0 ? def.step (pos, 8) : wheelStep (pos, def.value));
                     break;
                 }
                 case Role::fog: v = byteOf (testing ? 0.5f : fogOut); break;

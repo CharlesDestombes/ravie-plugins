@@ -46,6 +46,7 @@ public:
         Style style = Style::pulse;
         float fog = 0.0f; // débit de fumée envoyé
         int fogPuffs = 0;
+        int laserMoment = -1, laserFigure = -1; // CHORÉ : moment de la musique et figure du laser (LaserFigures.h)
     };
     /** Dernière trame (pour le visualiseur et le moniteur DMX). */
     Snapshot snapshot() const;

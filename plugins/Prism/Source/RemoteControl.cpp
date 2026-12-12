@@ -55,7 +55,7 @@ button:active{filter:brightness(1.6)}
 <div class="grid g2"><button id="prev-b">&lt; PRÉC</button><button id="next-b">SUIVANT &gt;</button></div>
 <div class="bank">LOOKS 1-8 (BANQUE A)</div><div class="grid g4" id="looks"></div>
 <div class="bank">LOOKS 9-16 (BANQUE B)</div><div class="grid g4" id="looksb"></div>
-<div class="grid g3 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button></div>
+<div class="grid g4 row"><button id="off">OFF</button><button id="tap">TAP</button><button id="down">TEMPS 1</button><button id="cd">4-3-2-1</button></div>
 <div class="grid g4 row"><button id="bo">BLACKOUT</button><button id="st">STROBE</button><button id="fog">FUMÉE</button><button id="drop">DROP</button></div>
 <div class="grid g4 row"><button id="aim">BOULE</button><button id="laser">LASER</button><button id="fl1">FLASH G</button><button id="fl2">FLASH D</button></div>
 <div class="bank">MESSAGE A L'ÉCRAN (ANNIVERSAIRE, DJ SUIVANT...)</div>
@@ -82,7 +82,7 @@ const sOff=e=>{if(e)e.preventDefault();if(!held)return;clearInterval(held);held=
 document.addEventListener('visibilitychange',()=>{if(document.hidden)sOff();});
 st.addEventListener('touchstart',sOn);st.addEventListener('touchend',sOff);st.addEventListener('touchcancel',sOff);
 st.addEventListener('mousedown',sOn);st.addEventListener('mouseup',sOff);st.addEventListener('mouseleave',e=>sOff(e));
-$('aim').onclick=()=>act('aim');$('laser').onclick=()=>act('laser');
+$('aim').onclick=()=>act('aim');$('laser').onclick=()=>act('laser');$('cd').onclick=()=>act('countdown');
 function holdBtn(id,a){const b=$(id);let h=null;const on=e=>{e.preventDefault();if(h)return;act(a,1);h=setInterval(()=>act(a,1),300);b.classList.add('on');};
 const off=e=>{if(e)e.preventDefault();if(!h)return;clearInterval(h);h=null;act(a,0);b.classList.remove('on');};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)off();});
@@ -285,6 +285,8 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
             processor.aimLatched.store (! processor.aimLatched.load()); // lyres sur la BOULE / retour au look
         else if (what == "laser")
             processor.lightsLaserKill.store (! processor.lightsLaserKill.load());
+        else if (what == "countdown")
+            processor.lightsLaserCountdown.fetch_add (1); // laser : 4-3-2-1 sur les 4 temps suivants
         else if (what == "flash1" || what == "flash2")
             processor.flashGroupFromRemote (what == "flash1" ? 1 : 2, n != 0);
         else if (what == "tap")

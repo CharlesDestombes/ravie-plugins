@@ -490,6 +490,7 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         case midiFlashGroup1 + 1: return "FLASH DROITE (MAINTENU)";
         case midiFlashGroup1 + 2: return "FLASH CENTRE (MAINTENU)";
         case midiFlashGroup1 + 3: return "FLASH FOND (MAINTENU)";
+        case midiLaserCountdown: return "LASER 4-3-2-1";
         case midiLookOff: return "LOOK OFF";
         case midiLookNext: return "LOOK SUIVANT";
         case midiLookPrev: return "LOOK PRÉCÉDENT"_fr;
@@ -650,6 +651,7 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         }
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
         case midiLaserKill: lightsLaserKill.store (! lightsLaserKill.load()); break;
+        case midiLaserCountdown: lightsLaserCountdown.fetch_add (1); break;
         case midiDownbeat: liveDownbeat.store (true); break;
         case midiDrop: triggerDrop(); break;
         case midiSetNext: setlistStep (1); break;

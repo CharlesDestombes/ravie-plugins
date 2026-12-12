@@ -11,6 +11,7 @@
 #include "LiveStage.h"
 #include "RemoteControl.h"
 #include "Lights.h"
+#include "LaserFigures.h"
 #include "LaunchpadS.h"
 #include "SerialPort.h"
 
@@ -1843,6 +1844,156 @@ int main (int argc, char* argv[])
                        + juce::String (maxSize) + ", " + juce::String (patterns) + " motifs ; plages des profils"
                        + (mode && idle && parse && rangesSaved ? juce::String() : " (mode " + juce::String ((int) mode) + " repos " + juce::String ((int) idle)
                                                                                      + " lecture " + juce::String ((int) parse) + " sauvegarde " + juce::String ((int) rangesSaved) + ")"));
+        }
+
+        // Laser KUB 1500 RGB 16 CH : motifs combinés FAMILLE × MOTIF, FIGURES, CHORÉ selon la musique, thèmes, rigolos, 4-3-2-1
+        {
+            // KUB à l'adresse 100 : u[99] = CH1 ... u[114] = CH16
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 16 CH", 100 });
+            k.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = in.laserKill = in.aimAll = false;
+            in.groupFlash = 0;
+            in.breakNow = false;
+            const bool profileOk = k.findProfile ("LASER BOOMTONE KUB 1500 RGB 16 CH") != nullptr
+                                   && k.findProfile ("LASER BOOMTONE KUB 1500 RGB 16 CH")->channels.size() == 16;
+            // 1. MOTIF choisi n° 82 = famille 6, motif 2 (le cochon) : CH2 = 176, CH3 = 24
+            k.laser.pattern = 82;
+            bool pig = true;
+            {
+                Engine e;
+                play (e, k, in, 2.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+                      { if (t > 10.5) pig = pig && u[99] == 60 && u[100] == 176 && u[101] == 24 && u[103] == 0 && u[108] == 0; });
+            }
+            k.laser.pattern = 0;
+
+            // 2. CHORÉ en groove : plusieurs figures du groove, laser allumé, CH13-16 à 0, couleurs du thème GLACE (bleu clair / blanc)
+            k.laser.figure = LaserLook::figureChore;
+            k.laser.theme = 1; // GLACE
+            k.laser.fun = LaserLook::funNever;
+            std::set<int> grooveFigs;
+            bool grooveOk = true, quiet = true, iceColours = true;
+            in.dropCount = 0;
+            Engine e;
+            play (e, k, in, 60.0, 140.0 / 60.0, 100.0, [&] (const auto& u, const auto&, double t)
+            {
+                if (t < 101.0)
+                    return;
+                grooveOk = grooveOk && e.laserMoment() == momentGroove && u[99] == 60;
+                grooveFigs.insert (e.laserFigureShown());
+                quiet = quiet && u[111] == 0 && u[112] == 0 && u[113] == 0 && u[114] == 0;
+                iceColours = iceColours && (u[110] == 44 || u[110] == 12); // bleu clair (40-47) / blanc (8-15)
+            });
+            for (int f : grooveFigs)
+                grooveOk = grooveOk && f >= 0 && f < numLaserFigures && laserFigures[f].moment == momentGroove;
+
+            // 3. DROP (drop cue) avec SÉCURITÉ PUBLIC : figures du drop sans la FLEUR 3D (pas de culbute haut / bas, CH6 = 0),
+            //    Y borné, arc-en-ciel (150) les 2 premières mesures, puis blanc
+            k.fixtures[0].tiltMin = 0.4f;
+            k.fixtures[0].tiltMax = 0.6f;
+            ++in.dropCount;
+            std::set<int> dropFigs;
+            bool dropOk = true, rainbow = false, after = false;
+            int yMin = 255, yMax = 0;
+            const double dropAt = 160.0;
+            play (e, k, in, 12.0, 140.0 / 60.0, dropAt, [&] (const auto& u, const auto&, double t)
+            {
+                if (t < dropAt + 0.1)
+                    return;
+                dropOk = dropOk && e.laserMoment() == momentDrop && u[103 + 1] == 0;
+                dropFigs.insert (e.laserFigureShown());
+                yMin = std::min (yMin, (int) u[106]);
+                yMax = std::max (yMax, (int) u[106]);
+                const double beats = (t - dropAt) * 140.0 / 60.0;
+                if (beats < 7.5)
+                    rainbow = rainbow || u[110] == 150;
+                if (beats > 8.5)
+                    after = after || u[110] == 12;
+            });
+            for (int f : dropFigs)
+                dropOk = dropOk && f >= 0 && laserFigures[f].moment == momentDrop && ! laserFigures[f].unsafeY;
+            dropOk = dropOk && dropFigs.size() >= 3 && yMin >= 50 && yMax <= 77; // 0,4 × 127 .. 0,6 × 127
+            k.fixtures[0].tiltMin = 0.0f;
+            k.fixtures[0].tiltMax = 1.0f;
+
+            // 4. Break : plus de kick -> CALME (laser toujours allumé, une seule couleur bleu foncé), puis MONTÉE après 4 mesures,
+            //    figures de plus en plus rapides
+            int calmFrames = 0, riseFrames = 0, riseChangesEarly = 0, riseChangesLate = 0, lastRiseFig = -2;
+            bool calmOk = true;
+            const double breakAt = 200.0;
+            play (e, k, in, 30.0, 0.0, breakAt, [&] (const auto& u, const auto&, double t)
+            {
+                const int m = e.laserMoment();
+                if (m == momentCalm)
+                {
+                    ++calmFrames;
+                    calmOk = calmOk && u[99] == 60 && u[110] == 52 && laserFigures[e.laserFigureShown()].moment == momentCalm;
+                }
+                else if (m == momentRise)
+                {
+                    ++riseFrames;
+                    const int key = e.laserFigureShown();
+                    if (key != lastRiseFig && lastRiseFig != -2)
+                        ++(t < breakAt + 15.0 ? riseChangesEarly : riseChangesLate);
+                    lastRiseFig = key;
+                }
+            });
+            const bool breakOk = calmFrames > 100 && riseFrames > 200 && calmOk && riseChangesLate > riseChangesEarly;
+
+            // 5. Rigolos SOUVENT : un rigolo (2 à 4 temps) à la 7e mesure de chaque bloc de 8
+            k.laser.fun = LaserLook::funOften;
+            int funFrames = 0;
+            play (e, k, in, 40.0, 140.0 / 60.0, 300.0, [&] (const auto&, const auto&, double)
+                  { funFrames += e.laserFigureShown() >= 0 && laserFigures[e.laserFigureShown()].moment == momentFun ? 1 : 0; });
+            const bool funOk = funFrames > 40 && funFrames < 40 * 40 / 2;
+
+            // 6. Compte à rebours (pad) : 4, 3, 2, 1 (famille 6 : CH2 176, CH3 120 / 104 / 88 / 72) sur les 4 temps suivants
+            ++in.laserCountdown;
+            std::vector<int> digits;
+            play (e, k, in, 3.0, 140.0 / 60.0, 400.0, [&] (const auto& u, const auto&, double)
+            {
+                if (u[100] == 176 && (digits.empty() || digits.back() != u[101]))
+                    digits.push_back (u[101]);
+            });
+            const bool countdownOk = digits == std::vector<int> { 120, 104, 88, 72 };
+
+            // 7. FIGURE choisie : AUTRUCHE QUI COURT = 5 images (famille 7) qui défilent, X en défilement auto (140)
+            int ostrich = 0;
+            for (int f = 0; f < numLaserFigures; ++f)
+                if (juce::String (juce::CharPointer_UTF8 (laserFigures[f].name)) == "AUTRUCHE QUI COURT")
+                    ostrich = f + 1;
+            k.laser.figure = ostrich;
+            std::set<int> frames;
+            bool runs = ostrich > 0;
+            play (e, k, in, 4.0, 140.0 / 60.0, 500.0, [&] (const auto& u, const auto&, double)
+            {
+                frames.insert (u[101]);
+                runs = runs && u[100] == 208 && u[105] == 140;
+            });
+            runs = runs && frames.size() == 5;
+
+            // 8. Sauvegarde : figure, thème, rigolos
+            k.laser.figure = LaserLook::figureChore;
+            k.lookLaser[2] = k.laser;
+            k.lookLaser[2].own = true;
+            k.lookLaser[2].figure = 3;
+            k.lookLaser[2].theme = 2;
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool saved = kb.laser.figure == LaserLook::figureChore && kb.laser.fun == LaserLook::funOften && kb.laser.theme == 1
+                               && kb.lookLaser[2].figure == 3 && kb.lookLaser[2].theme == 2 && kb.toTree().isEquivalentTo (k.toTree());
+            check (profileOk && pig && grooveOk && grooveFigs.size() >= 2 && quiet && iceColours && dropOk && rainbow && after && breakOk && funOk
+                       && countdownOk && runs && saved,
+                   "laser KUB 16 CH : cochon (176/24), CHORE groove " + juce::String ((int) grooveFigs.size()) + " figures, drop "
+                       + juce::String ((int) dropFigs.size()) + " figures (Y " + juce::String (yMin) + "-" + juce::String (yMax)
+                       + ", sans FLEUR 3D), break " + juce::String (calmFrames) + " calme / " + juce::String (riseFrames) + " montee ("
+                       + juce::String (riseChangesEarly) + " -> " + juce::String (riseChangesLate) + " changements), rigolos "
+                       + juce::String (funFrames) + ", 4-3-2-1 " + juce::String ((int) digits.size()) + ", autruche "
+                       + juce::String ((int) frames.size()) + " images"
+                       + " [" + juce::String ((int) profileOk) + juce::String ((int) pig) + juce::String ((int) grooveOk) + juce::String ((int) quiet)
+                       + juce::String ((int) iceColours) + juce::String ((int) dropOk) + juce::String ((int) rainbow) + juce::String ((int) after)
+                       + juce::String ((int) breakOk) + juce::String ((int) funOk) + juce::String ((int) countdownOk) + juce::String ((int) runs)
+                       + juce::String ((int) saved) + "]");
         }
 
         // Scène LASERS : la FIGURE fait partie des looks
