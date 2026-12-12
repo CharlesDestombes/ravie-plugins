@@ -8,3 +8,4 @@ out/
 *.user
 .DS_Store
 __pycache__/
+tools/tempo-kick-test/tempo-kick-test

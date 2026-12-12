@@ -139,6 +139,7 @@ void PrismAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
     tempoDetector.prepare (sampleRate);
+    tempoFollower.reset();
     currentSampleRate.store (sampleRate);
 }
 
@@ -194,7 +195,14 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int n = buffer.getNumSamples();
     const float* left = buffer.getReadPointer (0);
     const float* right = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
+    // Grille des temps pour reconnaître le kick : position prévue à la fin du bloc précédent (hôte en
+    // lecture, Link, ou tempo détecté calé ; pas le tempo à la main, qui peut être approximatif)
+    analyzer.setBeatGrid (gridNextPpq, gridNextBpm, gridNextValid);
+    const auto kicksBefore = features.kickCount.load (std::memory_order_relaxed);
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
+    // Les kicks reconnus aident la détection du tempo à savoir où tombe le temps
+    for (auto k = kicksBefore; k != features.kickCount.load (std::memory_order_relaxed); ++k)
+        tempoDetector.noteKick();
 
     int w = ringWrite.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
@@ -228,6 +236,11 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     hostBpm.store (host.bpm);
     hostPlaying.store (host.playing);
     hostPpqEnd.store (host.playing ? host.ppq + n / currentSampleRate.load() * host.bpm / 60.0 : host.ppq);
+    gridNextPpq = hostPpqEnd.load (std::memory_order_relaxed);
+    gridNextBpm = host.bpm;
+    gridNextValid = host.playing
+                    && (! isLive() || linkActive.load (std::memory_order_relaxed)
+                        || (liveSource.load (std::memory_order_relaxed) == sourceAudio && detectedLocked.load (std::memory_order_relaxed)));
     if (! fixedClock)
         hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
 
@@ -355,41 +368,19 @@ void PrismAudioProcessor::runLiveClock (const float* left, const float* right, i
     if (midiTapOffset >= 0)
         tapAt (liveSamples + midiTapOffset, ppq, bpm);
 
-    // Tempo détecté dans le son : l'horloge le suit (tempo lissé, temps recalés en douceur)
-    bool locked = false;
-    if (source == sourceAudio && fresh && est.confidence > 0.12)
+    // Tempo détecté dans le son : l'horloge le suit (calage rapide, puis tempo tenu ; pendant un
+    // break sans kick, la cadence est gardée telle quelle). Voir TempoFollower dans TempoDetector.h.
+    if (source == sourceAudio)
     {
-        const double d = est.bpm;
-        if (std::abs (d - bpm) / bpm < 0.03)
-        {
-            bpm += 0.35 * (d - bpm);
-            jumpVotes = 0;
-            locked = true;
-        }
-        else
-        {
-            // Nouveau tempo (enchaînement, autre morceau) : il faut 3 estimations d'accord (1,5 s)
-            jumpVotes = std::abs (d - jumpCandidate) / d < 0.02 ? jumpVotes + 1 : 1;
-            jumpCandidate = d;
-            if (jumpVotes >= 3)
-            {
-                bpm = d;
-                jumpVotes = 0;
-                locked = true;
-            }
-        }
-        if (locked)
-        {
-            // Phase : le temps détecté doit tomber sur un temps de l'horloge (fin du bloc)
-            const double ppqEnd = ppq + n / sr * bpm / 60.0;
-            double err = est.phase - (ppqEnd - std::floor (ppqEnd));
-            err -= std::round (err);
-            ppq += juce::jlimit (-0.15, 0.15, 0.5 * err);
-        }
-        detectedLocked.store (locked, std::memory_order_relaxed);
+        const bool kicksPresent = analyzer.samplesSinceKick() < (long long) (8.0 * 60.0 / bpm * sr);
+        tempoFollower.follow (est, fresh, n, sr, ppq, bpm, kicksPresent);
+        detectedLocked.store (tempoFollower.locked, std::memory_order_relaxed);
     }
-    else if (source != sourceAudio)
+    else
+    {
+        tempoFollower.reset();
         detectedLocked.store (false, std::memory_order_relaxed);
+    }
 
     bpm = juce::jlimit (40.0, 250.0, bpm);
     liveBpm.store (bpm, std::memory_order_relaxed);

@@ -67,7 +67,7 @@ Choisis la source dans la 2e ligne de la barre LIVE.
 | Source | Quand | Comment |
 |---|---|---|
 | **LINK** | rekordbox (ou Ableton, Traktor) sur le même réseau | Dans rekordbox : mode **Performance**, active **LINK**. L'ordinateur de rekordbox et celui de Prism doivent être sur le même wifi ou le même câble réseau (ou être le même ordinateur). La barre affiche « LINK : 1 APPLI ». Le tempo et les mesures suivent rekordbox. |
-| **AUTO** | vinyles, table sans Link | Prism détecte le tempo dans le son (« SON 128.0 CALE »). Si le tempo trouvé est le double ou la moitié du vrai, utilise **/2** ou **x2**. Puis frappe **TEMPS 1** (touche Entrée) sur le premier temps d'une mesure. |
+| **AUTO** | vinyles, table sans Link | Prism détecte le tempo dans le son (« SON 128.0 CALE »), au centième de BPM, en 4 à 5 secondes ; un BPM rond (128 et pas 127,98) est gardé quand il est tout près. Les temps se calent sur le kick, pas sur la basse. Pendant un break sans kick, l'horloge garde sa cadence (jusqu'à 30 s) et reprend au drop. Si le tempo trouvé est le double ou la moitié du vrai, utilise **/2** ou **x2**. Puis frappe **TEMPS 1** (touche Entrée) sur le premier temps d'une mesure. |
 | **MANUEL** | tout le reste | BPM à la souris (double-clic pour taper une valeur), **-** et **+**, **TAP** (barre d'espace ou pad MIDI) sur chaque temps, **TEMPS 1** (Entrée) sur le « 1 ». |
 
 Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit s'allumer sur le « 1 » de la musique.
