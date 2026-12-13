@@ -1115,6 +1115,12 @@ private:
 };
 
 /** À propos : version, d'où viennent les morceaux de l'appli, où sont les fichiers. */
+/** Disposition de l'interface (RÉGLAGES > AFFICHAGE, sauvegardée sous « uiLayout »).
+    AUTO : PAYSAGE quand l'écran est assez large pour que tout soit nettement plus grand. */
+enum class UiLayout { automatic = 0, wide = 1, classic = 2 };
+static UiLayout uiLayout = UiLayout::automatic;
+static std::function<void()> uiLayoutChanged; // la fenêtre principale se remet en page
+
 class AboutPage : public juce::Component
 {
 public:
@@ -1138,7 +1144,40 @@ public:
         addAndMakeVisible (text);
         folderButton.onClick = [] { settingsFolder().revealToUser(); };
         addAndMakeVisible (folderButton);
-        setSize (760, 420);
+
+        layoutLabel.setText ("DISPOSITION DE L'INTERFACE"_fr, juce::dontSendNotification);
+        layoutLabel.setFont (monoFont (13.0f, true));
+        layoutLabel.setColour (juce::Label::textColourId, colours::textDim);
+        addAndMakeVisible (layoutLabel);
+        layoutHelp.setText ("AUTO : PAYSAGE sur un écran large (portable), où tout est plus grand. "
+                            "PAYSAGE : 3 rangées larges. CLASSIQUE : comme le plug-in dans Ableton."_fr,
+                            juce::dontSendNotification);
+        layoutHelp.setFont (monoFont (12.0f));
+        layoutHelp.setColour (juce::Label::textColourId, colours::textDim);
+        layoutHelp.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (layoutHelp);
+        for (int i = 0; i < 3; ++i)
+        {
+            auto& b = layoutButtons[(size_t) i];
+            b.setClickingTogglesState (false);
+            b.onClick = [this, i]
+            {
+                uiLayout = (UiLayout) i;
+                refreshLayoutButtons();
+                if (uiLayoutChanged)
+                    uiLayoutChanged();
+            };
+            addAndMakeVisible (b);
+        }
+        refreshLayoutButtons();
+        setSize (760, 500);
+    }
+
+    void refreshLayoutButtons()
+    {
+        for (int i = 0; i < 3; ++i)
+            layoutButtons[(size_t) i].setColour (juce::TextButton::buttonColourId,
+                                                 i == (int) uiLayout ? colours::accent : colours::panelLight);
     }
 
     /** « Version du 8 décembre 2026 (abc1234) » : la date du dernier changement fusionné, qui avance à chaque
@@ -1185,14 +1224,27 @@ public:
     {
         auto r = getLocalBounds().reduced (20);
         r.removeFromTop (50);
+        layoutLabel.setBounds (r.removeFromTop (20));
+        {
+            auto row = r.removeFromTop (34);
+            for (auto& b : layoutButtons)
+            {
+                b.setBounds (row.removeFromLeft (150));
+                row.removeFromLeft (8);
+            }
+        }
+        r.removeFromTop (4);
+        layoutHelp.setBounds (r.removeFromTop (36));
+        r.removeFromTop (14);
         folderButton.setBounds (r.removeFromBottom (30).removeFromLeft (300));
         r.removeFromBottom (10);
         text.setBounds (r);
     }
 
 private:
-    juce::Label text;
+    juce::Label text, layoutLabel, layoutHelp;
     juce::TextButton folderButton { "OUVRIR LE DOSSIER DES RÉGLAGES"_fr };
+    std::array<juce::TextButton, 3> layoutButtons { juce::TextButton ("AUTO"), juce::TextButton ("PAYSAGE"), juce::TextButton ("CLASSIQUE") };
 };
 
 /** Page LUMIÈRES de la fenêtre RÉGLAGES : la page Lumières a sa propre grande fenêtre. */
@@ -1234,7 +1286,7 @@ public:
     SettingsPage (PrismAudioProcessor& p, juce::AudioDeviceManager& dm, RemoteServer* r, std::function<void()> lights)
         : processor (p), deviceManager (dm), remote (r), openLights (std::move (lights))
     {
-        static const char* names[] = { "SON", "PADS MIDI", "DROPS", "SETLIST", "TÉLÉPHONE", "LUMIÈRES", "À PROPOS" };
+        static const char* names[] = { "SON", "PADS MIDI", "DROPS", "SETLIST", "TÉLÉPHONE", "LUMIÈRES", "AFFICHAGE, INFOS" };
         for (int i = 0; i < numSettingsTabs; ++i)
         {
             auto* b = tabs.add (new juce::TextButton (juce::String (juce::CharPointer_UTF8 (names[i]))));
@@ -1744,6 +1796,7 @@ public:
             noKeyboardFocus (*editor);
         }
         bar.onCompactView = [this] { setCompactView (! isCompactView()); };
+        uiLayoutChanged = [this] { resized(); };
     }
 
     /** VUE LIVE : l'interface sans les lignes de préparation, moins haute, donc moins réduite sur un portable. */
@@ -1753,13 +1806,15 @@ public:
         if (prismEditor == nullptr || prismEditor->isCompact() == on)
             return;
         prismEditor->setCompact (on);
-        // L'enveloppe du plugin reprend la hauteur de l'interface ; componentMovedOrResized remet à l'échelle
+        // L'enveloppe du plugin reprend la taille de l'interface (PAYSAGE ou non) ; resized remet à l'échelle
         if (auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (editor.get()))
-            shell->hidePresetStrip();
+            shell->followInner();
+        resized();
     }
     bool isCompactView() const { return prismEditor != nullptr && prismEditor->isCompact(); }
     ~LiveContent() override
     {
+        uiLayoutChanged = nullptr;
         if (editor != nullptr)
             editor->removeComponentListener (this);
         if (editor != nullptr)
@@ -1801,15 +1856,49 @@ public:
         bar.setBounds (r.removeFromTop (barHeight));
         if (stage != nullptr)
             stage->setBounds (r);
-        if (editor == nullptr || editorSize.isEmpty())
+        if (editor == nullptr || r.isEmpty())
             return;
-        // L'interface du plugin fait 1280 x 1078 : on la réduit (ou l'agrandit) pour qu'elle tienne
+        chooseLayout (r); // peut changer la taille de l'interface (componentMovedOrResized revient ici)
+        if (editorSize.isEmpty())
+            return;
+        // L'interface du plugin (1280 x 1078, ou PAYSAGE) est réduite (ou agrandie) pour tenir dans la fenêtre
         const float scale = juce::jmin ((float) r.getWidth() / (float) editorSize.getWidth(),
                                         (float) r.getHeight() / (float) editorSize.getHeight());
         const float x = (float) r.getX() + ((float) r.getWidth() - editorSize.getWidth() * scale) * 0.5f;
         const float y = (float) r.getY() + ((float) r.getHeight() - editorSize.getHeight() * scale) * 0.5f;
         editor->setBounds (editorSize.withPosition (0, 0));
         editor->setTransform (juce::AffineTransform::scale (scale).translated (x, y));
+    }
+
+    /** Taille de l'interface affichée : CLASSIQUE (1280 de large) ou PAYSAGE (3 rangées larges). En PAYSAGE,
+        l'interface prend exactement la forme de la place libre (plus de bandes noires) : le surplus agrandit
+        l'image VISUEL et la bande des clips. */
+    void chooseLayout (juce::Rectangle<int> area)
+    {
+        if (prismEditor == nullptr || choosingLayout)
+            return;
+        const juce::ScopedValueSetter<bool> guard (choosingLayout, true);
+        using E = PrismAudioProcessorEditor;
+        const float aw = (float) area.getWidth(), ah = (float) area.getHeight();
+        const float classicScale = juce::jmin (aw / (float) E::classicWidth, ah / (float) E::fullHeight);
+        const float wideScale = juce::jmin (aw / (float) E::wideWidth, ah / (float) E::wideHeight);
+        // AUTO : seulement si le gain est net (sinon un écran presque carré basculerait pour rien)
+        const bool wide = ! prismEditor->isCompact()
+                          && (uiLayout == UiLayout::wide || (uiLayout == UiLayout::automatic && wideScale > classicScale * 1.08f));
+        if (! wide)
+        {
+            prismEditor->setWideLayout (false);
+        }
+        else
+        {
+            // jusqu'à 4K logique : au-delà l'interface grandirait sans fin sur un écran d'exposition
+            const int w = juce::jlimit (E::wideWidth, 3000, (int) std::floor (aw / wideScale));
+            const int h = juce::jlimit (E::wideHeight, 1600, (int) std::floor (ah / wideScale));
+            prismEditor->setWideLayout (true, w, h);
+        }
+        if (auto* shell = dynamic_cast<ravie::ui::EditorShell<PrismAudioProcessorEditor>*> (editor.get()))
+            shell->followInner();
+        editorSize = editor->getBounds().withZeroOrigin();
     }
 
     /** Touche reçue par la fenêtre elle-même (aucun composant n'a le clavier) : touches de l'appli
@@ -1914,6 +2003,7 @@ private:
     PrismAudioProcessorEditor* prismEditor = nullptr; // dans editor (le plugin est enveloppé)
     std::unique_ptr<juce::Component> stage;
     juce::Rectangle<int> editorSize;
+    bool choosingLayout = false;
 };
 
 class MainWindow : public juce::DocumentWindow
@@ -2131,6 +2221,7 @@ public:
         launchpad = std::make_unique<LaunchpadS> (*processor, &holder->deviceManager);
         launchpad->setEnabled (appProperties.getUserSettings()->getBoolValue ("launchpad", true));
         processor->keysLocked.store (appProperties.getUserSettings()->getBoolValue ("keysLocked", false));
+        uiLayout = (UiLayout) juce::jlimit (0, 2, appProperties.getUserSettings()->getIntValue ("uiLayout", 0));
         if (prism::live::spoutAvailable())
             prism::VisualView::frameSinkFactory() = [] { return prism::live::makeSpoutSink(); };
         if (processor->remoteEnabled.load() && ! remote->start (processor->remotePort.load()))
@@ -2226,6 +2317,7 @@ private:
             appProperties.getUserSettings()->setValue ("launchpad", launchpad->isEnabled());
         if (auto* p = proc())
             appProperties.getUserSettings()->setValue ("keysLocked", p->keysLocked.load());
+        appProperties.getUserSettings()->setValue ("uiLayout", (int) uiLayout);
         if (window != nullptr)
         {
             if (auto* content = window->getContent())
