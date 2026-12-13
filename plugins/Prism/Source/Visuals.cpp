@@ -1192,6 +1192,7 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
     b.lastBeats = drive.beats;
     const float dist = (float) dBeats * 0.24f * speed * (1.0f + 1.4f * drive.move);
     const float len = std::sqrt (b.vx * b.vx + b.vy * b.vy);
+    const float stepX = std::abs (b.vx / len * dist), stepY = std::abs (b.vy / len * dist);
     b.x += b.vx / len * dist;
     b.y += b.vy / len * dist;
 
@@ -1210,8 +1211,10 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
         return false;
     };
     const bool hitX = reflect (b.x, b.vx, lx), hitY = reflect (b.y, b.vy, ly);
+    // Coin : l'autre bord est touché à la même image ou à moins d'un pas de là. La marge grandit avec le pas,
+    // sinon, quand l'image saccade (gros pas par image), les deux bords tombent sur deux images et le coin est raté
     constexpr float near = 0.035f;
-    const bool corner = (hitX && (hitY || std::abs (b.y) > ly - near)) || (hitY && std::abs (b.x) > lx - near);
+    const bool corner = (hitX && (hitY || std::abs (b.y) > ly - near - stepY)) || (hitY && std::abs (b.x) > lx - near - stepX);
 
     if ((hitX || hitY) && ! (corner && b.cornerAge < 0.4f)) // le 2e bord d'un coin ne compte pas pour un 2e rebond
     {
@@ -1240,7 +1243,10 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
             }
         }
         else if (b.aiming && hitX == b.aimAxisX)
-            b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaiera
+        {
+            b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaie dès ce rebond
+            b.aimCorner = true;
+        }
         // Viser un coin : seulement au drop (sinon la trajectoire, qui passe par les coins, se répète)
         if (! corner && ! b.aiming && b.aimCorner)
         {
