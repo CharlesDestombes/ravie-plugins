@@ -1423,6 +1423,8 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             corners.add (juce::String (c.load(), 5));
         state.setProperty ("mapping", corners.joinIntoString (","), nullptr);
     }
+    state.setProperty ("stagequality", stageQuality.load(), nullptr);
+    state.setProperty ("stagewindowed", stageWindowed.load(), nullptr);
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -1502,6 +1504,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
             state.removeProperty (id, nullptr);
     }
+    // Plein écran : qualité et fenêtre (absents des anciennes sessions : AUTO, fenêtré)
+    stageQuality.store (juce::jlimit (0, 3, (int) state.getProperty ("stagequality", 0)));
+    stageWindowed.store ((bool) state.getProperty ("stagewindowed", true));
+    state.removeProperty ("stagequality", nullptr);
+    state.removeProperty ("stagewindowed", nullptr);
     // Mapping vidéo du plein écran
     resetMapping();
     if (state.hasProperty ("mapping"))

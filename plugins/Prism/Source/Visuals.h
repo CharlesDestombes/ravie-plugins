@@ -172,6 +172,8 @@ public:
     /** Scène affichée en ce moment (utile en mode AUTO). */
     std::atomic<int> shownScene { 0 };
     std::atomic<int> framesRendered { 0 };
+    /** Plein écran : part de la résolution de l'écran réellement calculée, en % (affichage à côté des I/S). */
+    std::atomic<int> renderPercent { 100 };
     std::atomic<float> dropFxLevel { 0.0f }; // transition de drop en cours (tests)
     /** Vrai si la carte graphique n'a pas OpenGL 3.2 (rien n'est dessiné). */
     std::atomic<bool> glUnavailable { false };
@@ -195,7 +197,11 @@ private:
     void renderOpenGL() override;
     void openGLContextClosing() override;
 
-    void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target);
+    /** Calcule l'image en w x h. Vers l'écran (target nul), outW x outH (0 = w x h) : l'image est agrandie
+        au dernier passage (plein écran calculé en plus petit sur un PC qui n'a pas la puissance). */
+    void renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target, int outW = 0, int outH = 0);
+    /** Plein écran : part de la résolution de l'écran à calculer (QUALITÉ AUTO, 100 %, 75 %, 50 %). */
+    float stageRenderFactor (int outW, int outH, double frameStartMs);
     /** Réglage pour les visuels : celui du look actif, ou celui du look de l'aperçu. */
     float param (const char* id) const noexcept;
     int previewLookNow = 0;
@@ -401,6 +407,10 @@ private:
     double lastRenderStartMs = 0.0;
     int fastFrames = 0;
     bool noVsync = false;
+    // QUALITÉ AUTO du plein écran : images comptées par seconde ; trop lent 2 s de suite -> un cran plus bas ;
+    // fluide 20 s -> on réessaie un cran plus haut, et si ça rame aussitôt on n'y revient plus
+    double autoWindowStart = 0.0;
+    int autoWindowFrames = 0, autoLevel = -1, autoFloor = 0, autoSlow = 0, autoGood = 0, autoProbe = 0;
     float travel = 0.0f, kDetail = 1.0f, twist = 0.0f, ringPhase = 9.0f, hue = 0.0f, kRot = 0.0f, kZoom = 1.0f, segments = 8.0f;
     int lastScene = -1;
     bool paused = false;

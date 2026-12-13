@@ -304,6 +304,12 @@ public:
     //     bas droite, bas gauche. Coins aux angles de l'écran = pas de mapping. Touche M en plein écran. ---
     std::array<std::atomic<float>, 8> mapCorners { { { 0.0f }, { 0.0f }, { 1.0f }, { 0.0f }, { 1.0f }, { 1.0f }, { 0.0f }, { 1.0f } } };
     std::atomic<bool> mapEditing { false };
+
+    // --- Plein écran : QUALITÉ (0 AUTO, 1 100 %, 2 75 %, 3 50 % de la résolution de l'écran) et fenêtre
+    //     FENÊTRÉE (Windows : 1 point plus courte que l'écran, voir StageWindow). Sauvés avec la session. ---
+    std::atomic<int> stageQuality { 0 };
+    std::atomic<bool> stageWindowed { true };
+    std::atomic<int> stageAutoLevel { 0 }; // cran trouvé par AUTO (gardé d'une ouverture à l'autre, pas sauvé)
     std::atomic<int> mapSelected { 0 };
     bool mappingActive() const noexcept;
     void resetMapping() noexcept;

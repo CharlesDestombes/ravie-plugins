@@ -607,6 +607,21 @@ StageWindow::StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenAre
     grabKeyboardFocus();
 }
 
+void StageWindow::resized()
+{
+    auto r = getLocalBounds();
+   #if JUCE_WINDOWS
+    // FENÊTRÉ (réglage par défaut) : la vue OpenGL s'arrête une ligne avant le bas de l'écran (ligne noire).
+    // Une surface OpenGL qui couvre l'écran au pixel près est traitée par le pilote graphique / Windows comme
+    // un jeu en plein écran exclusif : la composition de Windows est court-circuitée, ce qui peut donner des
+    // déchirures au milieu de l'image et des saccades. La fenêtre, elle, couvre toujours tout l'écran (la
+    // barre des tâches reste cachée).
+    if (processor.stageWindowed.load())
+        r.removeFromBottom (1);
+   #endif
+    view.setBounds (r);
+}
+
 void StageWindow::paint (juce::Graphics& g)
 {
     // Sous la vue OpenGL : noir. Sinon, si la vue ne couvre pas l'écran au pixel près (mise à l'échelle
@@ -701,6 +716,11 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     stageButton.setButtonText ("PLEIN ÉCRAN"_fr);
     stageButton.onClick = [this] { stage != nullptr ? closeStage() : openStage(); };
     addAndMakeVisible (stageButton);
+    stageOptionsButton.setTooltip ("Qualité du plein écran (AUTO : l'image est calculée un peu plus petite si le PC "
+                                   "n'arrive pas à suivre) et, sous Windows, plein écran FENÊTRÉ ou EXCLUSIF"_fr);
+    stageOptionsButton.onClick = [this] { showStageOptions(); };
+    addAndMakeVisible (stageOptionsButton);
+    updateStageOptionsButton();
     nowLabel.setFont (monoFont (11.0f, true));
     nowLabel.setColour (juce::Label::textColourId, colours::accentBright);
     nowLabel.setJustificationType (juce::Justification::centredRight);
@@ -1209,6 +1229,48 @@ void PrismAudioProcessorEditor::watchStageScreen()
     showFeedback ("PROJECTEUR REVENU : PLEIN ÉCRAN RELANCÉ"_fr);
 }
 
+void PrismAudioProcessorEditor::updateStageOptionsButton()
+{
+    static const char* names[] = { "AUTO", "100 %", "75 %", "50 %" };
+    stageOptionsButton.setButtonText (names[juce::jlimit (0, 3, processor.stageQuality.load())]);
+}
+
+void PrismAudioProcessorEditor::showStageOptions()
+{
+    juce::PopupMenu menu;
+    const int quality = processor.stageQuality.load();
+    menu.addSectionHeader ("QUALITÉ DU PLEIN ÉCRAN"_fr);
+    menu.addItem (1, "AUTO : baisse la résolution si ça rame (conseillé)"_fr, true, quality == 0);
+    menu.addItem (2, "100 % : résolution de l'écran"_fr, true, quality == 1);
+    menu.addItem (3, "75 %"_fr, true, quality == 2);
+    menu.addItem (4, "50 % : PC peu puissant"_fr, true, quality == 3);
+   #if JUCE_WINDOWS
+    const bool windowed = processor.stageWindowed.load();
+    menu.addSectionHeader ("FENÊTRE (WINDOWS)"_fr);
+    menu.addItem (11, "FENÊTRÉ : fluide, sans déchirure (conseillé)"_fr, true, windowed);
+    menu.addItem (12, "EXCLUSIF : couvre l'écran au pixel près"_fr, true, ! windowed);
+   #endif
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&stageOptionsButton),
+                        [safe = juce::Component::SafePointer<PrismAudioProcessorEditor> (this)] (int id)
+                        {
+                            if (safe == nullptr || id == 0)
+                                return;
+                            auto& p = safe->processor;
+                            if (id >= 1 && id <= 4)
+                            {
+                                p.stageQuality.store (id - 1);
+                                p.stageAutoLevel.store (0); // AUTO repart de la pleine résolution
+                            }
+                            else if (id == 11 || id == 12)
+                            {
+                                p.stageWindowed.store (id == 11);
+                                if (safe->stage != nullptr)
+                                    safe->stage->resized();
+                            }
+                            safe->updateStageOptionsButton();
+                        });
+}
+
 void PrismAudioProcessorEditor::closeStage()
 {
     stageLost = false; // fermé à la main : on ne le rouvre plus tout seul
@@ -1351,7 +1413,9 @@ void PrismAudioProcessorEditor::timerCallback()
     if (juce::Time::getMillisecondCounterHiRes() > feedbackUntil)
         nowLabel.setText ((autoLooksOn ? juce::String ("AUTO ") : juce::String()) + (look > 0 ? "LOOK " + juce::String (look) + " > " : juce::String())
                               + (midiMode ? "MIDI > " : (autoMode ? "AUTO > " : "")) + juce::String (sceneNames[shown])
-                              + (fpsShown >= 0 ? "  " + juce::String (fpsShown) + " I/S" : juce::String()),
+                              + (fpsShown >= 0 ? "  " + juce::String (fpsShown) + " I/S" : juce::String())
+                              + (stage != nullptr && stage->view.renderPercent.load() < 100
+                                     ? "  " + juce::String (stage->view.renderPercent.load()) + " %" : juce::String()),
                           juce::dontSendNotification);
     updateVideoPanel();
     if (! textBox.hasKeyboardFocus (false) && textBox.getText() != processor.getText())
@@ -1675,7 +1739,12 @@ void PrismAudioProcessorEditor::resized()
         screenLabel.setBounds (r.removeFromTop (16));
         screenBox.setBounds (r.removeFromTop (26));
         r.removeFromTop (6);
-        stageButton.setBounds (r.removeFromTop (28));
+        {
+            auto row = r.removeFromTop (28);
+            stageOptionsButton.setBounds (row.removeFromRight (56));
+            row.removeFromRight (4);
+            stageButton.setBounds (row);
+        }
         r.removeFromTop (6);
         fadeBar.setBounds (r.removeFromTop (20));
     }

@@ -2625,6 +2625,38 @@ int main (int argc, char* argv[])
             pump (50);
         check (file.existsAsFile() && view.shownScene.load() == s, juce::String ("capture ") + names[s]);
     }
+    // Plein écran calculé plus petit puis agrandi (QUALITÉ 50 %) : l'image envoyée à l'écran garde la taille de l'écran
+    {
+        proc.stageQuality.store (3);
+        auto stageWin = std::make_unique<StageWindow> (proc, juce::Rectangle<int> (0, 0, 960, 540), [] {});
+        pump (1500);
+        const int fixedPercent = stageWin->view.renderPercent.load();
+        const auto file = outDir.getChildFile ("prism-plein-ecran-50.png");
+        stageWin->view.requestCapture (file);
+        for (int k = 0; k < 40 && ! stageWin->view.captureDone(); ++k)
+            pump (50);
+        const auto img = juce::ImageFileFormat::loadFrom (file);
+        const int viewW = stageWin->view.getWidth(), viewH = stageWin->view.getHeight();
+        proc.stageQuality.store (0);
+        pump (3500);
+        const int autoPercent = stageWin->view.renderPercent.load();
+        const int frames = stageWin->view.framesRendered.load();
+        stageWin.reset();
+        // Réglages sauvés avec la session
+        proc.stageQuality.store (2);
+        proc.stageWindowed.store (false);
+        juce::MemoryBlock mb;
+        proc.getStateInformation (mb);
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool saved = copy.stageQuality.load() == 2 && ! copy.stageWindowed.load();
+        proc.stageQuality.store (0);
+        proc.stageWindowed.store (true);
+        check (fixedPercent == 50 && img.getWidth() == viewW && img.getHeight() == viewH && viewW >= 959 && autoPercent >= 50 && saved,
+               "plein ecran QUALITE 50 % : calcul a " + juce::String (fixedPercent) + " %, image " + juce::String (img.getWidth()) + "x"
+                   + juce::String (img.getHeight()) + " (vue " + juce::String (viewW) + "x" + juce::String (viewH) + ") ; AUTO ici : "
+                   + juce::String (autoPercent) + " % (" + juce::String (frames) + " images) ; session " + (saved ? "OK" : "PERDUE"));
+    }
     // Transitions entre scènes / looks : fondu calé sur le tempo, coupe nette en CUT
     {
         auto shot = [&] (const juce::String& name)
