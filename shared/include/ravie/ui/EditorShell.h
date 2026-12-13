@@ -506,18 +506,30 @@ public:
     Inner& getInner() { return *inner; }
 
     /** Sans le bandeau de presets (Prism Live : les LOOKS et la sauvegarde automatique le remplacent,
-        et la fenêtre de l'appli se met déjà à l'échelle). */
+        et la fenêtre de l'appli se met déjà à l'échelle). La coque reste alors à 100 % (l'appli met
+        à l'échelle elle-même) et ne touche plus à la taille enregistrée du plug-in dans Ableton. */
     void hidePresetStrip()
     {
         strip.setVisible (false);
         inner->setTopLeftPosition (0, 0);
-        designH = inner->getHeight();
+        appScaled = true;
+        followInner();
+    }
+
+    /** L'éditeur a changé de taille (VUE LIVE, disposition PAYSAGE de Prism Live) : la coque suit. */
+    void followInner()
+    {
+        designW = inner->getWidth();
+        designH = inner->getHeight() + (strip.isVisible() ? PresetStrip::height : 0);
         content.setSize (designW, designH);
         if (auto* c = getConstrainer())
             c->setFixedAspectRatio ((double) designW / (double) designH);
         setResizeLimits (juce::roundToInt (designW * minScale), juce::roundToInt (designH * minScale),
                          juce::roundToInt (designW * maxScale), juce::roundToInt (designH * maxScale));
-        setSize (getWidth(), juce::roundToInt (getWidth() * (double) designH / (double) designW));
+        if (appScaled)
+            setSize (designW, designH);
+        else
+            setSize (getWidth(), juce::roundToInt (getWidth() * (double) designH / (double) designW));
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::background); }
@@ -527,7 +539,7 @@ public:
         const float s = (float) getWidth() / (float) designW;
         content.setTransform (juce::AffineTransform::scale (s));
         strip.showScale (s);
-        if (std::abs (s - lastSaved) > 0.005f)
+        if (! appScaled && std::abs (s - lastSaved) > 0.005f)
         {
             lastSaved = s;
             userSettings().setValue (scaleKey(), (double) s);
@@ -553,5 +565,6 @@ private:
     PresetStrip strip;
     int designW = 800, designH = 600;
     float lastSaved = -1.0f;
+    bool appScaled = false; // Prism Live : toujours 100 %, l'appli met à l'échelle
 };
 } // namespace ravie::ui

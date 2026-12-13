@@ -1646,16 +1646,110 @@ void PrismAudioProcessorEditor::setCompact (bool shouldBeCompact)
     if (shouldBeCompact == compact)
         return;
     compact = shouldBeCompact;
-    setSize (getWidth(), compact ? compactHeight : fullHeight);
+    applyLayoutSize();
+}
+
+void PrismAudioProcessorEditor::setWideLayout (bool shouldBeWide, int width, int height)
+{
+    width = juce::jmax (wideWidth, width);
+    height = juce::jmax (wideHeight, height);
+    if (shouldBeWide == wide && (! wide || (width == wideW && height == wideH)))
+        return;
+    wide = shouldBeWide;
+    wideW = width;
+    wideH = height;
+    applyLayoutSize();
+}
+
+void PrismAudioProcessorEditor::applyLayoutSize()
+{
+    if (compact)
+        setSize (classicWidth, compactHeight);
+    else if (wide)
+        setSize (wideW, wideH);
+    else
+        setSize (classicWidth, fullHeight);
     resized(); // (même taille si l'hôte la bloque : la mise en page change quand même)
     repaint();
 }
 
 void PrismAudioProcessorEditor::resized()
 {
+    constexpr int rkw = 62; // 6 potards dans REACT
     auto area = getLocalBounds().reduced (16);
     area.removeFromTop (56);
-    viewPanel = area.removeFromTop (352); // aperçu réduit pour les lignes COULEUR et FLOU (fenêtre inchangée)
+    juce::Rectangle<int> prepRows; // VUE LIVE : lignes de préparation, à cacher
+
+    if (wide && ! compact)
+    {
+        // PAYSAGE (Prism Live, écran large) : trois rangées.
+        //   VISUEL                     | IMAGES / CLIPS
+        //   EFFETS IMAGE / CALQUE      | TEXTE, LOOKS, RACCOURCIS
+        //   SCÈNE | RÉACTION | PROJECTION | VIDÉO | ÉCOUTE
+        auto bottom = area.removeFromBottom (170);
+        area.removeFromBottom (10);
+        auto middle = area.removeFromBottom (254);
+        area.removeFromBottom (10);
+        imagesPanel = area.removeFromRight (700);
+        area.removeFromRight (10);
+        viewPanel = area;
+        auto side = middle.removeFromRight (700);
+        middle.removeFromRight (10);
+        imageFxPanel = middle;
+        textPanel = side.removeFromTop (64);
+        side.removeFromTop (10);
+        looksPanel = side.removeFromTop (110);
+        side.removeFromTop (10);
+        keysPanel = side;
+        scenePanel = bottom.removeFromLeft (410);
+        bottom.removeFromLeft (10);
+        reactPanel = bottom.removeFromLeft (44 + 6 * rkw);
+        bottom.removeFromLeft (10);
+        stagePanel = bottom.removeFromLeft (212);
+        bottom.removeFromLeft (10);
+        meterPanel = bottom.removeFromRight (180);
+        bottom.removeFromRight (10);
+        videoPanel = bottom;
+    }
+    else
+    {
+        viewPanel = area.removeFromTop (352); // aperçu réduit pour les lignes COULEUR et FLOU (fenêtre inchangée)
+        area.removeFromTop (10);
+        // VUE LIVE : les deux lignes de préparation sont placées loin en dessous (hors de l'interface), puis
+        // tout ce qui s'y trouve est caché et les lignes suivantes prennent leur place
+        const auto rowsBelowView = area;
+        if (compact)
+            area = { area.getX(), 20000, area.getWidth(), 10000 };
+        const int prepTop = area.getY();
+        auto imagesRow = area.removeFromTop (254);
+        imagesPanel = imagesRow.removeFromLeft (700);
+        imagesRow.removeFromLeft (10);
+        imageFxPanel = imagesRow;
+        area.removeFromTop (10);
+        auto textRow = area.removeFromTop (64);
+        textPanel = textRow.removeFromLeft (700);
+        textRow.removeFromLeft (10);
+        keysPanel = textRow;
+        area.removeFromTop (10);
+        if (compact)
+        {
+            prepRows = { 0, prepTop, getWidth(), area.getY() - prepTop };
+            area = rowsBelowView;
+        }
+        auto lookRow = area.removeFromTop (110);
+        looksPanel = lookRow.removeFromLeft (700);
+        lookRow.removeFromLeft (10);
+        videoPanel = lookRow;
+        area.removeFromTop (10);
+        scenePanel = area.removeFromLeft (410);
+        area.removeFromLeft (10);
+        reactPanel = area.removeFromLeft (44 + 6 * rkw);
+        area.removeFromLeft (10);
+        stagePanel = area.removeFromLeft (212);
+        area.removeFromLeft (10);
+        meterPanel = area;
+    }
+
     {
         auto r = viewPanel.reduced (12, 8).withTrimmedTop (18);
         const int nowW = processor.isLive() ? 290 : 210; // Prism Live : + images par seconde
@@ -1671,17 +1765,7 @@ void PrismAudioProcessorEditor::resized()
         }
         view.setBounds (r);
     }
-    area.removeFromTop (10);
 
-    // VUE LIVE : les deux lignes de préparation sont placées loin en dessous (hors de l'interface), puis
-    // tout ce qui s'y trouve est caché et les lignes suivantes prennent leur place
-    const auto rowsBelowView = area;
-    if (compact)
-        area = { area.getX(), 20000, area.getWidth(), 10000 };
-    const int prepTop = area.getY();
-
-    auto imagesRow = area.removeFromTop (254);
-    imagesPanel = imagesRow.removeFromLeft (700);
     {
         auto r = imagesPanel.reduced (22, 8).withTrimmedTop (18);
         auto line = r.removeFromTop (26);
@@ -1699,8 +1783,6 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromTop (6);
         strip.setBounds (r);
     }
-    imagesRow.removeFromLeft (10);
-    imageFxPanel = imagesRow;
     {
         auto r = imageFxPanel.reduced (22, 8).withTrimmedTop (16);
         auto top = r.removeFromTop (44);
@@ -1756,10 +1838,7 @@ void PrismAudioProcessorEditor::resized()
         line.removeFromLeft (14);
         blurBar.setBounds (line);
     }
-    area.removeFromTop (10);
 
-    auto textRow = area.removeFromTop (64);
-    textPanel = textRow.removeFromLeft (700);
     {
         auto r = textPanel.reduced (22, 8).withTrimmedTop (18);
         textOverToggle.button.setBounds (r.removeFromRight (120));
@@ -1774,31 +1853,9 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromRight (6);
         textBox.setBounds (r);
     }
-    textRow.removeFromLeft (10);
-    keysPanel = textRow;
     keysLabel.setBounds (keysPanel.reduced (18, 6).withTrimmedTop (16));
     keysLabel.setJustificationType (juce::Justification::centredLeft);
-    area.removeFromTop (10);
 
-    for (auto& c : compactHidden) // (re)montrés ; cachés de nouveau juste dessous si la VUE LIVE reste
-        if (c != nullptr)
-            c->setVisible (true);
-    compactHidden.clear();
-    if (compact)
-    {
-        const juce::Rectangle<int> prepRows (0, prepTop, getWidth(), area.getY() - prepTop);
-        for (auto* c : getChildren())
-            if (c->isVisible() && c->getBounds().intersects (prepRows))
-            {
-                c->setVisible (false);
-                compactHidden.add (c);
-            }
-        imagesPanel = imageFxPanel = textPanel = keysPanel = {};
-        area = rowsBelowView;
-    }
-
-    auto lookRow = area.removeFromTop (110);
-    looksPanel = lookRow.removeFromLeft (700);
     {
         auto r = looksPanel.reduced (22, 8).withTrimmedTop (18);
         lookHelp.setBounds (r.removeFromBottom (16));
@@ -1827,8 +1884,6 @@ void PrismAudioProcessorEditor::resized()
         }
         looks.setBounds (r);
     }
-    lookRow.removeFromLeft (10);
-    videoPanel = lookRow;
     {
         auto r = videoPanel.reduced (22, 8).withTrimmedTop (18);
         auto line = r.removeFromTop (28);
@@ -1837,15 +1892,21 @@ void PrismAudioProcessorEditor::resized()
         videoStatus.setBounds (line);
         r.removeFromTop (12);
         line = r.removeFromTop (28);
+        const bool formatAlone = r.getWidth() < 470 && r.getHeight() >= 10 + 28; // PAYSAGE : cadre étroit mais haut
+        if (formatAlone)
+        {
+            formatBox.setBounds (line);
+            r.removeFromTop (10);
+            line = r.removeFromTop (28);
+        }
         exportButton.setBounds (line.removeFromRight (150));
         line.removeFromRight (10);
         fpsBox.setBounds (line.removeFromRight (100));
         line.removeFromRight (10);
-        formatBox.setBounds (line);
+        if (! formatAlone)
+            formatBox.setBounds (line);
     }
-    area.removeFromTop (10);
 
-    scenePanel = area.removeFromLeft (410);
     {
         auto r = scenePanel.reduced (22, 8).withTrimmedTop (18);
         sceneSelector.setBounds (r.removeFromTop (72));
@@ -1857,16 +1918,11 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromLeft (12);
         transitionChoice.setBounds (r);
     }
-    area.removeFromLeft (10);
-    constexpr int rkw = 62; // 6 potards dans REACT
-    reactPanel = area.removeFromLeft (44 + 6 * rkw);
     {
         auto r = panelInner (reactPanel);
         for (auto* k : { &sensKnob, &speedKnob, &trailsKnob, &intensityKnob, &hueKnob, &bandsKnob })
             k->setBounds (r.removeFromLeft (rkw));
     }
-    area.removeFromLeft (10);
-    stagePanel = area.removeFromLeft (212);
     {
         auto r = stagePanel.reduced (22, 8).withTrimmedTop (18);
         safeToggle.button.setBounds (r.removeFromTop (28));
@@ -1883,7 +1939,20 @@ void PrismAudioProcessorEditor::resized()
         r.removeFromTop (6);
         fadeBar.setBounds (r.removeFromTop (20));
     }
-    area.removeFromLeft (10);
-    meterPanel = area;
     meters.setBounds (meterPanel.reduced (18, 8).withTrimmedTop (20));
+
+    for (auto& c : compactHidden) // (re)montrés ; cachés de nouveau juste dessous si la VUE LIVE reste
+        if (c != nullptr)
+            c->setVisible (true);
+    compactHidden.clear();
+    if (! prepRows.isEmpty())
+    {
+        for (auto* c : getChildren())
+            if (c->isVisible() && c->getBounds().intersects (prepRows))
+            {
+                c->setVisible (false);
+                compactHidden.add (c);
+            }
+        imagesPanel = imageFxPanel = textPanel = keysPanel = {};
+    }
 }

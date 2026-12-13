@@ -147,6 +147,14 @@ public:
     bool isCompact() const noexcept { return compact; }
     static constexpr int fullHeight = 1078, compactHeight = 1078 - 338;
 
+    /** Prism Live, disposition PAYSAGE : les mêmes cadres sur trois rangées larges au lieu de cinq
+        (l'image en haut à gauche, IMAGES / CLIPS à côté...). Sur un écran large (portable 16:9), l'interface
+        est bien moins réduite. Taille au moins wideWidth x wideHeight : la place en plus agrandit l'image.
+        La VUE LIVE garde sa disposition (elle n'a déjà que trois rangées). */
+    void setWideLayout (bool shouldBeWide, int width = wideWidth, int height = wideHeight);
+    bool isWideLayout() const noexcept { return wide; }
+    static constexpr int classicWidth = 1280, wideWidth = 1650, wideHeight = 786;
+
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dragHover = true; repaint(); }
@@ -183,6 +191,9 @@ private:
     juce::TextButton stageOptionsButton { "AUTO" }; // qualité et fenêtre du plein écran
     std::unique_ptr<StageWindow> stage;
     bool compact = false;
+    bool wide = false; // disposition PAYSAGE (Prism Live)
+    int wideW = wideWidth, wideH = wideHeight;
+    void applyLayoutSize();
     juce::Array<juce::Component::SafePointer<juce::Component>> compactHidden; // cachés par la VUE LIVE
     juce::Rectangle<int> stageArea; // écran du plein écran
     bool stageLost = false;          // plein écran retiré parce que son écran a disparu
