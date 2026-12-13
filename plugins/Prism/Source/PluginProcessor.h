@@ -321,6 +321,16 @@ public:
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
     /** Le tempo détecté est-il calé (assez sûr et suivi par l'horloge) ? */
     std::atomic<bool> detectedLocked { false };
+    std::atomic<bool> beatFallback { false }; // filet de sécurité actif : les temps de l'horloge font office de kicks
+
+    // Enregistrement de l'entrée pour envoyer un vrai extrait (fil des messages seulement)
+    bool startInputCapture (double seconds);
+    void stopInputCapture() noexcept { captureStop.store (true); }
+    /** -1 : rien en cours ; sinon 0..1 (1 : fini, à enregistrer avec saveInputCapture). */
+    float inputCaptureProgress() const noexcept;
+    bool inputCaptureFinished() const noexcept { return captureState.load() == captureFinished; }
+    /** Écrit le WAV dans Documents/RAVIE Prism Live/Enregistrements (fichier vide si rien). */
+    juce::File saveInputCapture();
 
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
@@ -501,6 +511,14 @@ private:
     std::array<long long, 8> taps {};
     int numTaps = 0;
     prism::TempoFollower tempoFollower;
+    enum { captureIdle = 0, captureRecording = 1, captureFinished = 2 };
+    std::vector<float> captureL, captureR;
+    std::atomic<int> captureState { captureIdle }, captureWritten { 0 };
+    std::atomic<bool> captureStop { false };
+    int captureLength = 0;
+    double captureRate = 48000.0;
+    prism::TempoFollower analysisFollower; // MANUEL / TAP : grille du kick sur le tempo détecté
+    double analysisPpq = 0.0, analysisBpm = 120.0;
     // Grille des temps passée à l'analyse du bloc suivant (reconnaissance du kick)
     double gridNextPpq = 0.0, gridNextBpm = 120.0;
     bool gridNextValid = false;

@@ -141,6 +141,9 @@ void PrismAudioProcessor::prepareToPlay (double sampleRate, int)
     analyzer.prepare (sampleRate);
     tempoDetector.prepare (sampleRate);
     tempoFollower.reset();
+    analysisFollower.reset();
+    analysisPpq = 0.0;
+    analysisBpm = 120.0;
     currentSampleRate.store (sampleRate);
 }
 
@@ -197,7 +200,7 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float* left = buffer.getReadPointer (0);
     const float* right = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
     // Grille des temps pour reconnaître le kick : position prévue à la fin du bloc précédent (hôte en
-    // lecture, Link, ou tempo détecté calé ; pas le tempo à la main, qui peut être approximatif)
+    // lecture, Link, ou tempo détecté calé ; en MANUEL / TAP, grille d'analyse sur le tempo détecté)
     analyzer.setBeatGrid (gridNextPpq, gridNextBpm, gridNextValid);
     const auto kicksBefore = features.kickCount.load (std::memory_order_relaxed);
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
@@ -224,8 +227,38 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         if (peak > inputPeak.load (std::memory_order_relaxed))
             inputPeak.store (peak, std::memory_order_relaxed);
 
+        // Enregistrement de l'entrée (RÉGLAGES > SON > ENREGISTRER 30 S) : copie dans un tampon déjà prêt
+        if (captureState.load (std::memory_order_acquire) == captureRecording)
+        {
+            const int done = captureWritten.load (std::memory_order_relaxed);
+            const bool stop = captureStop.load (std::memory_order_relaxed);
+            const int m = stop ? 0 : juce::jmin (n, captureLength - done);
+            for (int i = 0; i < m; ++i)
+            {
+                captureL[(size_t) (done + i)] = left[i];
+                captureR[(size_t) (done + i)] = right != nullptr ? right[i] : left[i];
+            }
+            captureWritten.store (done + m, std::memory_order_release);
+            if (stop || done + m >= captureLength)
+                captureState.store (captureFinished, std::memory_order_release);
+        }
+
         double ppq = 0.0, bpm = 120.0;
         runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        // Filet de sécurité : la musique joue à plein mais aucun kick n'est reconnu. Plutôt que des
+        // lumières figées, chaque temps de l'horloge compte comme un kick (si l'horloge est sûre :
+        // tempo à la main, Link, ou tempo détecté calé).
+        {
+            const int src = liveSource.load (std::memory_order_relaxed);
+            const bool clockSure = src != sourceAudio || linkActive.load (std::memory_order_relaxed) || detectedLocked.load (std::memory_order_relaxed);
+            const bool fallback = clockSure && analyzer.kicksMissing();
+            beatFallback.store (fallback, std::memory_order_relaxed);
+            if (fallback && std::floor (ppq + n / currentSampleRate.load() * bpm / 60.0) > std::floor (ppq))
+            {
+                features.kickStrength.store (0.7f, std::memory_order_relaxed);
+                features.kickCount.fetch_add (1, std::memory_order_release);
+            }
+        }
         lastBlockMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
         host.playing = true;
         host.bpm = bpm;
@@ -242,6 +275,12 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     gridNextValid = host.playing
                     && (! isLive() || linkActive.load (std::memory_order_relaxed)
                         || (liveSource.load (std::memory_order_relaxed) == sourceAudio && detectedLocked.load (std::memory_order_relaxed)));
+    if (isLive() && ! gridNextValid && analysisFollower.locked)
+    {
+        gridNextPpq = analysisPpq;
+        gridNextBpm = analysisBpm;
+        gridNextValid = true;
+    }
     if (! fixedClock)
         hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
 
@@ -489,11 +528,19 @@ void PrismAudioProcessor::runLiveClock (const float* left, const float* right, i
         const bool kicksPresent = analyzer.samplesSinceKick() < (long long) (8.0 * 60.0 / bpm * sr);
         tempoFollower.follow (est, fresh, n, sr, ppq, bpm, kicksPresent);
         detectedLocked.store (tempoFollower.locked, std::memory_order_relaxed);
+        analysisFollower.reset();
     }
     else
     {
         tempoFollower.reset();
         detectedLocked.store (false, std::memory_order_relaxed);
+        // MANUEL / TAP : l'horloge des lumières suit le tempo choisi, mais la reconnaissance du kick
+        // garde sa propre grille, calée sur le tempo détecté dans le son (le tempo à la main peut être
+        // approximatif : sans cette grille, le kick n'était plus jamais reconnu).
+        const bool kicksPresent = analyzer.samplesSinceKick() < (long long) (8.0 * 60.0 / analysisBpm * sr);
+        analysisFollower.follow (est, fresh, n, sr, analysisPpq, analysisBpm, kicksPresent);
+        analysisBpm = juce::jlimit (40.0, 250.0, analysisBpm);
+        analysisPpq += n / sr * analysisBpm / 60.0;
     }
 
     bpm = juce::jlimit (40.0, 250.0, bpm);
@@ -1594,3 +1641,57 @@ juce::AudioProcessorEditor* PrismAudioProcessor::createEditor()
     return new ravie::ui::EditorShell<PrismAudioProcessorEditor> (*this);
 }
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PrismAudioProcessor(); }
+
+//==============================================================================
+bool PrismAudioProcessor::startInputCapture (double seconds)
+{
+    if (captureState.load (std::memory_order_acquire) == captureRecording)
+        return false;
+    // Le fil audio ne touche pas au tampon tant que l'enregistrement n'est pas lancé
+    const int length = juce::jmax (1, (int) (seconds * currentSampleRate.load()));
+    if ((int) captureL.size() < length)
+    {
+        captureL.assign ((size_t) length, 0.0f);
+        captureR.assign ((size_t) length, 0.0f);
+    }
+    captureLength = length;
+    captureRate = currentSampleRate.load();
+    captureWritten.store (0, std::memory_order_relaxed);
+    captureStop.store (false, std::memory_order_relaxed);
+    captureState.store (captureRecording, std::memory_order_release);
+    return true;
+}
+
+float PrismAudioProcessor::inputCaptureProgress() const noexcept
+{
+    const int state = captureState.load (std::memory_order_acquire);
+    if (state == captureIdle)
+        return -1.0f;
+    return captureLength > 0 ? (float) captureWritten.load (std::memory_order_acquire) / (float) captureLength : 0.0f;
+}
+
+juce::File PrismAudioProcessor::saveInputCapture()
+{
+    if (captureState.load (std::memory_order_acquire) != captureFinished)
+        return {};
+    const int frames = captureWritten.load (std::memory_order_acquire);
+    captureState.store (captureIdle, std::memory_order_release);
+    if (frames <= 0)
+        return {};
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE Prism Live").getChildFile ("Enregistrements");
+    dir.createDirectory();
+    auto file = dir.getChildFile ("Prism entree " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ".wav");
+    std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (file));
+    if (static_cast<juce::FileOutputStream*> (stream.get())->failedToOpen())
+        return {};
+    auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions()
+                                                                     .withSampleRate (captureRate)
+                                                                     .withNumChannels (2)
+                                                                     .withBitsPerSample (24));
+    if (writer == nullptr)
+        return {};
+    const float* chans[] = { captureL.data(), captureR.data() };
+    writer->writeFromFloatArrays (chans, 2, frames);
+    writer.reset();
+    return file;
+}

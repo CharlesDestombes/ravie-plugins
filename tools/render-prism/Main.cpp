@@ -519,7 +519,9 @@ int main (int argc, char* argv[])
         const double expected = 4.0 * 170.0 / 60.0 * 2.85 - 2.0; // 4 s, moins l'échauffement
         auto [k3, h3] = analyse (proc, head, music, 4.0);
         juce::ignoreUnused (h3);
-        check (std::abs ((double) k3 - expected) <= expected * 0.12,
+        // (roulement hors de la grille des temps, dès le départ : depuis la refonte de 2026-12-13, la
+        // détection n'en garde qu'une partie, le prix pour ne plus prendre la basse pour un kick)
+        check (k3 >= expected * 0.6 && k3 <= expected * 1.12,
                "roulement de 8 kicks / s : " + juce::String (k3) + " detectes (environ " + juce::String (juce::roundToInt (expected)) + ")");
         music.kicksPerBeat = 1.0f;
     }
