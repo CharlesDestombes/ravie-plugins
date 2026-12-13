@@ -23,15 +23,30 @@ public:
     ImageStrip (PrismAudioProcessor& p, std::function<int()> shown) : processor (p), shownIndex (std::move (shown)) { startTimerHz (10); }
     ~ImageStrip() override { stopTimer(); }
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    /** Défilement (pixels) : la bande glisse à gauche et à droite quand toutes les vignettes ne tiennent pas. */
+    float getScroll() const noexcept { return scroll; }
+    void scrollTo (float x);
+    float maxScroll() const;
 
 private:
     void timerCallback() override;
-    juce::Rectangle<float> cellBounds (int index) const;
+    juce::Rectangle<float> cellBounds (int index) const; // position dans la bande entière (avant défilement)
+    juce::Rectangle<float> arrowBounds (bool right) const;
+    int cellAt (juce::Point<float> p) const;
+    void revealCell (int index);
     PrismAudioProcessor& processor;
     std::function<int()> shownIndex;
     std::vector<std::shared_ptr<const PrismImage>> images;
-    int seenVersion = -1, lastShown = -2;
+    int seenVersion = -1, lastShown = -2, hovered = -1;
+    float scroll = 0.0f, dragStartScroll = 0.0f;
+    bool dragging = false;
 };
 
 /** Les 8 looks de la banque affichée (A : 1 à 8, B : 9 à 16) : clic = rappeler (ou mémoriser si l'emplacement

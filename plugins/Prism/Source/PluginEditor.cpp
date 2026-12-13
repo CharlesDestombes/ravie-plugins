@@ -251,9 +251,13 @@ void ImageStrip::timerCallback()
     const int shown = shownIndex();
     if (v != seenVersion || shown != lastShown)
     {
+        const bool shownChanged = shown != lastShown;
         seenVersion = v;
         lastShown = shown;
         images = processor.getImages();
+        scrollTo (scroll); // le dossier a pu rétrécir
+        if (shownChanged && ! dragging)
+            revealCell (shown); // l'image affichée (diaporama, look, téléphone) reste visible dans la bande
         repaint();
     }
     else if (processor.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading)
@@ -262,8 +266,54 @@ void ImageStrip::timerCallback()
 
 juce::Rectangle<float> ImageStrip::cellBounds (int index) const
 {
-    const float h = (float) getHeight(), w = h * 1.5f;
-    return { (float) index * (w + 6.0f), 0.0f, w, h };
+    // Bande haute (grande fenêtre) : plusieurs rangées de vignettes, remplies colonne par colonne
+    const float gap = 6.0f, H = (float) getHeight() - 4.0f; // 4 px en bas pour la barre de position
+    const int rows = juce::jlimit (1, 3, (int) ((H + gap) / 90.0f));
+    const float h = (H - gap * (float) (rows - 1)) / (float) rows, w = h * 1.5f;
+    return { (float) (index / rows) * (w + gap), (float) (index % rows) * (h + gap), w, h };
+}
+
+float ImageStrip::maxScroll() const
+{
+    if (images.empty())
+        return 0.0f;
+    return juce::jmax (0.0f, cellBounds ((int) images.size() - 1).getRight() - (float) getWidth());
+}
+
+void ImageStrip::scrollTo (float x)
+{
+    const float clamped = juce::jlimit (0.0f, maxScroll(), x);
+    if (clamped != scroll)
+    {
+        scroll = clamped;
+        repaint();
+    }
+}
+
+void ImageStrip::revealCell (int index)
+{
+    if (index < 0 || index >= (int) images.size())
+        return;
+    const auto c = cellBounds (index);
+    const float margin = 30.0f; // de la place pour les flèches
+    if (c.getX() - margin < scroll)
+        scrollTo (c.getX() - margin);
+    else if (c.getRight() + margin > scroll + (float) getWidth())
+        scrollTo (c.getRight() + margin - (float) getWidth());
+}
+
+juce::Rectangle<float> ImageStrip::arrowBounds (bool right) const
+{
+    auto r = getLocalBounds().toFloat();
+    return right ? r.removeFromRight (26.0f) : r.removeFromLeft (26.0f);
+}
+
+int ImageStrip::cellAt (juce::Point<float> p) const
+{
+    for (int i = 0; i < (int) images.size(); ++i)
+        if (cellBounds (i).translated (-scroll, 0.0f).contains (p))
+            return i;
+    return -1;
 }
 
 void ImageStrip::paint (juce::Graphics& g)
@@ -290,17 +340,25 @@ void ImageStrip::paint (juce::Graphics& g)
         return;
     }
     const int shown = shownIndex();
-    int drawn = 0;
+    const float W = (float) getWidth();
     for (int i = 0; i < (int) images.size(); ++i)
     {
-        auto cell = cellBounds (i);
-        if (cell.getRight() > (float) getWidth() - 50.0f && i < (int) images.size() - 1)
+        auto cell = cellBounds (i).translated (-scroll, 0.0f);
+        if (cell.getRight() < 0.0f)
+            continue;
+        if (cell.getX() > W)
             break;
         g.setColour (background);
         g.fillRect (cell);
         const auto& th = images[(size_t) i]->thumbnail;
+        g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (th, cell.reduced (2.0f), juce::RectanglePlacement::centred);
-        g.setColour (i == shown ? accentBright : outlineStrong);
+        if (i == hovered && i != shown)
+        {
+            g.setColour (highlight.withAlpha (0.12f));
+            g.fillRect (cell);
+        }
+        g.setColour (i == shown ? accentBright : (i == hovered ? highlight : outlineStrong));
         g.drawRect (cell, i == shown ? 2.0f : 1.0f);
         g.setColour (highlight.withAlpha (0.8f));
         g.setFont (monoFont (9.0f, true));
@@ -318,24 +376,101 @@ void ImageStrip::paint (juce::Graphics& g)
             g.setColour (highlight.withAlpha (0.8f));
             g.drawText (juce::String (clip->duration(), 1) + " S", cell.reduced (4.0f, 2.0f), juce::Justification::bottomRight);
         }
-        ++drawn;
     }
-    if (drawn < (int) images.size())
+    const float maxS = maxScroll();
+    if (maxS <= 0.0f)
+        return;
+    // Flèches aux bords (clic = une page plus loin) et barre de position en bas
+    auto drawArrow = [&] (bool right, bool enabled)
     {
-        g.setColour (textDim);
-        g.setFont (monoFont (12.0f, true));
-        g.drawText ("+" + juce::String ((int) images.size() - drawn), getLocalBounds().removeFromRight (46), juce::Justification::centred);
-    }
+        const auto r = arrowBounds (right);
+        g.setGradientFill (juce::ColourGradient (background.withAlpha (0.95f), right ? r.getRight() : r.getX(), 0.0f,
+                                                 background.withAlpha (0.0f), right ? r.getX() - 10.0f : r.getRight() + 10.0f, 0.0f, false));
+        g.fillRect (right ? r.withLeft (r.getX() - 10.0f) : r.withWidth (r.getWidth() + 10.0f));
+        if (! enabled)
+            return;
+        const float cx = r.getCentreX(), cy = r.getCentreY(), s = 7.0f;
+        juce::Path p;
+        if (right)
+            p.addTriangle (cx - s * 0.6f, cy - s, cx - s * 0.6f, cy + s, cx + s * 0.6f, cy);
+        else
+            p.addTriangle (cx + s * 0.6f, cy - s, cx + s * 0.6f, cy + s, cx - s * 0.6f, cy);
+        g.setColour (highlight);
+        g.fillPath (p);
+    };
+    drawArrow (false, scroll > 0.5f);
+    drawArrow (true, scroll < maxS - 0.5f);
+    const float total = maxS + W;
+    const float barW = juce::jmax (24.0f, W * W / total), barX = (W - barW) * scroll / maxS;
+    g.setColour (outlineStrong.withAlpha (0.6f));
+    g.fillRect (0.0f, (float) getHeight() - 3.0f, W, 3.0f);
+    g.setColour (accentBright);
+    g.fillRect (barX, (float) getHeight() - 3.0f, barW, 3.0f);
+}
+
+void ImageStrip::mouseDown (const juce::MouseEvent&)
+{
+    dragging = false;
+    dragStartScroll = scroll;
+}
+
+void ImageStrip::mouseDrag (const juce::MouseEvent& e)
+{
+    // Glisser la bande à la main (au-delà de quelques pixels, ce n'est plus un clic)
+    if (! dragging && std::abs (e.getDistanceFromDragStartX()) > 5)
+        dragging = true;
+    if (dragging)
+        scrollTo (dragStartScroll - (float) e.getDistanceFromDragStartX());
 }
 
 void ImageStrip::mouseUp (const juce::MouseEvent& e)
 {
-    for (int i = 0; i < (int) images.size(); ++i)
-        if (cellBounds (i).contains (e.position))
-        {
-            processor.showImageNow (i);
-            return;
-        }
+    if (dragging)
+    {
+        dragging = false;
+        return;
+    }
+    if (maxScroll() > 0.0f)
+    {
+        const float page = juce::jmax (60.0f, (float) getWidth() * 0.8f);
+        if (arrowBounds (false).contains (e.position) && scroll > 0.5f)
+            return scrollTo (scroll - page);
+        if (arrowBounds (true).contains (e.position) && scroll < maxScroll() - 0.5f)
+            return scrollTo (scroll + page);
+    }
+    const int i = cellAt (e.position);
+    if (i >= 0)
+        processor.showImageNow (i);
+}
+
+void ImageStrip::mouseMove (const juce::MouseEvent& e)
+{
+    const int i = cellAt (e.position);
+    if (i != hovered)
+    {
+        hovered = i;
+        if (i >= 0)
+            setTooltip (images[(size_t) i]->name + "  //  clic = l'afficher tout de suite. Molette ou glisser = parcourir les images.");
+        repaint();
+    }
+}
+
+void ImageStrip::mouseExit (const juce::MouseEvent&)
+{
+    if (hovered != -1)
+    {
+        hovered = -1;
+        repaint();
+    }
+}
+
+void ImageStrip::mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails& w)
+{
+    // Molette verticale ou pavé tactile horizontal : les deux font défiler la bande
+    const float delta = std::abs (w.deltaX) > std::abs (w.deltaY) ? w.deltaX : w.deltaY;
+    if (maxScroll() <= 0.0f || delta == 0.0f)
+        return juce::Component::mouseWheelMove (e, w);
+    scrollTo (scroll - delta * 400.0f);
 }
 
 //==============================================================================
@@ -743,7 +878,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     folderLabel.setColour (juce::Label::textColourId, colours::textDim);
     folderLabel.setMinimumHorizontalScale (0.6f);
     addAndMakeVisible (folderLabel);
-    strip.setTooltip ("Clic sur une image = l'afficher tout de suite. L'ordre suit le nom des fichiers (01-..., 02-...).");
+    strip.setTooltip ("Clic sur une image = l'afficher tout de suite. Molette, glisser ou flèches = parcourir toutes les images. L'ordre suit le nom des fichiers (01-..., 02-...).");
     cameraToggle.attach (*this, s, "camera", "CAMÉRA"_fr);
     cameraToggle.button.setTooltip ("Flux vidéo en direct (webcam, carte d'acquisition HDMI / USB) à la place des images du dossier : "
                                     "scène IMAGE et calque, avec tous les effets. CUT figé l'image entre deux coupes (stop-motion au rythme)."_fr);

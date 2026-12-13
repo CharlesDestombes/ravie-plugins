@@ -6,6 +6,7 @@
 #include <ravie/ui/FactoryPresets.h>
 
 #include "VideoDecoder.h"
+#include "ImageLoading.h"
 
 #include <cstring>
 
@@ -1193,27 +1194,36 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
     return entry;
 }
 
-std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f)
+std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f, size_t& budget)
 {
-    auto img = juce::ImageFileFormat::loadFrom (f);
+    juce::MemoryBlock data;
+    if (! f.loadFileAsData (data) || data.isEmpty())
+        return nullptr;
+    auto img = juce::ImageFileFormat::loadFrom (data.getData(), data.getSize());
     if (! img.isValid())
         return nullptr;
-    img = img.convertedToFormat (juce::Image::ARGB);
-    // On réduit les grandes photos : la mémoire et la carte graphique restent tranquilles
-    const int longest = juce::jmax (img.getWidth(), img.getHeight());
-    if (longest > maxImageSide)
+    // Photo de téléphone : l'appareil enregistre l'image couchée et note dans l'EXIF comment la redresser
+    const int orientation = prism::imageload::readOrientation (data.getData(), data.getSize());
+    data.reset();
+    const bool swap = orientation >= 5;
+    const int w = swap ? img.getHeight() : img.getWidth(), h = swap ? img.getWidth() : img.getHeight();
+    // Assez de pixels pour remplir un écran 1080p sans agrandir ; au-delà du budget mémoire, l'ancienne taille réduite
+    auto size = prism::imageload::fitForScreen (w, h, photoScreenW, photoScreenH, maxPhotoSide);
+    if ((size_t) size.x * (size_t) size.y * 4 > budget)
     {
-        const double k = (double) maxImageSide / longest;
-        img = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * k)), juce::jmax (1, juce::roundToInt (img.getHeight() * k)),
-                            juce::Graphics::highResamplingQuality);
+        const double k = juce::jmin (1.0, (double) maxImageSide / juce::jmax (w, h));
+        size = { juce::jmax (1, juce::roundToInt (w * k)), juce::jmax (1, juce::roundToInt (h * k)) };
     }
+    // On réduit avant de tourner (moins de pixels à déplacer)
+    img = prism::imageload::downscale (img, swap ? size.y : size.x, swap ? size.x : size.y);
+    img = prism::imageload::applyOrientation (img, orientation);
+    budget -= juce::jmin (budget, (size_t) img.getWidth() * (size_t) img.getHeight() * 4);
     auto entry = std::make_shared<PrismImage>();
     entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
     entry->name = f.getFileNameWithoutExtension();
     entry->image = img;
     const double tk = 160.0 / juce::jmax (img.getWidth(), img.getHeight());
-    entry->thumbnail = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * tk)), juce::jmax (1, juce::roundToInt (img.getHeight() * tk)),
-                                     juce::Graphics::mediumResamplingQuality);
+    entry->thumbnail = prism::imageload::downscale (img, juce::roundToInt (img.getWidth() * tk), juce::roundToInt (img.getHeight() * tk));
     return entry;
 }
 
@@ -1273,7 +1283,7 @@ void PrismAudioProcessor::run()
         const juce::ScopedLock sl (imageLock);
         cache = imageCache;
     }
-    size_t clipBudget = maxClipMemory;
+    size_t clipBudget = maxClipMemory, photoBudget = maxPhotoMemory;
     loadingCount.store (juce::jmin (maxImages, files.size()));
     for (const auto& f : files)
     {
@@ -1288,6 +1298,8 @@ void PrismAudioProcessor::run()
         {
             if (it->second->clip != nullptr)
                 clipBudget -= juce::jmin (clipBudget, it->second->clip->bytes());
+            else
+                photoBudget -= juce::jmin (photoBudget, (size_t) it->second->image.getWidth() * (size_t) it->second->image.getHeight() * 4);
             loaded.push_back (it->second);
             continue;
         }
@@ -1302,7 +1314,7 @@ void PrismAudioProcessor::run()
                 imageVersion.fetch_add (1);
             }
         }
-        else if (auto entry = loadImageFile (f))
+        else if (auto entry = loadImageFile (f, photoBudget))
             loaded.push_back (entry);
     }
     const juce::ScopedLock sl (imageLock);

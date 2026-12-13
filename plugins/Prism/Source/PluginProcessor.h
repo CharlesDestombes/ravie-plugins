@@ -341,6 +341,10 @@ public:
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
     static constexpr int maxImages = 64, maxImageSide = 1280;
+    // Photos : gardées assez grandes pour remplir un écran 1920 x 1080 sans agrandissement (donc sans pixels visibles),
+    // 4096 px au plus ; 640 Mo au total, au-delà les photos suivantes reprennent l'ancienne taille (1280 px)
+    static constexpr int photoScreenW = 1920, photoScreenH = 1080, maxPhotoSide = 4096;
+    static constexpr size_t maxPhotoMemory = (size_t) 640 * 1024 * 1024;
     // Clips vidéo : réduits à 854 px (le côté le plus long), 30 images/s et 30 s au plus chacun,
     // 1,2 Go au total (au-delà, les clips suivants sont coupés plus court)
     static constexpr int maxClipSide = 854;
@@ -352,6 +356,8 @@ public:
     /** Recharge le dossier (pour prendre en compte des images ajoutées). */
     void reloadImages();
     std::vector<std::shared_ptr<const PrismImage>> getImages() const;
+    /** Lit une photo : redressée selon son EXIF, réduite pour remplir un écran 1080p ; budget = mémoire photo restante. */
+    static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f, size_t& budget);
     std::atomic<int> imageVersion { 0 };
     std::atomic<int> jumpToImage { -1 }; // clic sur une vignette : afficher cette image tout de suite
     enum class FolderStatus { none, loading, ready, missing, empty };
@@ -502,7 +508,6 @@ private:
     std::array<std::atomic<float>*, numLookParams> lookRaw {};
     std::atomic<float>* lookParam = nullptr;
     std::atomic<float>* bankParam = nullptr;
-    static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
     std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
 

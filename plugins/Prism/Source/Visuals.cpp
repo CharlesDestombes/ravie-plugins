@@ -855,6 +855,20 @@ void VisualView::updateMosaic (float speedParam)
     mosaicTilesShown.store (mosaicTiles);
 }
 
+// Mipmaps : versions réduites précalculées par la carte graphique ; une photo affichée plus petite que sa taille
+// (mosaïque, logo qui rebondit) reste lisse au lieu de scintiller et de crénelé
+static void enableMipmaps (juce::OpenGLTexture& tex)
+{
+    using namespace juce::gl;
+    if (glGenerateMipmap == nullptr)
+        return;
+    tex.bind();
+    glGenerateMipmap (GL_TEXTURE_2D);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    tex.unbind();
+}
+
 VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismImage>& img)
 {
     if (img == nullptr)
@@ -864,6 +878,8 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
     {
         g.texture = std::make_unique<juce::OpenGLTexture>();
         g.texture->loadImage (img->image);
+        if (img->clip == nullptr)
+            enableMipmaps (*g.texture); // photo : nette aussi en petit (vignettes MOSAIC, BOUNCE, KALEIDO)
         g.aspect = (float) img->image.getWidth() / (float) juce::jmax (1, img->image.getHeight());
         g.seenCut = clipCuts;
         g.seenRestart = clipRestarts;
