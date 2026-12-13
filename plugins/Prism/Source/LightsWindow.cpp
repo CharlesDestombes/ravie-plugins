@@ -1,4 +1,5 @@
 #include "LightsWindow.h"
+#include "LaserFigures.h"
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
@@ -1212,13 +1213,41 @@ public:
                                     "ses programmes intégrés (animation automatique, ou au son de son micro) ; il faut leurs valeurs dans le "
                                     "profil (LASER MODE 60 AUTO=105 SON=190 pour le KUB 1500 RGB)."_fr);
         laserProgramBox.onChange = [this] { editLaser().program = juce::jmax (0, laserProgramBox.getSelectedId() - 1); commit(); refreshLaser(); };
+        // FIGURE / CHORÉ, thème de couleur, rigolos (lasers à motifs combinés : KUB 1500 RGB 16 CH)
+        laserFigureBox.setTooltip ("FIGURE du laser : un motif + un mouvement + une rotation (KUB 1500 RGB 16 CH). CHORÉ : Prism choisit "
+                                   "la figure selon la musique (calme : nappes et vagues, groove : formes, montée : motifs multipliés de "
+                                   "plus en plus vite, drop : grandes formes multicolores, et de temps en temps un rigolo). MOTIF "
+                                   "CLASSIQUE : la ligne LASER ci-dessus. Une figure choisie reste tout le temps, même en CALME."_fr);
+        laserFigureBox.onChange = [this]
+        {
+            const int id = laserFigureBox.getSelectedId();
+            if (id == 1)
+                rig.lookLaser[(size_t) motionTarget.getSelectedId() - 2].own = false;
+            else
+                editLaser().figure = id == 2 ? LaserLook::figureNone : id == 3 ? LaserLook::figureChore : id - 9;
+            commit();
+            refreshLaser();
+        };
+        for (int k = 0; k < numLaserThemes; ++k)
+            laserThemeBox.addItem ("THÈME "_fr + juce::String (juce::CharPointer_UTF8 (laserThemes[k].name)), k + 1);
+        laserThemeBox.setTooltip ("Couleurs des figures. SUIT LES LUMIÈRES : la couleur la plus proche de celle des PAR et des lyres. "
+                                  "GLACE, FEU, ACIDE, NÉON, PUR : une couleur au calme, deux qui alternent en groove et en montée, "
+                                  "multicolore au début du drop. COULEUR n (ligne LASER) passe avant le thème."_fr);
+        laserThemeBox.onChange = [this] { editLaser().theme = juce::jmax (0, laserThemeBox.getSelectedId() - 1); commit(); refreshLaser(); };
+        laserFunBox.addItem ("RIGOLOS : JAMAIS", 1);
+        laserFunBox.addItem ("RIGOLOS : RARES", 2);
+        laserFunBox.addItem ("RIGOLOS : SOUVENT", 3);
+        laserFunBox.setTooltip ("CHORÉ : un cochon, un cœur, une autruche qui court... pendant 2 à 4 temps, au groove seulement (jamais au drop). "
+                                "RARES : environ une fois toutes les 32 mesures ; SOUVENT : toutes les 8 mesures."_fr);
+        laserFunBox.onChange = [this] { editLaser().fun = juce::jmax (0, laserFunBox.getSelectedId() - 1); commit(); refreshLaser(); };
         for (juce::Component* c : { (juce::Component*) &laserPatternBox, (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton,
-                                    (juce::Component*) &laserProgramBox })
+                                    (juce::Component*) &laserProgramBox, (juce::Component*) &laserFigureBox, (juce::Component*) &laserThemeBox,
+                                    (juce::Component*) &laserFunBox })
             addAndMakeVisible (c);
 
         for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
                          &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow, &laserLabel, &laserHint,
-                         &roleLabel, &targetLabel, &colourLabel, &groupLabel, &safetyLabel })
+                         &roleLabel, &targetLabel, &colourLabel, &groupLabel, &safetyLabel, &figureLabel, &figureNow })
         {
             styleLabel (*l);
             addAndMakeVisible (*l);
@@ -1228,6 +1257,7 @@ public:
         styleLabel_.setText ("AMBIANCE", juce::dontSendNotification);
         looksLabel.setText ("PAR LOOK", juce::dontSendNotification);
         laserLabel.setText ("LASER", juce::dontSendNotification);
+        figureLabel.setText ("FIGURE", juce::dontSendNotification);
         laserHint.setText ({}, juce::dontSendNotification);
         roleLabel.setText ("DANS LE LOOK", juce::dontSendNotification);
         targetLabel.setText ("CIBLE", juce::dontSendNotification);
@@ -1381,7 +1411,7 @@ public:
         refreshPorts();
         refreshControls();
         startTimerHz (30);
-        setSize (1220, 840);
+        setSize (1220, 882);
     }
 
     ~LightsPage() override
@@ -1407,7 +1437,7 @@ public:
     {
         auto r = getLocalBounds().reduced (10);
         // Haut : boîtier, état, blackout ; ambiance, master, mouvement, lasers, strobe ; ambiance par look
-        settingsArea = r.removeFromTop (220);
+        settingsArea = r.removeFromTop (262);
         auto s = settingsArea.reduced (10, 8);
         auto row = s.removeFromTop (28);
         portLabel.setBounds (row.removeFromLeft (70));
@@ -1492,6 +1522,16 @@ public:
         laserProgramBox.setBounds (row.removeFromLeft (170));
         row.removeFromLeft (14);
         laserHint.setBounds (row);
+        s.removeFromTop (8);
+        row = s.removeFromTop (28);
+        figureLabel.setBounds (row.removeFromLeft (70));
+        laserFigureBox.setBounds (row.removeFromLeft (230));
+        row.removeFromLeft (6);
+        laserThemeBox.setBounds (row.removeFromLeft (200));
+        row.removeFromLeft (6);
+        laserFunBox.setBounds (row.removeFromLeft (170));
+        row.removeFromLeft (14);
+        figureNow.setBounds (row);
 
         r.removeFromTop (10);
         // Droite : appareils
@@ -1723,6 +1763,30 @@ private:
         laserColourBox.setEnabled (byPrism);
         laserStillButton.setEnabled (byPrism);
         for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton, (juce::Component*) &laserProgramBox })
+            c->setAlpha (look && ! l.own ? 0.55f : 1.0f);
+        // FIGURE
+        laserFigureBox.clear (juce::dontSendNotification);
+        if (look)
+            laserFigureBox.addItem ("= GÉNÉRAL"_fr, 1);
+        laserFigureBox.addItem ("MOTIF CLASSIQUE", 2);
+        laserFigureBox.addItem ("CHORÉ (SELON LA MUSIQUE)"_fr, 3);
+        static const char* sections[] = { "CALME", "GROOVE", "MONTÉE", "DROP", "RIGOLOS" };
+        for (int m = 0; m < numMoments; ++m)
+        {
+            laserFigureBox.addSectionHeading (juce::String (juce::CharPointer_UTF8 (sections[m])));
+            for (int k = 0; k < numLaserFigures; ++k)
+                if (laserFigures[k].moment == m)
+                    laserFigureBox.addItem (juce::String (juce::CharPointer_UTF8 (laserFigures[k].name)) + (laserFigures[k].unsafeY ? " (!)" : ""), k + 10);
+        }
+        laserFigureBox.setSelectedId (look && ! l.own ? 1 : l.figure == LaserLook::figureNone ? 2 : l.figure == LaserLook::figureChore ? 3 : l.figure + 9,
+                                      juce::dontSendNotification);
+        laserThemeBox.setSelectedId (l.theme + 1, juce::dontSendNotification);
+        laserFunBox.setSelectedId (l.fun + 1, juce::dontSendNotification);
+        const bool figures = l.figure != LaserLook::figureNone && byPrism;
+        laserThemeBox.setEnabled (figures);
+        laserFunBox.setEnabled (figures && l.figure == LaserLook::figureChore);
+        laserFigureBox.setEnabled (byPrism);
+        for (juce::Component* c : { (juce::Component*) &laserThemeBox, (juce::Component*) &laserFunBox })
             c->setAlpha (look && ! l.own ? 0.55f : 1.0f);
         laserHint.setText (! byPrism ? juce::String ("LE LASER JOUE SEUL (MOTIF : ÉTEINT POSSIBLE)"_fr)
                                      : look ? "LOOK " + juce::String (target) + " (LIGNE LYRES)"
@@ -2020,6 +2084,17 @@ private:
         const juce::String now = juce::String ("EN COURS : ") + styleName (snap.style);
         if (now != styleNow.getText())
             styleNow.setText (now, juce::dontSendNotification);
+        {
+            // CHORÉ / FIGURE du laser : moment de la musique et figure en cours
+            static const char* moments[] = { "CALME", "GROOVE", "MONTÉE", "DROP", "RIGOLO" };
+            juce::String fig;
+            if (snap.laserFigure >= 0)
+                fig << juce::String (juce::CharPointer_UTF8 (moments[juce::jlimit (0, 4, snap.laserMoment)])) << " : "
+                    << (snap.laserFigure < numLaserFigures ? juce::String (juce::CharPointer_UTF8 (laserFigures[snap.laserFigure].name))
+                                                           : juce::String ("4-3-2-1"));
+            if (fig != figureNow.getText())
+                figureNow.setText (fig, juce::dontSendNotification);
+        }
         const juce::String fogText = snap.fog > 0.0f ? "FUME " + juce::String (juce::roundToInt (snap.fog * 100.0f)) + " %" : juce::String();
         if (fogText != fogNow.getText())
         {
@@ -2040,7 +2115,8 @@ private:
     juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         levelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, tiltMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         tiltMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
-    juce::Label laserLabel, laserHint, roleLabel, targetLabel, colourLabel, groupLabel, safetyLabel;
+    juce::Label laserLabel, laserHint, roleLabel, targetLabel, colourLabel, groupLabel, safetyLabel, figureLabel, figureNow;
+    juce::ComboBox laserFigureBox, laserThemeBox, laserFunBox;
     int editTarget = 0; // cible réglée par PAN / TILT / VISER
     juce::OwnedArray<juce::ComboBox> lookBoxes;
     juce::OwnedArray<juce::TextButton> bankButtons;

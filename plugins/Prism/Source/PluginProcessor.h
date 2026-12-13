@@ -157,6 +157,7 @@ public:
     /** Lumières à la main (pads, Launchpad, téléphone) : lyres sur la BOULE (pad tenu, ou bascule du téléphone),
         laser coupé (bascule), flash blanc d'un groupe (pad tenu ; le téléphone le confirme toutes les 300 ms). */
     std::atomic<bool> aimHeld { false }, aimLatched { false }, lightsLaserKill { false };
+    std::atomic<int> lightsLaserCountdown { 0 }; // pad COMPTE À REBOURS : +1 à chaque appui
     std::atomic<int> groupFlashHeld { 0 };
     std::array<std::atomic<double>, 4> remoteFlashUntilMs {};
     bool lightsAimAll() const noexcept { return aimHeld.load() || aimLatched.load(); }
@@ -225,6 +226,7 @@ public:
         midiLaserKill,          // laser coupé / relancé
         midiFlashGroup1,        // .. midiFlashGroup1 + 3 : flash blanc d'un groupe tant que le pad est tenu
         midiLooksAuto = midiFlashGroup1 + 4, // LOOKS AUTO marche / arrêt
+        midiLaserCountdown = midiFlashGroup1 + 5, // laser : compte à rebours 4-3-2-1 sur les 4 temps suivants
         numMidiActions
     };
     static juce::String midiActionName (int action);
