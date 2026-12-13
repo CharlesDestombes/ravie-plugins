@@ -1506,7 +1506,7 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             if (const int code = (int) state.getProperty ("remotecode", 0); code >= 1000 && code <= 9999)
                 remoteCode.store (code);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "autolooks", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
             state.removeProperty (id, nullptr);
     }
     // Plein écran : qualité et fenêtre (absents des anciennes sessions : AUTO, fenêtré)
