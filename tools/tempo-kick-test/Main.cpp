@@ -5,10 +5,15 @@
 //   ./build.sh && ./tempo-kick-test            (résumé)
 //   ./tempo-kick-test --wav dossier            (écrit aussi les boucles en WAV pour les écouter)
 //   ./tempo-kick-test --check                  (code de sortie 1 si un seuil n'est pas tenu)
+//   ./tempo-kick-test --sans-grille                 (pire cas : aucune grille des temps, ni hôte, ni tempo détecté)
+//   ./tempo-kick-test --sens 0.01              (bouton SENS de Prism, 0 à 1)
+//   ./tempo-kick-test --reel morceau.wav [--verite real/morceau-verite.txt]
+//                                              (morceau réel, par ex. un enregistrement ENREG. 30 S de Prism Live)
 
 #include "Analyzer.h"
 #include "TempoDetector.h"
 #include "Scenarios.h"
+#include "RealFile.h"
 
 #include <cstdio>
 #include <cstdlib>
@@ -60,9 +65,12 @@ struct TempoFollowerCompat
 
 struct Result
 {
-    int truth = 0, hit = 0, falseKicks = 0, missed = 0, breakFalse = 0;
+    int truth = 0, hit = 0, falseKicks = 0, missed = 0, breakFalse = 0, fallbackBeats = 0;
     double lockedPct = 0.0, phaseSigned = 0.0, bpmMeanErr = 0.0, bpmMaxErr = 0.0, within01 = 0.0, phaseMs = 0.0, lockTime = -1.0, displayed = 0.0;
 };
+
+static bool noGrid = false;
+static float sensitivity = 0.5f;
 
 static Result run (const Track& tr)
 {
@@ -91,9 +99,9 @@ static Result run (const Track& tr)
     {
         const float* x = tr.audio.data() + pos;
 #ifdef PRISM_ANALYZER_GRID
-        analyzer.setBeatGrid (ppq, bpm, follower.locked);
+        analyzer.setBeatGrid (ppq, bpm, follower.locked && ! noGrid); // pire cas : pas de grille
 #endif
-        analyzer.process (x, nullptr, block, 0.5f, features);
+        analyzer.process (x, nullptr, block, sensitivity, features);
         const uint32_t k = features.kickCount.load();
         const double tEnd = (pos + block) / sr;
         for (uint32_t i = seen; i < k; ++i)
@@ -113,16 +121,25 @@ static Result run (const Track& tr)
 #else
         follower.follow (tempo.latest(), fresh, block, sr, ppq, bpm);
 #endif
+#ifdef PRISM_ANALYZER_GRID
+        // Filet de sécurité de l'appli : temps de l'horloge envoyés comme kicks si aucun n'est reconnu
+        if (analyzer.kicksMissing() && follower.locked && std::floor (ppq + block / sr * bpm / 60.0) > std::floor (ppq))
+        {
+            ++r.fallbackBeats;
+            if (std::getenv ("BENCH_TRACE") != nullptr && std::string (std::getenv ("BENCH_TRACE")) == tr.name)
+                std::printf ("  secours a %.2f s\n", tEnd);
+        }
+#endif
         ppq += block / sr * bpm / 60.0;
 
         // Mesures du tempo toutes les 0,5 s, après 12 s (et pas dans les 12 s qui suivent un changement)
         if ((pos / block) % 47 == 0)
         {
             const double truthBpm = tr.tempoAt (tEnd);
-            double lastChange = 0.0;
+            double lastChange = tr.measureFrom;
             for (auto& s : tr.tempoSegments)
                 if (tEnd >= s.first)
-                    lastChange = s.first;
+                    lastChange = std::max (lastChange, s.first);
             const double e = std::abs (bpm - truthBpm);
             ++checks;
             lockedCount += follower.locked ? 1 : 0;
@@ -214,9 +231,39 @@ static void writeWav (const std::string& path, const std::vector<float>& a)
     }
 }
 
+// Morceau réel : avec la vérité, mêmes mesures que les boucles ; sans, ce que Prism a trouvé
+static int runReal (const std::string& audioPath, const std::string& truthPath, bool check)
+{
+    Track tr;
+    bool hasTruth = false;
+    if (! loadReal (audioPath, truthPath, tr, hasTruth))
+    {
+        std::printf ("Impossible de lire %s %s\n", audioPath.c_str(), truthPath.c_str());
+        return 2;
+    }
+    if (! hasTruth)
+        tr.kicks.clear();
+    const Result r = run (tr);
+    const double minutes = tr.audio.size() / sr / 60.0;
+    if (! hasTruth)
+    {
+        std::printf ("%s : %.1f s, %d kicks reconnus (%.0f par minute), BPM affiché à la fin %.2f, calé %.0f %% du temps, %d temps de secours\n", tr.name.c_str(),
+                     minutes * 60.0, r.falseKicks, r.falseKicks / minutes, r.displayed, r.lockedPct, r.fallbackBeats);
+        return 0;
+    }
+    std::printf ("%-36s %6s %6s %6s %6s %6s | %8s %8s %8s %6s %7s %7s %6s %6s %7s\n", "morceau", "kicks", "trouv", "faux", "manq", "break", "BPM aff", "err moy",
+                 "err max", "<0.1%", "cal ms", "biais", "cale a", "%cale", "secours");
+    std::printf ("%-36s %6d %6d %6d %6d %6d | %8.2f %8.3f %8.3f %5.0f%% %7.1f %7.1f %5.1fs %5.0f%% %7d\n", tr.name.c_str(), r.truth, r.hit, r.falseKicks, r.missed,
+                 r.breakFalse, r.displayed, r.bpmMeanErr, r.bpmMaxErr, r.within01, r.phaseMs, r.phaseSigned, r.lockTime, r.lockedPct, r.fallbackBeats);
+    const bool ok = r.falseKicks * 100 <= 3 * r.truth && r.missed * 100 <= 4 * r.truth && r.bpmMeanErr < 0.05 && r.phaseMs < 15.0;
+    if (check)
+        std::printf ("%s\n", ok ? "OK" : "ECHEC");
+    return check && ! ok ? 1 : 0;
+}
+
 int main (int argc, char** argv)
 {
-    std::string wavDir;
+    std::string wavDir, realPath, truthPath;
     bool check = false;
     for (int i = 1; i < argc; ++i)
     {
@@ -224,9 +271,19 @@ int main (int argc, char** argv)
             wavDir = argv[++i];
         else if (std::strcmp (argv[i], "--check") == 0)
             check = true;
+        else if (std::strcmp (argv[i], "--sans-grille") == 0)
+            noGrid = true; // pire cas : le kick doit être reconnu sans aucune grille des temps
+        else if (std::strcmp (argv[i], "--sens") == 0 && i + 1 < argc)
+            sensitivity = (float) std::atof (argv[++i]);
+        else if (std::strcmp (argv[i], "--reel") == 0 && i + 1 < argc)
+            realPath = argv[++i];
+        else if (std::strcmp (argv[i], "--verite") == 0 && i + 1 < argc)
+            truthPath = argv[++i];
     }
-    std::printf ("%-36s %6s %6s %6s %6s %6s | %8s %8s %8s %6s %7s %7s %6s %6s\n", "scenario", "kicks", "trouv", "faux", "manq", "break",
-                 "BPM aff", "err moy", "err max", "<0.1%", "cal ms", "biais", "cale a", "%cale");
+    if (! realPath.empty())
+        return runReal (realPath, truthPath, check);
+    std::printf ("%-36s %6s %6s %6s %6s %6s | %8s %8s %8s %6s %7s %7s %6s %6s %7s\n", "scenario", "kicks", "trouv", "faux", "manq", "break",
+                 "BPM aff", "err moy", "err max", "<0.1%", "cal ms", "biais", "cale a", "%cale", "secours");
     int failures = 0;
     int totalFalse = 0, totalMissed = 0, totalTruth = 0;
     for (auto& rec : recipes())
@@ -237,15 +294,15 @@ int main (int argc, char** argv)
         const Result r = run (tr);
         if (tr.noBeat)
         {
-            std::printf ("%-36s %6d %6d %6d %6d %6d | %8s %8s %8s %6s %7s %7s %6s %5.0f%%\n", tr.name.c_str(), 0, 0, r.falseKicks, 0, 0, "-", "-", "-", "-", "-", "-", "-",
-                         r.lockedPct);
+            std::printf ("%-36s %6d %6d %6d %6d %6d | %8s %8s %8s %6s %7s %7s %6s %5.0f%% %7d\n", tr.name.c_str(), 0, 0, r.falseKicks, 0, 0, "-", "-", "-", "-", "-", "-", "-",
+                         r.lockedPct, r.fallbackBeats);
             totalFalse += r.falseKicks;
             if (r.falseKicks > 6 || r.lockedPct > 5.0)
                 ++failures;
             continue;
         }
-        std::printf ("%-36s %6d %6d %6d %6d %6d | %8.2f %8.3f %8.3f %5.0f%% %7.1f %7.1f %5.1fs %5.0f%%\n", tr.name.c_str(), r.truth, r.hit, r.falseKicks, r.missed,
-                     r.breakFalse, r.displayed, r.bpmMeanErr, r.bpmMaxErr, r.within01, r.phaseMs, r.phaseSigned, r.lockTime, r.lockedPct);
+        std::printf ("%-36s %6d %6d %6d %6d %6d | %8.2f %8.3f %8.3f %5.0f%% %7.1f %7.1f %5.1fs %5.0f%% %7d\n", tr.name.c_str(), r.truth, r.hit, r.falseKicks, r.missed,
+                     r.breakFalse, r.displayed, r.bpmMeanErr, r.bpmMaxErr, r.within01, r.phaseMs, r.phaseSigned, r.lockTime, r.lockedPct, r.fallbackBeats);
         totalFalse += r.falseKicks;
         totalMissed += r.missed;
         totalTruth += r.truth;

@@ -14,6 +14,7 @@
 // - réglages, looks et périphériques audio sont sauvegardés tout seuls (toutes les 20 s
 //   et à la fermeture) : un plantage en soirée ne fait pas tout perdre.
 
+#include <deque>
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <juce_gui_extra/juce_gui_extra.h>
 #include <juce_audio_plugin_client/Standalone/juce_StandaloneFilterWindow.h>
@@ -437,12 +438,112 @@ private:
     juce::String error;
 };
 
+/** Ce que PRISM entend : niveau d'entrée, kicks reconnus par minute, tempo détecté, filet de sécurité ;
+    et ENREGISTRER 30 S, pour envoyer un vrai extrait si la détection se trompe. */
+class AnalysisCheckPanel : public juce::Component, private juce::Timer
+{
+public:
+    explicit AnalysisCheckPanel (PrismAudioProcessor& p) : processor (p)
+    {
+        info.setFont (monoFont (11.0f));
+        info.setJustificationType (juce::Justification::topLeft);
+        info.setColour (juce::Label::textColourId, colours::text);
+        addAndMakeVisible (info);
+        record.setTooltip ("Enregistre 30 s de ce qui arrive dans PRISM (WAV, dans Documents > RAVIE Prism Live > Enregistrements). "
+                           "Si les kicks sont mal reconnus, envoie ce fichier : il sert à régler la détection."_fr);
+        record.onClick = [this]
+        {
+            if (processor.inputCaptureProgress() >= 0.0f && ! processor.inputCaptureFinished())
+                processor.stopInputCapture();
+            else if (processor.startInputCapture (30.0))
+                saved = juce::File();
+        };
+        addAndMakeVisible (record);
+        reveal.onClick = [this]
+        {
+            if (saved.existsAsFile())
+                saved.revealToUser();
+        };
+        addChildComponent (reveal);
+        startTimerHz (4);
+        timerCallback();
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        auto buttons = r.removeFromBottom (28);
+        record.setBounds (buttons.removeFromLeft (220));
+        buttons.removeFromLeft (8);
+        reveal.setBounds (buttons.removeFromLeft (200));
+        r.removeFromBottom (6);
+        info.setBounds (r);
+    }
+
+private:
+    void timerCallback() override
+    {
+        const double now = juce::Time::getMillisecondCounterHiRes() / 1000.0;
+        // Kicks par minute sur les 15 dernières secondes
+        const auto kicks = processor.features.kickCount.load();
+        history.push_back ({ now, kicks });
+        while (history.size() > 2 && now - history.front().first > 15.0)
+            history.pop_front();
+        const double span = now - history.front().first;
+        const double perMinute = span > 2.0 ? (double) (kicks - history.front().second) * 60.0 / span : 0.0;
+        peak = juce::jmax (processor.inputPeak.load(), peak * 0.7f);
+        const float db = juce::Decibels::gainToDecibels (peak, -90.0f);
+        const double bpm = processor.detectedBpm.load(), conf = processor.detectedConfidence.load();
+        const bool fallback = processor.beatFallback.load();
+        juce::String t;
+        t << "ENTRÉE "_fr << (db <= -89.0f ? juce::String ("-") : juce::String (db, 0) + " dB")
+          << "   KICKS " << juce::roundToInt (perMinute) << " / MIN"
+          << "   TEMPO DÉTECTÉ "_fr << (bpm > 0.0 ? juce::String (bpm, 1) : juce::String ("-"))
+          << (conf >= 0.12 ? " (SÛR)"_fr : " (INCERTAIN)") << "\n";
+        if (db < -50.0f)
+            t << "Pas de son : vérifie la carte son et les entrées ci-dessus."_fr;
+        else if (fallback)
+            t << "Aucun kick reconnu alors que la musique joue : les lumières battent sur le tempo (secours). "
+                 "Enregistre 30 s et envoie le fichier."_fr;
+        else if (db > -1.0f)
+            t << "Entrée trop forte (saturée) : baisse le gain de la carte son."_fr;
+        else
+            t << "Kicks reconnus normalement. Le bouton SENS règle la sensibilité (50 % conseillé)."_fr;
+        info.setText (t, juce::dontSendNotification);
+        info.setColour (juce::Label::textColourId, fallback || db > -1.0f ? juce::Colour (0xffffb020) : colours::text);
+
+        const float progress = processor.inputCaptureProgress();
+        if (processor.inputCaptureFinished())
+        {
+            saved = processor.saveInputCapture();
+            reveal.setVisible (saved.existsAsFile());
+            record.setButtonText (saved.existsAsFile() ? "ENREGISTRÉ : RECOMMENCER"_fr : "ÉCHEC : RECOMMENCER"_fr);
+        }
+        else if (progress >= 0.0f)
+            record.setButtonText ("ARRÊTER ("_fr + juce::String (juce::roundToInt (30.0f * (1.0f - progress))) + " S)");
+        else if (! saved.existsAsFile())
+            record.setButtonText ("ENREGISTRER 30 S");
+    }
+
+    PrismAudioProcessor& processor;
+    juce::Label info;
+    juce::TextButton record { "ENREGISTRER 30 S" }, reveal { "OUVRIR LE DOSSIER" };
+    std::deque<std::pair<double, uint32_t>> history;
+    juce::File saved;
+    float peak = 0.0f;
+};
+
 /** Fenêtre « Entrée audio » : la carte son en français ; AVANCE ouvre les réglages complets de JUCE (en anglais). */
 class AudioSettings : public juce::Component
 {
 public:
     AudioSettings (juce::AudioDeviceManager& dm, PrismAudioProcessor* p) : card (dm, p), selector (dm, 1, 2, 0, 2, true, false, true, false)
     {
+        if (p != nullptr)
+        {
+            check = std::make_unique<AnalysisCheckPanel> (*p);
+            addAndMakeVisible (*check);
+        }
         help.setText ("Choisis la carte son qui reçoit la sortie de la table (REC OUT / BOOTH / sortie master), "
                       "puis les entrées où arrive le câble. PRISM n'envoie aucun son."_fr,
                       juce::dontSendNotification);
@@ -459,11 +560,11 @@ public:
         advanced.onClick = [this]
         {
             selector.setVisible (advanced.getToggleState());
-            setSize (580, advanced.getToggleState() ? 760 : 330);
+            setSize (580, (advanced.getToggleState() ? 760 : 330) + extraHeight());
         };
         addAndMakeVisible (advanced);
         addChildComponent (selector);
-        setSize (580, 330);
+        setSize (580, 330 + extraHeight());
     }
 
     void paint (juce::Graphics& g) override { g.fillAll (colours::panel); }
@@ -472,14 +573,22 @@ public:
         auto r = getLocalBounds().reduced (12);
         help.setBounds (r.removeFromTop (40));
         card.setBounds (r.removeFromTop (230));
+        if (check != nullptr)
+        {
+            check->setBounds (r.removeFromTop (extraHeight() - 8));
+            r.removeFromTop (8);
+        }
         advanced.setBounds (r.removeFromTop (26).removeFromLeft (260));
         r.removeFromTop (8);
         selector.setBounds (r);
     }
 
 private:
+    int extraHeight() const noexcept { return check != nullptr ? 96 : 0; }
+
     juce::Label help;
     SoundCardPanel card;
+    std::unique_ptr<AnalysisCheckPanel> check;
     juce::TextButton advanced { "AVANCÉ (EN ANGLAIS)..."_fr };
     juce::AudioDeviceSelectorComponent selector;
 };

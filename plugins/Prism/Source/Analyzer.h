@@ -76,15 +76,17 @@ public:
             f->reset();
         kd = KickDetector {};
         kd.tick = std::max (1, (int) std::lround (sampleRate / 1000.0));
-        kd.window = (int) std::lround (0.012 * sampleRate);
+        kd.window = (int) std::lround (0.018 * sampleRate);
         kd.refractory = (int) std::lround (0.09 * sampleRate);
         kd.warmup = (int) (0.25 * sampleRate);
         hat = Onset {};
         // Échauffement : le contrôle de gain a besoin d'un quart de seconde pour connaître le niveau
         hat.holdoff = (int) (0.25 * sampleRate);
         levelEnv = 0.0f;
+        lowSlow = kickMusicLevel = lowMax = 0.0f;
         auto coef = [this] (float ms) { return 1.0f - std::exp (-1.0f / (ms * 0.001f * fs)); };
-        levelDecay = std::exp (std::log (0.5f) / (8.0f * fs));
+        levelDecay = std::exp (std::log (0.5f) / (60.0f * fs));
+        referenceDecay = std::exp (std::log (0.5f) / (30.0f * fs));
         subMaxDecay = std::exp (std::log (0.5f) / 2000.0f); // par milliseconde : moitié en 2 s
         hatFastA = coef (0.5f);
         hatFastR = coef (12.0f);
@@ -106,6 +108,16 @@ public:
 
     /** Temps écoulé depuis le dernier kick (en échantillons), pour savoir si le morceau est dans un break. */
     long long samplesSinceKick() const noexcept { return kd.sinceKick; }
+
+    /** Filet de sécurité : la musique joue à plein (grave aussi fort que quand les kicks passaient, ou que
+        le plus fort des 30 dernières secondes) mais aucun kick n'est reconnu depuis 4 s. Ce n'est pas un
+        break (le grave y baisse nettement) : c'est un kick que la détection ne reconnaît pas. L'appli fait
+        alors battre les lumières sur l'horloge plutôt que de les laisser figées. */
+    bool kicksMissing() const noexcept
+    {
+        const float usual = kickMusicLevel > 0.0f ? std::min (kickMusicLevel, lowMax) : lowMax;
+        return kd.sinceKick > (long long) (4.0f * fs) && lowSlow > 1.0e-3f && lowSlow > 0.8f * usual;
+    }
 
     /** sensitivity 0..1 : plus haut = détecte des coups plus faibles. */
     void process (const float* left, const float* right, int n, float sensitivity, Features& out) noexcept
@@ -160,6 +172,15 @@ public:
             out.bands[b].store (std::pow (norm, 1.5f) * gate, std::memory_order_relaxed);
         }
         out.level.store (std::sqrt (std::max (0.0f, levelEnv)), std::memory_order_relaxed);
+        // Niveau du grave (moyenne sur 1 s), celui des passages avec kick, et le plus fort récent
+        {
+            const float low = std::sqrt (std::max (0.0f, bandEnv[0] + bandEnv[1]));
+            lowSlow += (low - lowSlow) * std::min (1.0f, (float) n / fs);
+            kickMusicLevel *= std::pow (levelDecay, (float) n);
+            if (kd.sinceKick < (long long) (0.5f * fs))
+                kickMusicLevel = std::max (kickMusicLevel, lowSlow);
+            lowMax = std::max (lowSlow, lowMax * std::pow (referenceDecay, (float) n));
+        }
         if (kicks > 0)
         {
             out.kickStrength.store (kickMax, std::memory_order_relaxed);
@@ -191,16 +212,23 @@ private:
         // Coup en cours d'examen
         bool examining = false;
         int examLeft = 0, window = 576;
-        float peakSub = 0.0f, peakPunch = 0.0f;
+        float peakSub = 0.0f, peakPunch = 0.0f, startPunch = 0.0f;
         double startPpq = 0.0;
         bool startGrid = false;
-        // Ce qu'on a appris sur les kicks du morceau
-        float level = 0.0f;      // niveau grave habituel d'un kick
-        float punchRatio = 0.0f; // punch / grave habituel au début d'un kick
-        double offsetBeats = 0.0; // retard du son sur la grille
+        // Repères (voir decideKick) et retard du son sur la grille
+        static constexpr int historySize = 24;
+        std::array<float, historySize> history {};
+        std::array<long long, historySize> historyClock {};
+        int historyPos = 0, historyCount = 0;
+        float reference = 0.0f, kickLevel = 0.0f;
+        double offsetBeats = 0.0;
         int learned = 0, candidates = 0;
-        std::array<long long, 8> strongTimes {}; // derniers coups « kick » (horloge en échantillons)
+        std::array<long long, 8> strongTimes {}; // coups « kick » sans grille (horloge en échantillons)
         int strongPos = 0;
+        // Coups nets et réguliers qui ne passent pas (le niveau du morceau a changé)
+        long long streakClock = 0, streakGap = 0;
+        float streakForce = 0.0f;
+        int streak = 0;
         int holdoff = 0, refractory = 4320, warmup = 12000;
         float subMax = 0.0f;
         long long sinceKick = 1LL << 40, clock = 0;
@@ -217,8 +245,9 @@ private:
             --k.holdoff;
         if (k.warmup > 0)
             --k.warmup;
-        // L'habitude se perd lentement (morceau plus calme, autre morceau) : moitié en 8 s
-        k.level *= levelDecay;
+        // Les repères se perdent lentement (break, morceau plus calme)
+        k.reference *= referenceDecay;
+        k.kickLevel *= levelDecay;
 
         bool hit = false;
         if (++k.tickCount < k.tick)
@@ -246,6 +275,17 @@ private:
 
         if (k.examining)
         {
+            // Un vrai coup qui démarre pendant l'examen d'un coup plus faible (souvent une note de basse
+            // juste avant le kick) : on repart de lui, sinon le kick serait vu en retard ou pas du tout.
+            if (punch > 2.5f * std::max (k.startPunch, 1.0e-4f) && punch > k.peakPunch && sub > 0.15f * k.subMax)
+            {
+                k.examLeft = k.window;
+                k.peakSub = sub;
+                k.peakPunch = k.startPunch = punch;
+                k.startPpq = ppqNow;
+                k.startGrid = gridValid;
+                return false;
+            }
             k.peakSub = std::max (k.peakSub, sub);
             k.peakPunch = std::max (k.peakPunch, punch);
             k.examLeft -= k.tick;
@@ -261,7 +301,7 @@ private:
         // Début d'un coup : le grave double vite, ou le punch monte (x2,5) avec du grave
         // Le grave du coup doit compter : au moins 20 % du plus fort grave des 2 dernières secondes
         k.subMax = std::max (sub, k.subMax * subMaxDecay);
-        const float floorLevel = std::max ({ 2.0e-3f, k.level * (0.25f - 0.15f * sensitivity), 0.2f * k.subMax });
+        const float floorLevel = std::max (1.0e-3f, 0.15f * k.subMax);
         // Attaque rapide : le kick double en quelques ms ; une note de basse lente (nappe, intro) non
         const float sub6 = k.subEnv[(size_t) ((k.histPos - 7 + n) % n)];
         const bool subRise = sub > 2.0f * std::max (lowSub, 1.0e-4f) && sub > 1.4f * sub6;
@@ -272,7 +312,7 @@ private:
             k.examining = true;
             k.examLeft = k.window;
             k.peakSub = sub;
-            k.peakPunch = punch;
+            k.peakPunch = k.startPunch = punch;
             k.startPpq = ppqNow;
             k.startGrid = gridValid;
         }
@@ -282,7 +322,39 @@ private:
     bool decideKick (float sensitivity, float& strength) noexcept
     {
         auto& k = kd;
+        // Force « kick » d'un coup : son punch (100-300 Hz), jamais plus que 2,5 fois son grave, et un peu
+        // moins si le punch est faible devant le grave. Une note de basse, même aussi grave et forte qu'un
+        // kick, a peu de punch ; un bruit sans grave (caisse claire, voix, intro filtrée) n'a pas de grave.
         const float ratio = k.peakPunch / std::max (k.peakSub, 1.0e-6f);
+        const float force = std::min (k.peakPunch, 2.5f * k.peakSub) * std::sqrt (std::clamp (ratio, 0.3f, 1.2f) / 1.2f);
+
+        // Trois repères, dont aucun ne peut rester bloqué :
+        //  - contraste : la force comparée aux coups graves des dernières secondes (médiane des 24 derniers),
+        //    un kick sort nettement du lot ;
+        //  - niveau du kick : moyenne des kicks reconnus, oubliée de moitié en 60 s ; une note de basse dans
+        //    un break, bien plus faible, ne passe pas pour un kick ;
+        //  - plus fort coup récent (tous coups confondus), pour ignorer les miettes.
+        float sorted[KickDetector::historySize];
+        int count = 0;
+        const long long now = k.clock - k.window, maxAge = (long long) (1.5 * fs);
+        for (int i = 0; i < std::min (k.historyCount, KickDetector::historySize); ++i)
+            if (now - k.historyClock[(size_t) i] < maxAge)
+                sorted[count++] = k.history[(size_t) i];
+        float median = force;
+        if (count >= 4)
+        {
+            std::nth_element (sorted, sorted + count / 2, sorted + count);
+            median = sorted[count / 2];
+        }
+        k.history[(size_t) k.historyPos] = force;
+        k.historyClock[(size_t) k.historyPos] = now;
+        k.historyPos = (k.historyPos + 1) % KickDetector::historySize;
+        ++k.historyCount;
+        const float contrast = count >= 4 ? force / std::max (median, 1.0e-7f) : 1.0f;
+        if (force > k.reference)
+            k.reference = k.reference <= 0.0f ? force : k.reference + 0.5f * (force - k.reference);
+        const float relLevel = k.kickLevel > 0.0f ? force / k.kickLevel : 1.0f;
+
         // Écart à la grille (en temps), retard du son déjà retiré
         double gridError = 1.0;
         if (k.startGrid)
@@ -292,88 +364,102 @@ private:
             gridError = std::abs (d);
         }
         const double beatSeconds = gridBpm > 30.0 ? 60.0 / gridBpm : 0.5;
-        const bool onBeat = k.startGrid && gridError * beatSeconds < 0.03 && gridError < 0.15;
-        // Punch habituel d'un kick : on suit le haut de la distribution (les kicks sont les coups graves
-        // qui ont le plus de punch ; une basse, même très attaquée, en a moins). Monte vite, descend lentement.
-        if (k.punchRatio <= 0.0f)
-            k.punchRatio = ratio;
-        else if (k.level <= 0.0f || k.peakSub > 0.3f * k.level)
-            k.punchRatio += (ratio > k.punchRatio ? 0.25f : 0.002f) * (ratio - k.punchRatio);
-        ++k.candidates;
-        const float relLevel = k.level > 0.0f ? k.peakSub / k.level : 1.0f;
-        const float relPunch = k.punchRatio > 0.0f ? ratio / k.punchRatio : 1.0f;
-        const float slack = 0.15f * (sensitivity - 0.5f); // sensibilité : seuils un peu plus bas ou plus hauts
-        // A le son d'un kick : le niveau et le punch habituels
-        const bool strong = (relLevel > 0.6f - slack && relPunch > 0.85f - slack) || (relLevel > 0.3f - slack && relPunch > 1.15f - slack);
-        // Sans grille : il faut aussi un rythme, trois coups « kick » régulièrement espacés (sinon, dans
-        // une intro sans rythme, les notes de basse les plus attaquées passeraient pour des kicks)
-        bool periodic = false;
-        if (strong)
-        {
-            const long long now = k.clock - k.window;
-            const long long tol = (long long) (0.025 * fs);
-            for (int j = 0; j < (int) k.strongTimes.size() && ! periodic; ++j)
-            {
-                const long long tj = k.strongTimes[(size_t) j];
-                if (tj <= 0)
-                    continue;
-                for (int i = 0; i < (int) k.strongTimes.size(); ++i)
-                {
-                    const long long ti = k.strongTimes[(size_t) i], interval = tj - ti;
-                    if (ti <= 0 || interval < (long long) (0.2 * fs) || interval > (long long) (1.1 * fs))
-                        continue;
-                    const long long gap = now - tj;
-                    if (std::llabs (gap - interval) < tol || std::llabs (gap - 2 * interval) < tol)
-                    {
-                        periodic = true;
-                        break;
-                    }
-                }
-            }
-            k.strongTimes[(size_t) k.strongPos] = now;
-            k.strongPos = (k.strongPos + 1) % (int) k.strongTimes.size();
-        }
+        const bool onBeat = k.startGrid && gridError * beatSeconds < 0.035 && gridError < 0.15;
+        // Bouton SENS : seuils x1,12 (0 %) à x0,88 (100 %), x1 au milieu (effet volontairement modéré)
+        const float m = 1.12f - 0.24f * std::clamp (sensitivity, 0.0f, 1.0f);
+        const bool audible = k.peakSub > 3.0e-3f && force > 0.08f * k.reference;
         bool accept;
-        if (k.candidates <= 4)
-            accept = k.peakSub > 0.5f * k.subMax && ratio > 0.5f; // début : un gros coup grave avec du punch
-        else if (onBeat)
-            accept = (relLevel > 0.35f - slack && relPunch > 0.65f - slack) || (relLevel > 0.12f && relPunch > 0.85f - slack);
-        else if (k.startGrid)
-            accept = strong; // hors du temps (breakbeat, kick décalé)
-        else
-            accept = strong && (periodic || k.learned < 6);
+        if (onBeat) // sur le temps : il suffit de sortir du lot ou d'avoir le niveau habituel
+            accept = relLevel > 0.4f * m && (contrast > 1.5f * m || relLevel > 0.8f * m);
+        else if (k.startGrid) // hors du temps (roulement, kick décalé) : il faut tout
+            accept = relLevel > 0.8f * m && contrast > 2.0f * m;
+        else // sans grille : un vrai kick, et un rythme (trois coups régulièrement espacés) ; au tout
+             // début, quand le contraste n'a pas encore de sens, les coups les plus forts
+            accept = relLevel > 0.6f * m && (contrast > 1.6f * m || (k.historyCount < 16 && force > 0.6f * k.reference)) && periodic (true);
+        // Roulement de kicks (montée avant le drop) : des coups serrés, tous au niveau des kicks reconnus
+        // et parmi les plus forts récents. Ils ne sortent pas du lot (ils SONT le lot) ni de la grille.
+        if (! accept && k.learned >= 2 && relLevel > 0.9f * m && relLevel < 1.5f && force > 0.8f * k.reference && contrast > 0.9f
+            && k.sinceKick < (long long) (0.6f * fs) && (! k.startGrid || (k.sinceKick < (long long) (0.16f * fs) && relLevel > 0.95f * m)))
+            accept = true;
+        accept = accept && audible;
+
+        // Le morceau a changé de niveau (le DJ baisse la voie, morceau plus calme) : 3 coups de suite qui
+        // sortent nettement du lot, sur le temps et de force égale, redeviennent le niveau du kick.
+        bool reanchor = false;
+        if (! accept && audible && contrast > 2.0f && (onBeat || ! k.startGrid))
+        {
+            const long long gap = now - k.streakClock;
+            const bool next = gap > (long long) (0.25 * fs) && gap < (long long) (0.75 * fs)
+                              && (onBeat || k.streakGap == 0 || std::llabs (gap - k.streakGap) < (long long) (0.025 * fs))
+                              && force > 0.7f * k.streakForce && force < 1.4f * k.streakForce;
+            k.streak = next ? k.streak + 1 : 1;
+            k.streakGap = next ? gap : 0;
+            k.streakClock = now;
+            k.streakForce = force;
+            if (k.streak >= 3)
+            {
+                reanchor = accept = true;
+                k.kickLevel = force;
+                k.streak = 0;
+            }
+        }
 #ifdef PRISM_KICK_TRACE
-        PRISM_KICK_TRACE (k, ratio, relLevel, relPunch, onBeat, gridError, accept);
+        PRISM_KICK_TRACE (k, force, relLevel, contrast, onBeat, gridError, accept);
 #endif
+        ++k.candidates;
         if (! accept)
             return false;
-
-        // On apprend des coups sûrs (sur le temps, ou au début sans grille)
-        if (onBeat || ! k.startGrid)
-        {
-            const float a = k.learned < 4 ? 0.5f : 0.15f;
-            k.level = k.level <= 0.0f ? k.peakSub : k.level + a * (k.peakSub - k.level);
-            k.punchRatio += 0.1f * (ratio - k.punchRatio); // le punch habituel suit les vrais kicks
-            ++k.learned;
-        }
-        // Le niveau habituel ne descend pas sous la moitié du coup le plus fort récent
-        k.level = std::max (k.level, 0.5f * k.peakSub);
-        if (k.startGrid)
+        if (! reanchor)
+            k.kickLevel = k.kickLevel <= 0.0f ? force : k.kickLevel + 0.25f * (force - k.kickLevel);
+        ++k.learned;
+        if (k.startGrid && relLevel > 0.6f)
         {
             double d = k.startPpq;
             d -= std::floor (d + 0.5);
-            if (relPunch > 0.8f && std::abs (d - k.offsetBeats) * beatSeconds < 0.06)
+            if (std::abs (d - k.offsetBeats) * beatSeconds < 0.06)
                 k.offsetBeats += 0.1 * (d - k.offsetBeats);
         }
-        // Un deuxième coup accepté moins de 90 ms après le précédent est le même kick (le premier était
-        // peut-être la fin d'une note de basse juste avant) : on a appris de lui, mais on ne recompte pas.
+        // Un deuxième coup accepté moins de 90 ms après le précédent est le même kick : on ne recompte pas.
         const bool sameKick = k.sinceKick < (long long) k.refractory + k.window;
         k.holdoff = k.refractory / 6;
         k.sinceKick = 0;
         if (sameKick)
             return false;
-        strength = std::clamp (k.peakSub / std::max (k.level * 1.25f, 1.0e-6f), 0.0f, 1.0f);
+        strength = std::clamp (relLevel, 0.0f, 1.0f);
         return true;
+    }
+
+    // Sans grille : ce coup tombe-t-il dans un rythme régulier avec les coups « kick » récents ?
+    bool periodic (bool remember) noexcept
+    {
+        auto& k = kd;
+        const long long now = k.clock - k.window;
+        const long long tol = (long long) (0.025 * fs);
+        bool found = false;
+        for (int j = 0; j < (int) k.strongTimes.size() && ! found; ++j)
+        {
+            const long long tj = k.strongTimes[(size_t) j];
+            if (tj <= 0)
+                continue;
+            for (int i = 0; i < (int) k.strongTimes.size(); ++i)
+            {
+                const long long ti = k.strongTimes[(size_t) i], interval = tj - ti;
+                if (ti <= 0 || interval < (long long) (0.2 * fs) || interval > (long long) (1.1 * fs))
+                    continue;
+                const long long gap = now - tj;
+                if (std::llabs (gap - interval) < tol || std::llabs (gap - 2 * interval) < tol)
+                {
+                    found = true;
+                    break;
+                }
+            }
+        }
+        if (remember)
+        {
+            k.strongTimes[(size_t) k.strongPos] = now;
+            k.strongPos = (k.strongPos + 1) % (int) k.strongTimes.size();
+        }
+        return found;
     }
 
     bool detect (Onset& o, float x, float fastA, float fastR, float slowC, float threshold, float ratio, int refractory) noexcept
@@ -409,10 +495,11 @@ private:
     KickDetector kd;
     double gridPpq = 0.0, gridBpm = 120.0;
     bool gridValid = false;
-    float levelDecay = 0.99999f, subMaxDecay = 0.9997f;
+    float levelDecay = 0.99999f, referenceDecay = 0.99999f, subMaxDecay = 0.9997f;
     ravie::dsp::Biquad bandHp[numBands], bandLp[numBands];
     float bandEnv[numBands] {}, bandPeak[numBands] {};
     float levelEnv = 0.0f;
+    float lowSlow = 0.0f, kickMusicLevel = 0.0f, lowMax = 0.0f;
     Onset hat;
 
     float hatFastA = 0.1f, hatFastR = 0.01f, hatSlow = 0.001f;

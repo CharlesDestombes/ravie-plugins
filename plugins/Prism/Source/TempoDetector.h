@@ -47,6 +47,7 @@ public:
         double bpm = 0.0;        // tempo ramené dans la plage
         double confidence = 0.0; // 0..1
         double phase = 0.0;      // fraction de temps écoulée depuis le dernier temps (à la fin du dernier bloc)
+        bool fromKicks = false;  // rythme peu net, confirmé seulement par les kicks reconnus (mix très dense)
     };
 
     void prepare (double sampleRate)
@@ -460,6 +461,25 @@ private:
         // hasard : environ 25 %) et un pic net (le temps ressort au-dessus du reste). Une intro sans
         // rythme reste sous 0,12 (seuil du TempoFollower).
         current.confidence = peak > 0.0 ? std::clamp (std::min ((lastContrast - 0.04) / 0.1, (lastFit - 0.3) / 0.2), 0.0, 1.0) : 0.0;
+        // Mix très dense (tout est compressé, les attaques se noient) : si les kicks reconnus tombent
+        // régulièrement sur les temps de ce tempo, c'est une preuve suffisante.
+        {
+            int on = 0, total = 0;
+            for (long long f : kickFrames)
+            {
+                const double a = (double) (written - 1 - f);
+                if (f <= 0 || a < 0.0 || a >= count)
+                    continue;
+                double d = (a - age0) / p;
+                d -= std::round (d);
+                ++total;
+                on += std::abs (d) * p < 0.035 * frameRate && std::abs (d) < 0.1 ? 1 : 0;
+            }
+            lastKickFit = total > 0 ? (double) on / total : 0.0;
+            const double kickConfidence = clampD ((lastKickFit - 0.6) / 0.25, 0.0, 1.0) * clampD ((total - 6) / 4.0, 0.0, 1.0);
+            current.fromKicks = current.confidence < 0.12 && kickConfidence > 0.2;
+            current.confidence = std::max (current.confidence, 0.6 * kickConfidence);
+        }
         // Le dernier temps est tombé « age » trames avant la fin de la dernière trame
         current.phase = std::fmod ((age + attackDelay) / p, 1.0);
         return true;
@@ -491,7 +511,7 @@ private:
     float prevLog = 0.0f, prevLogSub = 0.0f, prevLogPunch = 0.0f;
     int sinceEstimate = 0;
     long long samplesAfter = 0;
-    double lastFit = 0.0, lastContrast = 0.0;
+    double lastFit = 0.0, lastContrast = 0.0, lastKickFit = 0.0;
     Estimate current;
 };
 
@@ -553,7 +573,8 @@ public:
         {
             // Même tempo : on moyenne de plus en plus (estimations déjà au centième près)
             steady = std::min (steady + 1, 12);
-            const double gain = std::max (0.15, 1.0 / (1.0 + steady));
+            // (estimation confirmée seulement par les kicks : moins précise, elle compte trois fois moins)
+            const double gain = std::max (0.15, 1.0 / (1.0 + steady)) * (est.fromKicks ? 0.3 : 1.0);
             raw += (d - raw) * (locked ? gain : 1.0);
             jumpVotes = 0;
             take = true;

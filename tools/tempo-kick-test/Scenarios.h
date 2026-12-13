@@ -22,9 +22,13 @@ struct Recipe
     double rumbleGain = 0.0;
     std::vector<double> hatBeats, openHatBeats, clapBeats;
     double hatGain = 0.18, clapGain = 0.35;
+    double snareBodyGain = 0.0; // corps de caisse claire / tom (180 Hz) sur les clap : beaucoup de punch, peu de grave
+    std::vector<double> tomBeats; double tomGain = 0.0; // toms (110 -> 80 Hz) : grave ET punch
     double padGain = 0.0;
     std::vector<std::pair<int, int>> breakBars; // mesures [début, fin[ sans kick
     double gainDb = -1.0, noise = 0.0, hum = 0.0;
+    double reverbWet = 0.0, drive = 1.6;  // mix dense : réverbe et master très compressé
+    double midDrone = 0.0;                // nappe tenue grave-médium (110-220 Hz), en continu
     double fadeAt = -1.0, fadeDb = 0.0; // à partir de fadeAt s, le volume baisse de fadeDb en 2 s
     double minBpm = 90.0;
     bool noBeat = false; // ambiance sans rythme : aucun kick, aucun tempo ne doit être calé
@@ -125,7 +129,14 @@ inline Track build (const Recipe& r)
         for (double hb : r.openHatBeats)
             m.add (beatTime (bar * 4.0 + hb), 0.2, noiseHit (0.07, 6000.0, ++seed), (float) r.hatGain * 0.8f);
         for (double cb : r.clapBeats)
+        {
             m.add (beatTime (bar * 4.0 + cb), 0.2, clap (++seed), (float) r.clapGain);
+            if (r.snareBodyGain > 0.0)
+                m.add (beatTime (bar * 4.0 + cb), 0.15, [] (double u) { return (float) (std::sin (twoPi * 185.0 * u) * std::exp (-u / 0.04)); }, (float) r.snareBodyGain);
+        }
+        for (double tb : r.tomBeats)
+            m.add (beatTime (bar * 4.0 + tb), 0.3, [] (double u) {
+                return (float) (std::sin (twoPi * (80.0 * u + 30.0 * 0.05 * (1.0 - std::exp (-u / 0.05)))) * std::min (1.0, u / 0.001) * std::exp (-u / 0.12)); }, (float) r.tomGain);
     }
     if (r.subGain > 0.0)
     {
@@ -145,7 +156,19 @@ inline Track build (const Recipe& r)
             return (float) (s * (0.7 + 0.3 * std::sin (twoPi * 0.1 * t)));
         }, (float) r.padGain);
     }
-    master (m.buf, r.gainDb);
+    if (r.midDrone > 0.0)
+    {
+        const auto* kicks = &tr.kicks;
+        m.add (0.0, r.seconds, [kicks] (double t) {
+            double s = 0.0;
+            for (double hz : { 110.0, 146.8, 164.8, 220.0 })
+                for (int k = 1; k <= 3; ++k)
+                    s += std::sin (twoPi * hz * k * t * (1.0 + 0.003 * k)) / (k * 1.5);
+            return (float) (s * (0.75 + 0.25 * std::sin (twoPi * 0.23 * t)) * sidechain (*kicks, t, 0.4, 0.15));
+        }, (float) r.midDrone);
+    }
+    reverb (m.buf, r.reverbWet);
+    master (m.buf, r.gainDb, r.drive);
     if (r.fadeAt >= 0.0)
         for (size_t i = 0; i < m.buf.size(); ++i)
         {
@@ -343,6 +366,68 @@ inline std::vector<Recipe> recipes()
         r.padGain = 0.18;
         r.hatBeats = offHats;
         r.hatGain = 0.1;
+        v.push_back (r);
+    }
+    {
+        Recipe r;
+        r.name = "techno126-caisse-claire-toms";
+        r.description = "Techno 126 « vraie prod » : caisse claire avec du corps (185 Hz), toms, basse, voix filtrée (médium), niveau moyen";
+        r.tempo = { { 0.0, 126.0 } };
+        r.bassSteps = { 2, 6, 10, 14 };
+        r.bassGain = 0.6;
+        r.hatBeats = offHats;
+        r.clapBeats = { 1, 3 };
+        r.snareBodyGain = 0.8;
+        r.tomBeats = { 2.75, 3.25, 3.5 };
+        r.tomGain = 0.7;
+        r.padGain = 0.15;
+        r.gainDb = -10.0;
+        r.noise = 0.002;
+        v.push_back (r);
+    }
+    {
+        Recipe r;
+        r.name = "techno130-mix-dense-masterise";
+        r.description = "Techno 130 mixée comme en vrai : sub roulant peu pompé, nappe grave-médium continue, réverbe, master très compressé, -14 dB";
+        r.tempo = { { 0.0, 130.0 } };
+        r.kickSweep = 80.0;
+        r.kickClick = 0.15;
+        r.kickGain = 1.2;
+        r.bassSteps = { 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15 };
+        r.bassGain = 0.5;
+        r.bassDecay = 0.12;
+        r.bassScDepth = 0.35;
+        r.subGain = 0.25;
+        r.subScDepth = 0.3;
+        r.midDrone = 0.25;
+        r.hatBeats = offHats;
+        r.clapBeats = { 1, 3 };
+        r.snareBodyGain = 0.4;
+        r.reverbWet = 0.4;
+        r.drive = 2.5;
+        r.gainDb = -14.0;
+        r.noise = 0.003;
+        v.push_back (r);
+    }
+    {
+        Recipe r;
+        r.name = "mix-ecrase-kick-noye";
+        r.description = "Cas extrême : mix écrasé (saturation forte) où le kick n'est pas plus fort que la basse dans le grave";
+        r.tempo = { { 0.0, 130.0 } };
+        r.kickSweep = 80.0;
+        r.bassSteps = { 1, 2, 3, 5, 6, 7, 9, 10, 11, 13, 14, 15 };
+        r.bassGain = 0.7;
+        r.bassDecay = 0.12;
+        r.bassScDepth = 0.35;
+        r.subGain = 0.35;
+        r.subScDepth = 0.3;
+        r.midDrone = 0.35;
+        r.hatBeats = offHats;
+        r.clapBeats = { 1, 3 };
+        r.reverbWet = 0.5;
+        r.drive = 4.0;
+        r.gainDb = -14.0;
+        r.knownLimit = true;
         v.push_back (r);
     }
     {

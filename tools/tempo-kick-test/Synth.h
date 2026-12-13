@@ -36,6 +36,7 @@ struct Track
     std::vector<std::pair<double, double>> noKickZones;   // breaks : (début, fin) s, où tout kick détecté est faux
     bool noBeat = false, knownLimit = false, phaseAmbiguous = false;
     double minBpm = 90.0;             // plage de repli réglée dans l'appli
+    double measureFrom = 0.0;         // morceau réel : le tempo se mesure à partir du 1er kick
     double tempoAt (double t) const
     {
         double b = tempoSegments.front().second;
@@ -129,13 +130,37 @@ inline double sidechain (const std::vector<double>& kicks, double t, double dept
     return 1.0 - depth * (1.0 - x * x * (3.0 - 2.0 * x));
 }
 
-inline void master (std::vector<float>& a, double gainDb)
+// Réverbe simple (4 peignes en parallèle) : la queue remplit les trous entre les coups, comme un vrai mix
+inline void reverb (std::vector<float>& a, double wet)
+{
+    if (wet <= 0.0)
+        return;
+    const int delays[4] = { 1557, 1617, 1491, 1422 };
+    std::vector<float> out (a.size(), 0.0f);
+    for (int d : delays)
+    {
+        std::vector<float> buf ((size_t) d * 2, 0.0f);
+        float lp = 0.0f;
+        for (size_t i = 0; i < a.size(); ++i)
+        {
+            const size_t idx = i % (size_t) (d * 2);
+            const float y = i >= (size_t) (d * 2) ? buf[idx] : 0.0f;
+            lp += 0.5f * (y - lp);
+            buf[idx] = a[i] + 0.82f * lp;
+            out[i] += y * 0.25f;
+        }
+    }
+    for (size_t i = 0; i < a.size(); ++i)
+        a[i] += (float) wet * out[i];
+}
+
+inline void master (std::vector<float>& a, double gainDb, double drive = 1.6)
 {
     float peak = 1.0e-9f;
     for (float v : a)
         peak = std::max (peak, std::abs (v));
-    const float pre = 1.6f / peak; // un peu de saturation, comme un master de club
-    const float post = (float) std::pow (10.0, gainDb / 20.0) * 0.95f / std::tanh (1.6f);
+    const float pre = (float) drive / peak; // saturation, comme un master de club (drive fort = très compressé)
+    const float post = (float) std::pow (10.0, gainDb / 20.0) * 0.95f / std::tanh ((float) drive);
     for (float& v : a)
         v = std::tanh (v * pre) * post;
 }

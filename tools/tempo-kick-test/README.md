@@ -12,6 +12,14 @@ hard techno, kick sourd sous une basse acide, volume baissé par le DJ, dub tech
     ./tempo-kick-test --wav /tmp/x   # écrit aussi les boucles en WAV pour les écouter
     BENCH_TRACE=techno128-break-drop ./tempo-kick-test   # détail d'un scénario (horloge, faux kicks, kicks manqués)
     ./build.sh /chemin/vers/anciens/en-tetes             # mesure une autre version (avant/après)
+    ./tempo-kick-test --sans-grille  # pire cas : aucune grille des temps (ni hôte, ni tempo détecté)
+    ./tempo-kick-test --sens 0.01    # bouton SENS de Prism (0 à 1, 0.5 par défaut)
+    ./tempo-kick-test --reel morceau.wav [--verite real/morceau-verite.txt]   # morceau réel (WAV ou f32 brut 48 kHz)
+
+Morceau réel : `real/fem6-verite.txt` donne les 272 vrais kicks de « FEM 6 » de Charles (141 BPM, relevés hors
+ligne). Le son n'est pas dans le dépôt : `ffmpeg -i "FEM 6 - 2026-10-10.mp3" -ac 1 -ar 48000 -f f32le fem6.f32`.
+Un enregistrement fait avec RÉGLAGES > SON > ENREGISTRER 30 S se passe directement (sans vérité : kicks par minute
+et BPM trouvé). Colonne `secours` : temps où le filet de sécurité ferait battre les lumières sur l'horloge.
 
 Colonnes : `faux` = kick annoncé là où il n'y en a pas (souvent la basse) ; `break` = faux kicks pendant le break ;
 `err moy` / `err max` = écart entre le BPM de l'horloge et le vrai (après 12 s) ; `<0.1%` = part du temps à moins
@@ -31,3 +39,24 @@ où l'horloge n'était pas calée.
 Limite connue : un kick sourd (peu de chute de hauteur) sous une basse acide plus forte que lui dans le grave
 ET dans le médium n'est pas distingué ; le tempo reste exact, mais les « kicks » suivent une note de basse
 par temps.
+
+## Refonte du 2026-12-13 (retour de Charles : « les kicks ne sont plus jamais détectés »)
+
+Cause : la version du 12 apprenait le « punch habituel » d'un kick sur tous les coups, dès l'intro ; sur un vrai
+morceau (intro presque muette, puis master très fort) elle apprenait une valeur absurde et refusait ensuite tous
+les kicks, sans jamais se corriger. En MANUEL / TAP, il n'y avait en plus aucune grille des temps.
+Nouvelle décision, sans état qui puisse rester bloqué : force du coup (punch 100-300 Hz, borné par le grave),
+contraste avec les coups des 1,5 dernières secondes, niveau des kicks reconnus (oublié de moitié en 60 s),
+grille d'analyse calée sur le tempo détecté dans tous les modes, réancrage après 3 temps nets si le niveau change.
+
+| FEM 6 (272 kicks, grosse basse) | version du 12 | refonte |
+|---|---|---|
+| AUTO : trouvés / faux | 114 / 138 (122 dans les breaks) | 265 / 10 (5 dans les breaks) |
+| MANUEL (avant : sans grille) | 8 / 45 | comme AUTO (grille d'analyse) ; sans aucune grille : 263 / 2 |
+| SENS à 1 % | (rien) | 267 / 3 |
+| BPM | 141,00 | 141,00, tenu tout le morceau (breaks compris) |
+
+Boucles synthétiques : toutes dans les seuils (`--check` OK). Le mix très dense est maintenant calé en tempo
+(les kicks reconnus confirment le rythme). Limites : kick sourd sous basse acide (faux kicks) et mix écrasé où
+le kick est noyé (presque rien de reconnu) ; dans ces cas le filet de sécurité fait battre les lumières sur
+l'horloge.
