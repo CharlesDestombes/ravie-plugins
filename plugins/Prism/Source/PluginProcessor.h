@@ -224,7 +224,8 @@ public:
         midiAimAll,             // toutes les lyres sur la BOULE tant que le pad est tenu
         midiLaserKill,          // laser coupé / relancé
         midiFlashGroup1,        // .. midiFlashGroup1 + 3 : flash blanc d'un groupe tant que le pad est tenu
-        numMidiActions = midiFlashGroup1 + 4
+        midiLooksAuto = midiFlashGroup1 + 4, // LOOKS AUTO marche / arrêt
+        numMidiActions
     };
     static juce::String midiActionName (int action);
     /** Joue une action comme un pad appris (Launchpad, fil des messages). */
@@ -257,7 +258,9 @@ public:
     std::array<std::atomic<int>, maxSetlist> setlist {}; // look (1..8) de chaque étape
     std::atomic<int> setlistLength { 0 };
     std::atomic<int> setlistPos { -1 };                  // étape en cours (-1 = pas commencée)
-    /** Avance (+1) ou recule (-1) d'une étape et lance son look ; s'arrête au bout. */
+    /** Look mémorisé suivant (+1) ou précédent (-1), en boucle (les vides sont sautés). */
+    void lookStep (int direction);
+    /** Avance (+1) ou recule (-1) d'une étape et lance son look ; s'arrête au bout. Sans setlist : lookStep. */
     void setlistStep (int direction);
     /** Va à une étape précise et lance son look. */
     void setlistGo (int index);
@@ -266,6 +269,17 @@ public:
     juce::StringArray setlistNames;
     juce::StringArray getSetlistNames() const { const juce::ScopedLock sl (setlistLock); return setlistNames; }
     void setSetlistNames (const juce::StringArray& names) { const juce::ScopedLock sl (setlistLock); setlistNames = names; }
+
+    // --- LOOKS AUTO (appli autonome) : les looks mémorisés s'enchaînent tout seuls (les vides sont sautés),
+    //     toutes les N mesures et au drop. Un look choisi à la main (pad, clavier, écran, setlist, téléphone) reprend la main. ---
+    std::atomic<bool> autoLooks { false };
+    std::atomic<int> autoLooksBars { 8 };          // 4, 8, 16, 32 ; 0 = au drop seulement
+    std::atomic<double> autoLooksDue { -1.0 };     // position (temps) du prochain changement, -1 = au drop / en pause
+    std::atomic<int> autoLooksStops { 0 };         // change quand une action manuelle coupe LOOKS AUTO (message à l'écran)
+    /** Allume / éteint LOOKS AUTO. */
+    void setAutoLooks (bool on) { autoLooks.store (on); }
+    /** Look rempli suivant après « from » (0..16), en boucle ; 0 = aucun look mémorisé. */
+    int nextFilledLook (int from) const noexcept;
 
     // --- Télécommande sur téléphone (appli autonome) : page web locale protégée par un code ---
     std::atomic<bool> remoteEnabled { false };
@@ -416,6 +430,8 @@ public:
     void clearLook (int slot);
     /** Choisit le look (0 = OFF, 1..16) comme un geste sur les paramètres BANK et LOOK : Ableton peut l'enregistrer en automation. */
     void selectLook (int slot);
+    /** Changement de look fait par Prism lui-même (LOOKS AUTO, drop) : ne coupe pas LOOKS AUTO. */
+    void selectLookInternal (int slot);
     /** Change de banque (0 = A, 1 = B) ; un look actif passe au même numéro dans l'autre banque. */
     void selectBank (int bank);
     /** Reprend la main : les réglages manuels prennent les valeurs du look actif, puis LOOK = OFF. */
@@ -439,6 +455,12 @@ private:
     void runMidiAction (int action, bool pressed);
     std::array<bool, 128> ccHeld {};
     void runDropCues (double ppq, int numSamples) noexcept;
+    void runAutoLooks (double ppq, bool dropped) noexcept;
+    void autoLooksAdvance (int from, double ppq) noexcept;
+    double autoLooksGrid (double ppq, bool justChanged) const noexcept;
+    bool autoLooksRunning = false;
+    std::atomic<bool> autoLooksRestart { false };
+    int autoLooksExpected = 0;
     prism::DropDetector dropDetector;
     juce::CriticalSection setlistLock;
     mutable juce::CriticalSection messageLock;
@@ -447,6 +469,8 @@ private:
         d'une banque à l'autre, deux demandes mêlées pouvaient afficher un troisième look. */
     juce::SpinLock lookChangeLock;
     void selectLookUnlocked (int slot);
+    /** Un changement de look manuel coupe LOOKS AUTO. */
+    void stopAutoLooksByHand() noexcept;
     std::array<Beam, maxBeams> beams {};
     int numBeams = 0;
     double beamsStampMs = -1.0e9;

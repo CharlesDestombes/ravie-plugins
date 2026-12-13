@@ -98,9 +98,9 @@ lookButtons.forEach((b,i)=>{b.className=(s.look==i+1?'on ':'')+(s.used[i]?'':'em
 $('msgst').textContent=s.message?('A L\'ÉCRAN : '+s.message):($('msgst').textContent=='AFFICHE'?'':$('msgst').textContent);
 $('aim').className=s.aim?'on':'';$('laser').className=s.laserkill?'on':'';$('laser').textContent=s.laserkill?'LASER COUPÉ':'LASER';
 $('off').className=s.look==0?'on':'';$('bo').className=s.blackout?'on':'';$('drop').className=s.drop?'on':'';
-const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):'SETLIST VIDE';
-$('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCÉE'):'';
-$('next').textContent=n?(s.pos+1<n?'ENSUITE : '+step(s.setlist[s.pos+1]):'FIN DE LA SETLIST'):'';
+const n=s.setlist.length;$('sett').textContent=n?('SETLIST '+(s.pos+1)+' / '+n):('LOOKS MÉMORISÉS'+(s.autolooks?' (LOOKS AUTO)':' (PAS DE SETLIST)'));
+$('now').textContent=n?(s.pos>=0?step(s.setlist[s.pos]):'PAS COMMENCÉE'):'PRÉC / SUIVANT : LOOK PRÉCÉDENT / SUIVANT';
+$('next').textContent=n?(s.pos+1<n?'ENSUITE : '+step(s.setlist[s.pos+1]):'FIN DE LA SETLIST'):(s.nextlook?'ENSUITE : LOOK '+s.nextlook:'AUCUN LOOK MÉMORISÉ');
 }).catch(e=>{if(e!==1)$('err').textContent='PRISM INJOIGNABLE (meme wifi ? appli ouverte ?)';});}
 const timer=setInterval(poll,400);poll();
 </script></body></html>)HTML";
@@ -326,6 +326,7 @@ juce::String RemoteServer::handle (const juce::String& pathAndQuery, juce::Strin
              << ",\"beat\":" << (int) std::floor (std::fmod (juce::jmax (0.0, processor.livePpq.load()), 4.0)) << ",\"source\":\"" << source
              << "\",\"blackout\":" << (processor.lightsBlackout.load() ? "true" : "false") << ",\"drop\":" << (drop ? "true" : "false")
              << ",\"pos\":" << processor.setlistPos.load() << ",\"setlist\":[" << steps << "]"
+             << ",\"nextlook\":" << processor.nextLook() << ",\"autolooks\":" << (processor.autoLooks.load() ? "true" : "false")
              << ",\"fog\":" << (processor.fogManual() ? "true" : "false")
              << ",\"aim\":" << (processor.aimLatched.load() ? "true" : "false")
              << ",\"laserkill\":" << (processor.lightsLaserKill.load() ? "true" : "false")

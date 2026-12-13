@@ -76,7 +76,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
 
 ## 4. Les visuels
 
-- **Scènes** : panneau SCENE, ou touches **1 à 0**, **Z** pour FRACTAL, **X** pour BOUNCE, **R** pour RUBANS, **V** pour FAISCEAUX. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
+- **Scènes** : panneau SCENE, ou touches **MAJ + 1 à 0** (sans MAJ, les chiffres lancent les LOOKS), **Z** pour FRACTAL, **X** pour BOUNCE, **R** pour RUBANS, **V** pour FAISCEAUX. **A** active AUTO, qui change de scène toutes les N mesures (ou à chaque drop avec ON DROP). Au contrôleur MIDI, les notes C à B choisissent aussi une scène si **NOTES NON APPRISES = SCENES** est allumé dans la page MIDI (voir la section 7).
 - **FRACTAL** (nouvelle scène) : on plonge sans fin dans une forme fractale (ensemble de Julia). Ce qu'il faut vérifier :
   - le zoom ne s'arrête jamais et ne devient jamais flou ou « pixelisé », même après plusieurs minutes (la boucle est exacte : l'image redevient identique à elle-même un cran plus loin) ;
   - aucun saut visible pendant le zoom, hors changement de forme ;
@@ -124,7 +124,8 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **Mac** : la première fois, macOS demande l'autorisation d'utiliser la caméra. Si tu as refusé : Réglages Système > Confidentialité et sécurité > Caméra > RAVIE Prism Live.
   - Dans le VST3 (Ableton), la caméra marche sous Windows seulement. L'export MP4 ne contient pas la caméra (il montre les images du dossier à la place).
 - **Raccourcis clavier** (ils marchent partout dans la fenêtre principale, mode SCENE compris) :
-  - **1 à 0** : scènes ; **Z** : scène FRACTAL ; **X** : scène BOUNCE ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
+  - **1 à 8** : LOOKS de la banque en cours (A : 1 à 8, B : 9 à 16 ; un look vide affiche « VIDE » et ne change rien) ; **9** : banque A / B ; **0** : LOOK OFF ; en AZERTY, ce sont les touches & é " ' ( - è _ ç à, sans MAJ ; le pavé numérique marche aussi ;
+  - **MAJ + 1 à 0** : scènes (comme avant) ; **Z** : scène FRACTAL ; **X** : scène BOUNCE ; **A** : AUTO ; **P** : palette suivante (MAJ+P : précédente) ;
   - flèches gauche / droite : SPEED (avec MAJ : SENS) ;
   - flèches haut / bas : INTENSITY (avec MAJ : TRAILS) ;
   - **Espace** : TAP ; **Entrée** : TEMPS 1 ;
@@ -134,7 +135,8 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **F** : plein écran ;
   - **M** : mapping ;
   - **B** : blackout des lumières (aussi depuis la fenêtre Lumières) ;
-  - **N** : setlist, étape suivante (MAJ+N : précédente) ;
+  - **N** : setlist, étape suivante (MAJ+N : précédente) ; sans setlist : look mémorisé suivant (MAJ+N : précédent) ;
+  - **L** : LOOKS AUTO, marche / arrêt (Prism Live ; Ctrl+L reste le verrou du clavier) ;
   - **F2** : mode SCENE (entrer et sortir) ;
   - **F11** (Mac : Cmd+Ctrl+F) : fenêtre de contrôle en vrai plein écran, sans barre de titre ni barre des tâches. F11 à nouveau pour revenir (sur Windows, passer à une autre appli avec Alt+Tab le quitte aussi).
 - **Images par seconde** : en haut à droite de la vue, à côté de la scène (ex. `FRACTAL  60 I/S`), le nombre d'images réellement affichées : celles du plein écran s'il est ouvert. 60 sur un écran à 60 Hz = parfait.
@@ -146,16 +148,33 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - **Aperçu** (Prism Live, à droite du panneau VISUAL) : l'image du look suivant (l'étape suivante de la setlist, sinon le look suivant), ou du look **survolé** par la souris dans la rangée LOOKS. Rien ne part au projecteur : on vérifie avant d'envoyer.
 - **FLASH SAFE** (panneau STAGE, activé par défaut) : jamais plus de 3 flashs de lumière par seconde, pour les visuels comme pour les lumières DMX. Laisse-le activé en public : c'est une protection contre les crises d'épilepsie photosensible.
 
+### LOOKS AUTO (les looks s'enchaînent tout seuls)
+
+À droite de la rangée LOOKS : bouton **LOOKS AUTO** et, dessous, la durée (**4, 8, 16 ou 32 MESURES**, ou **AU DROP**). Aussi touche **L** et pad MIDI **LOOKS AUTO (MARCHE / ARRÊT)**.
+
+- Prism passe au look mémorisé suivant toutes les N mesures, toujours sur un « 1 », et à chaque drop. Même réglage et même grille que **AUTO** des scènes (AUTO TOUS LES) : si les deux sont sur 8 MESURES, look et scène changent sur la même mesure. Juste après un drop ou la mise en marche, un look reste au moins la moitié de la durée. Les emplacements vides sont sautés ; les deux banques (1 à 16) y passent, puis on reboucle.
+- S'il n'y a aucun look en cours au moment d'allumer, le premier look mémorisé part tout de suite.
+- Chaque changement utilise la **TRANSITION** du look qui arrive (fondu, volet...). Les lumières suivent le look, avec leur fondu.
+- Avec un **LOOK DU DROP** (fenêtre DROPS) : au drop, ce look passe pendant sa durée, puis LOOKS AUTO repart sur le look qui suit celui d'avant le drop. Sans look du drop : le drop fait simplement passer au look suivant.
+- **AU DROP** : on ne change de look qu'aux drops.
+- **Reprendre la main** : choisir un look à la main (clic, pad, Launchpad, mode SCÈNE, téléphone, setlist N, OFF, ÉDITER, LOOK SUIVANT) arrête LOOKS AUTO ; le message « LOOKS AUTO : ARRÊTÉ » s'affiche. Rallume avec L.
+- Pendant LOOKS AUTO, l'aperçu montre le look qui va arriver (« ENSUITE : LOOK 5 (AUTO, DANS 3 MES.) ») et l'image affiche « AUTO LOOK 2 > ... ». En mode SCÈNE, la ligne d'état indique LOOKS AUTO.
+- Ne pas confondre avec **AUTO** (touche A), qui change de **scène** à l'intérieur d'un look : les deux marchent ensemble.
+- LOOKS AUTO et sa durée sont gardés d'un lancement à l'autre.
+
+À vérifier : mémorise 3 looks (par exemple 1, 2 et 9), LOOKS AUTO sur 4 MESURES, tempo à 120 : le look change toutes les 8 secondes, sur le « 1 », 1 > 2 > 9 > 1. Clique un look : LOOKS AUTO s'éteint.
+
 ### Setlist (enchaînement de looks)
 
 1. **RÉGLAGES... > SETLIST** : **AJOUTER** des étapes. Pour chacune, choisis un LOOK et donne-lui un nom (INTRO, MONTEE, DROP 1...). Ensuite **MONTER** et **DESCENDRE** pour l'ordre, **Y ALLER** (ou double-clic) pour sauter à une étape.
-2. Pendant le set, la **touche N** (MAJ+N : précédente), le pad MIDI **SETLIST SUIVANT** ou le bouton **SUIVANT** du mode SCENE lancent l'étape suivante. Prism s'arrête à la dernière étape. Une étape sur un look vide ne change rien : la page VERIF le signale.
+2. Pendant le set, la **touche N** (MAJ+N : précédente), le pad MIDI **SETLIST SUIVANT**, le bouton **SUIVANT** du mode SCENE ou du téléphone lancent l'étape suivante. Prism s'arrête à la dernière étape. Une étape sur un look vide ne change rien : la page VERIF le signale.
+3. **Sans setlist** (liste vide), ces mêmes boutons PRÉC / SUIVANT, la touche N et les pads passent au **look mémorisé** précédent / suivant (en boucle, les vides sont sautés). Le téléphone et le mode SCÈNE affichent alors « PAS DE SETLIST : LOOKS MÉMORISÉS » et le look qui vient.
 
 ### Mode SCENE (pour jouer dans le noir)
 
 Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros boutons contrastés :
 - le look en cours en très grand, le BPM et les temps de la mesure (le « 1 » en rouge) ;
-- la setlist : étape en cours, la suivante en orange, et les gros boutons **< PREC** et **SUIVANT >** ;
+- la setlist : étape en cours, la suivante en orange, et les gros boutons **< PREC** et **SUIVANT >** (sans setlist : look mémorisé précédent / suivant) ;
 - les 16 LOOKS sur 2 rangées et OFF (un look vide est grisé), avec à droite l'**aperçu** du look suivant ;
 - **BLACKOUT**, **STROBE** et **FUMEE** (tant que tu appuies), **DROP**, **TAP**, **TEMPS 1** ;
 - en bas, l'état : son, DMX, FLASH SAFE, drops.
@@ -169,7 +188,7 @@ Bouton **MODE SCENE** ou touche **F2**. L'interface est remplacée par de gros b
 
 1. Le téléphone et le PC doivent être sur le **même wifi** (ou le PC en partage de connexion).
 2. **RÉGLAGES... > TÉLÉPHONE**, puis **ACTIVER LA TÉLÉCOMMANDE**. Le code à 4 chiffres s'affiche en grand à côté du QR code. Un **QR code** s'affiche : scanne-le avec l'appareil photo du téléphone, la page s'ouvre directement (code compris). Sinon tape l'adresse affichée à côté, par exemple `http://192.168.1.20:8080/?code=4821`. L'adresse de la box (souvent **192.168.x.x**) est proposée en premier ; les cartes réseau virtuelles (WSL, Hyper-V, Docker, VirtualBox) et les VPN sont écartées. Si le PC a plusieurs adresses, **ADRESSE SUIVANTE** fait passer le QR code à la suivante. Ajoute ensuite la page à l'écran d'accueil pour la retrouver.
-3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s). Dernière rangée : **BOULE** (lyres sur la boule, appui = marche / arrêt), **LASER** (le coupe / le relance), **FLASH G** et **FLASH D** (tant que le doigt reste appuyé).
+3. La page reprend le mode SCENE : look en cours, BPM, setlist (PREC / SUIVANT ; sans setlist : look mémorisé précédent / suivant), les 16 LOOKS (banques A et B), OFF, TAP, TEMPS 1, BLACKOUT, STROBE (tant que le doigt reste appuyé), DROP et **FUMEE** (une bouffée de 5 s). Dernière rangée : **BOULE** (lyres sur la boule, appui = marche / arrêt), **LASER** (le coupe / le relance), **FLASH G** et **FLASH D** (tant que le doigt reste appuyé).
    - **MESSAGE** : tape un texte (60 caractères), puis **10 S**, **30 S** ou **FIXE** : il s'affiche en grand par-dessus l'image du projecteur (« JOYEUX ANNIVERSAIRE JULIE »). **X** l'efface. Sécurité : si le téléphone perd le wifi ou se met en veille pendant un STROBE, le strobe s'arrête tout seul au bout d'une seconde.
 4. Le **code** à 4 chiffres empêche un autre téléphone du wifi de prendre la main. **NOUVEAU CODE** en tire un autre. Après 5 codes faux, le téléphone qui essaie est bloqué 1 minute (puis 2, 4...) : impossible de deviner le code au hasard sur le wifi d'un club. Après un NOUVEAU CODE, l'ancienne page affiche « CODE REFUSE » : rescanne le QR code.
 5. La télécommande se rallume toute seule au démarrage suivant si elle était activée.
@@ -320,7 +339,7 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
 2. Clique **MIDI...** dans la barre LIVE.
 3. Pour chaque action, clique **APPRENDRE** puis frappe le pad (une note) ou le bouton (un CC).
-   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B, LYRES SUR LA BOULE (MAINTENU), LASER COUPÉ / RELANCÉ, FLASH GAUCHE / DROITE / CENTRE / FOND (MAINTENU).
+   - Les actions : TAP, LOOK 1 à 16, LOOK OFF, LOOK SUIVANT, LOOK PRECEDENT, STROBE (MAINTENU), BLACKOUT, TEMPS 1, DROP (A LA MAIN), SETLIST SUIVANT, SETLIST PRECEDENT, FUMEE (MAINTENU), BANQUE A / B, LYRES SUR LA BOULE (MAINTENU), LASER COUPÉ / RELANCÉ, FLASH GAUCHE / DROITE / CENTRE / FOND (MAINTENU), LOOKS AUTO (MARCHE / ARRÊT).
    - **X** oublie l'assignation.
    - Un pad ne sert qu'à une seule action : si tu l'apprends ailleurs, il quitte l'ancienne.
    - **NOTES NON APPRISES = SCENES** (en haut de la page, éteint par défaut) : allumé, une note qui n'est apprise nulle part choisit une scène, comme dans Ableton (C à G, A = RETRO, A# = TEXT, B = FRACTAL, G# = retour au réglage). Laisse-le éteint avec un contrôleur DJ : ses boutons (play, cue, hot cues) envoient aussi des notes. Choisir un LOOK reprend toujours la main sur une scène imposée par une note.
@@ -329,6 +348,7 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
    - **BLACKOUT** s'allume au premier appui et s'éteint au second ;
    - un **LOOK** vide est ignoré ;
    - **SUIVANT** et **PRECEDENT** tournent sur les looks mémorisés ;
+   - **SETLIST SUIVANT / PRÉCÉDENT** : sans setlist, ils font comme LOOK SUIVANT / PRÉCÉDENT ;
    - **LYRES SUR LA BOULE** : tant que le pad est tenu, toutes les lyres vont sur leur cible BOULE en blanc plein, puis reviennent au look ;
    - **LASER COUPÉ / RELANCÉ** : un appui coupe le laser, le suivant le relance ;
    - **FLASH GAUCHE / DROITE...** : tant que le pad est tenu, les appareils de ce groupe passent en blanc plein (pas d'éclairs : FLASH SAFE respecté).
@@ -365,7 +385,7 @@ Clique **DROPS...** dans la barre LIVE.
   - il faut de la musique juste avant le retour du kick : après un silence, entre deux morceaux par exemple, rien ne se déclenche.
 - **Ce qui se passe au drop** :
   - **DROP = TEMPS 1** : les mesures sont recalées pour que le drop tombe sur un « 1 » (sauf en LINK, qui donne déjà les mesures) ;
-  - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant, sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
+  - **LOOK DU DROP** : ce look est lancé PENDANT N mesures, puis Prism revient au look d'avant (avec LOOKS AUTO : au look qui suit), sauf si tu en as choisi un autre entre-temps. Mémorise ce look avant : un emplacement vide est ignoré ;
   - **ECLAIR + RAFALE** : éclair des visuels et une mesure de STROBE DROP sur les lumières, FLASH SAFE respecté ;
   - toujours : la transition de DROP des visuels, et tout ce qui change « au drop » (AUTO en AU DROP, image en AU DROP, forme FRACTAL, gobos et motifs laser). Un seul drop pour les visuels et les lumières : celui de cette page.
 - **Contrôles** :

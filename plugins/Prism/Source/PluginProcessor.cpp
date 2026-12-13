@@ -277,7 +277,9 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
     const bool detected = dropDetector.process (ppq, features.kickCount.load (std::memory_order_acquire), features.level.load());
     dropState.store ((int) dropDetector.state, std::memory_order_relaxed);
     const bool manual = dropRequest.exchange (false);
-    if (manual || (detected && dropEnabled.load()))
+    const bool dropped = manual || (detected && dropEnabled.load());
+    bool dropLookStarted = false;
+    if (dropped)
     {
         // Le drop est le temps 1 (Link donne déjà les mesures)
         if (dropRealign.load() && liveSource.load() != sourceLink)
@@ -294,19 +296,130 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
             const int current = selectedSlot();
             if (current != look)
                 lookBeforeDrop = current;
-            selectLook (look);
+            selectLookInternal (look);
             dropLookShown = look;
             dropLookEnd = ppq + 4.0 * juce::jlimit (1, 64, dropBars.load());
+            dropLookStarted = true;
         }
     }
-    // Fin du look du drop : retour au look d'avant, sauf si on en a choisi un autre entre-temps
-    if (dropLookEnd >= 0.0 && ppq >= dropLookEnd)
+    // Fin du look du drop : retour au look d'avant (avec LOOKS AUTO : le look qui suit celui d'avant),
+    // sauf si on en a choisi un autre entre-temps
+    if (! dropLookStarted && dropLookEnd >= 0.0 && ppq >= dropLookEnd)
     {
         if (selectedSlot() == dropLookShown && lookBeforeDrop >= 0)
-            selectLook (lookBeforeDrop);
+        {
+            if (autoLooks.load() && autoLooksRunning)
+                autoLooksAdvance (lookBeforeDrop, ppq);
+            else
+                selectLookInternal (lookBeforeDrop);
+        }
         dropLookEnd = -1.0;
         lookBeforeDrop = -1;
     }
+    runAutoLooks (ppq, dropped && ! dropLookStarted);
+}
+
+//==============================================================================
+// LOOKS AUTO : look rempli suivant toutes les N mesures (calé sur les mesures) et au drop
+int PrismAudioProcessor::nextFilledLook (int from) const noexcept
+{
+    from = juce::jlimit (0, numLooks, from);
+    for (int i = 1; i <= numLooks; ++i)
+    {
+        const int slot = ((from - 1 + i + numLooks) % numLooks) + 1;
+        if (hasLook (slot))
+            return slot;
+    }
+    return 0;
+}
+
+void PrismAudioProcessor::autoLooksAdvance (int from, double ppq) noexcept
+{
+    const int next = nextFilledLook (from);
+    if (next > 0 && next != selectedSlot())
+        selectLookInternal (next);
+    autoLooksExpected = selectedSlot();
+    autoLooksDue.store (autoLooksGrid (ppq, true));
+}
+
+double PrismAudioProcessor::autoLooksGrid (double ppq, bool justChanged) const noexcept
+{
+    // Même grille que AUTO des scènes (blocs de N mesures comptés depuis le début) : looks et scènes changent
+    // sur les mêmes mesures. Juste après un changement (drop, mise en marche), un look reste au moins N/2 mesures.
+    const int bars = autoLooksBars.load();
+    if (bars <= 0)
+        return -1.0;
+    const double len = 4.0 * bars;
+    double due = (std::floor (ppq / len + 1.0e-6) + 1.0) * len;
+    if (justChanged && due - ppq < len * 0.5)
+        due += len;
+    return due;
+}
+
+void PrismAudioProcessor::runAutoLooks (double ppq, bool dropped) noexcept
+{
+    if (! autoLooks.load())
+    {
+        autoLooksRunning = false;
+        autoLooksDue.store (-1.0);
+        return;
+    }
+    const bool dropLookPlaying = dropLookEnd >= 0.0;
+    if (autoLooksRestart.exchange (false))
+        autoLooksRunning = false; // session rechargée : on repart du look chargé
+    if (! autoLooksRunning)
+    {
+        // Mise en marche : sans look actif, on part tout de suite sur le premier look rempli
+        autoLooksRunning = true;
+        if (dropLookPlaying)
+        {
+            autoLooksExpected = selectedSlot();
+            autoLooksDue.store (-1.0);
+        }
+        else if (activeLook() == 0)
+            autoLooksAdvance (selectedSlot(), ppq);
+        else
+        {
+            autoLooksExpected = selectedSlot();
+            autoLooksDue.store (autoLooksGrid (ppq, false));
+        }
+        return;
+    }
+    // Look changé par autre chose que LOOKS AUTO ou le drop (sécurité : les gestes passent déjà par selectLook)
+    if (! dropLookPlaying && selectedSlot() != autoLooksExpected)
+    {
+        if (autoLooks.exchange (false))
+            autoLooksStops.fetch_add (1);
+        autoLooksRunning = false;
+        autoLooksDue.store (-1.0);
+        return;
+    }
+    if (dropLookPlaying)
+    {
+        autoLooksExpected = selectedSlot();
+        autoLooksDue.store (-1.0); // en pause pendant le look du drop
+        return;
+    }
+    if (dropped)
+    {
+        autoLooksAdvance (selectedSlot(), ppq);
+        return;
+    }
+    const int bars = autoLooksBars.load();
+    double due = autoLooksDue.load();
+    if (bars > 0)
+    {
+        // Durée changée, mesures recalées (TEMPS 1, drop, Link) : on reprend la grille
+        if (due < 0.0 || due - ppq > 8.0 * bars + 0.5)
+        {
+            due = autoLooksGrid (ppq, false);
+            autoLooksDue.store (due);
+        }
+        if (ppq >= due - 1.0e-6)
+            autoLooksAdvance (selectedSlot(), ppq);
+    }
+    else
+        autoLooksDue.store (-1.0);
 }
 
 //==============================================================================
@@ -497,8 +610,9 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         case midiBlackout: return "BLACKOUT";
         case midiDownbeat: return "TEMPS 1";
         case midiDrop: return "DROP (À LA MAIN)"_fr;
-        case midiSetNext: return "SETLIST SUIVANT";
-        case midiSetPrev: return "SETLIST PRÉCÉDENT"_fr;
+        case midiSetNext: return "SETLIST SUIVANT (SANS SETLIST : LOOK)";
+        case midiSetPrev: return "SETLIST PRÉCÉDENT (SANS SETLIST : LOOK)"_fr;
+        case midiLooksAuto: return "LOOKS AUTO (MARCHE / ARRÊT)"_fr;
         default: return "?";
     }
 }
@@ -631,23 +745,8 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
     switch (action)
     {
         case midiLookOff: selectLook (0); break;
-        case midiLookNext:
-        case midiLookPrev:
-        {
-            // Looks mémorisés seulement, en boucle
-            const int dir = action == midiLookNext ? 1 : -1;
-            int slot = selectedSlot();
-            for (int i = 0; i < numLooks; ++i)
-            {
-                slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
-                if (hasLook (slot))
-                {
-                    selectLook (slot);
-                    break;
-                }
-            }
-            break;
-        }
+        case midiLookNext: lookStep (1); break;
+        case midiLookPrev: lookStep (-1); break;
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
         case midiLaserKill: lightsLaserKill.store (! lightsLaserKill.load()); break;
         case midiDownbeat: liveDownbeat.store (true); break;
@@ -655,7 +754,24 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
         case midiSetNext: setlistStep (1); break;
         case midiSetPrev: setlistStep (-1); break;
         case midiBankToggle: selectBank (1 - currentBank()); break;
+        case midiLooksAuto: setAutoLooks (! autoLooks.load()); break;
         default: break;
+    }
+}
+
+void PrismAudioProcessor::lookStep (int direction)
+{
+    // Looks mémorisés seulement, en boucle
+    const int dir = direction >= 0 ? 1 : -1;
+    int slot = selectedSlot();
+    for (int i = 0; i < numLooks; ++i)
+    {
+        slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
+        if (hasLook (slot))
+        {
+            selectLook (slot);
+            break;
+        }
     }
 }
 
@@ -663,7 +779,10 @@ void PrismAudioProcessor::setlistStep (int direction)
 {
     const int length = setlistLength.load();
     if (length <= 0)
+    {
+        lookStep (direction); // pas de setlist : PRÉC / SUIVANT passent d'un look mémorisé à l'autre
         return;
+    }
     setlistGo (juce::jlimit (0, length - 1, setlistPos.load() + (direction >= 0 ? 1 : -1)));
 }
 
@@ -672,6 +791,7 @@ void PrismAudioProcessor::setlistGo (int index)
     const int length = setlistLength.load();
     if (index < 0 || index >= length)
         return;
+    stopAutoLooksByHand(); // une étape de setlist reprend la main, même sur le look déjà affiché
     setlistPos.store (index);
     const int look = setlist[(size_t) index].load();
     if (hasLook (look))
@@ -732,6 +852,11 @@ int PrismAudioProcessor::activeLook() const noexcept
 
 int PrismAudioProcessor::nextLook() const noexcept
 {
+    if (autoLooks.load())
+    {
+        const int next = nextFilledLook (activeLook());
+        return next != activeLook() ? next : 0;
+    }
     const int length = setlistLength.load(), pos = setlistPos.load();
     if (length > 0 && pos + 1 < length)
         return setlist[(size_t) pos + 1].load();
@@ -765,8 +890,21 @@ void PrismAudioProcessor::clearLook (int slot)
 
 void PrismAudioProcessor::selectLook (int slot)
 {
+    stopAutoLooksByHand();
     const juce::SpinLock::ScopedLockType sl (lookChangeLock);
     selectLookUnlocked (slot);
+}
+
+void PrismAudioProcessor::selectLookInternal (int slot)
+{
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
+    selectLookUnlocked (slot);
+}
+
+void PrismAudioProcessor::stopAutoLooksByHand() noexcept
+{
+    if (autoLooks.exchange (false))
+        autoLooksStops.fetch_add (1);
 }
 
 void PrismAudioProcessor::selectLookUnlocked (int slot)
@@ -800,6 +938,7 @@ void PrismAudioProcessor::selectLookUnlocked (int slot)
 
 void PrismAudioProcessor::selectBank (int bank)
 {
+    stopAutoLooksByHand();
     const juce::SpinLock::ScopedLockType sl (lookChangeLock);
     bank = juce::jlimit (0, 1, bank);
     const int slot = juce::roundToInt (lookParam->load());
@@ -1266,6 +1405,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             steps.add (juce::String (setlist[(size_t) i].load()) + ":" + setlistNames[i].replace (",", " ").replace (":", " "));
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
+        state.setProperty ("autolooks", juce::String ((int) autoLooks.load()) + "," + juce::String (autoLooksBars.load()), nullptr);
         state.setProperty ("remote", remoteEnabled.load(), nullptr);
         state.setProperty ("spout", spoutOut.load(), nullptr);
         state.setProperty ("remoteport", remotePort.load(), nullptr);
@@ -1329,6 +1469,14 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             dropBreakBars.store (juce::jlimit (1, 16, at (3, 2)));
             dropFlash.store (at (4, 1) != 0);
             dropRealign.store (at (5, 1) != 0);
+        }
+        {
+            // LOOKS AUTO : marche / arrêt, N mesures (0 = au drop)
+            const auto a = juce::StringArray::fromTokens (state.getProperty ("autolooks", "0,8").toString(), ",", "");
+            autoLooks.store (a[0].getIntValue() != 0);
+            autoLooksRestart.store (true);
+            const int bars = a.size() > 1 ? a[1].getIntValue() : 8;
+            autoLooksBars.store (bars == 0 || bars == 4 || bars == 8 || bars == 16 || bars == 32 ? bars : 8);
         }
         {
             const auto steps = juce::StringArray::fromTokens (state.getProperty ("setlist").toString(), ",", "");
