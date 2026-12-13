@@ -492,8 +492,10 @@ private:
     long long liveSamples = 0;
     std::array<long long, 8> taps {};
     int numTaps = 0;
-    double jumpCandidate = 0.0;
-    int jumpVotes = 0;
+    prism::TempoFollower tempoFollower;
+    // Grille des temps passée à l'analyse du bloc suivant (reconnaissance du kick)
+    double gridNextPpq = 0.0, gridNextBpm = 120.0;
+    bool gridNextValid = false;
     std::atomic<int> jumpEvent { -1 };
     std::array<std::array<std::atomic<float>, numLookParams>, numLooks> looks {};
     std::array<std::atomic<bool>, numLooks> lookUsed {};
