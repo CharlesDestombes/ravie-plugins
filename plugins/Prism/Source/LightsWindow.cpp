@@ -1028,7 +1028,7 @@ public:
         rig = output.getRig();
         seenLightsVersion = processor.lightsVersion.load();
 
-        for (auto* b : { &refreshButton, &blackoutButton, &lasersButton, &strobeButton, &addButton, &removeButton, &testButton,
+        for (auto* b : { &refreshButton, &blackoutButton, &lasersButton, &strobeButton, &strobeNowButton, &addButton, &removeButton, &testButton,
                          &invertButton, &profilesButton, &channelsButton })
         {
             styleButton (*b);
@@ -1042,8 +1042,13 @@ public:
         invertButton.setClickingTogglesState (true);
         testButton.setClickingTogglesState (true);
         lasersButton.setTooltip ("Lasers autorisés (jamais en ambiance CALME, ni pendant un blackout)"_fr);
-        strobeButton.setTooltip ("Strobe autorisé sur les drops. Avec FLASH SAFE (plugin), jamais plus de 3 éclairs par seconde "
-                                 "et le canal strobe des appareils n'est pas utilisé."_fr);
+        strobeButton.setTooltip ("Allumé : rafale de strobe automatique au début de chaque drop (drop cue). Avec FLASH SAFE (plugin), "
+                                 "jamais plus de 3 éclairs par seconde et le canal strobe des appareils n'est pas utilisé : Prism fait "
+                                 "clignoter les couleurs. Pour un strobe tout de suite : STROBE ! (tenu)."_fr);
+        strobeNowButton.setTooltip ("Strobe tant que le bouton est enfoncé, sur tous les appareils (comme le pad STROBE). Sans canal strobe "
+                                    "(PAR RGBW...), Prism fait clignoter les couleurs. FLASH SAFE : 3 éclairs par seconde au plus."_fr);
+        strobeNowButton.onStateChange = [this] { processor.holdStrobe (strobeNowButton.isDown()); };
+        addAndMakeVisible (strobeNowButton);
         testButton.setTooltip ("Test de l'appareil choisi : blanc plein qui clignote (lyre au centre, laser allume), même pendant un blackout"_fr);
         invertButton.setTooltip ("Lyre en miroir : mouvements inversés (montée à l'envers, ou pour faire des symétries)"_fr);
         lasersButton.onClick = [this] { rig.lasers = lasersButton.getToggleState(); commit(); };
@@ -1484,12 +1489,14 @@ public:
         row.removeFromLeft (14);
         lasersButton.setBounds (row.removeFromLeft (90));
         row.removeFromLeft (6);
-        strobeButton.setBounds (row.removeFromLeft (90));
+        strobeButton.setBounds (row.removeFromLeft (130));
+        row.removeFromLeft (6);
+        strobeNowButton.setBounds (row.removeFromLeft (90));
         row.removeFromLeft (14);
         flashLabel.setBounds (row.removeFromLeft (56));
-        flashMinSlider.setBounds (row.removeFromLeft (120));
+        flashMinSlider.setBounds (row.removeFromLeft (105));
         row.removeFromLeft (6);
-        flashMaxSlider.setBounds (row.removeFromLeft (120));
+        flashMaxSlider.setBounds (row.removeFromLeft (105));
         s.removeFromTop (8);
         row = s.removeFromTop (28);
         looksLabel.setBounds (row.removeFromLeft (70));
@@ -2190,7 +2197,7 @@ private:
         fogEverySlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::TextButton fogDropButton { "AVANT LE DROP" }, fogNowButton { "FUMÉE !"_fr };
     juce::Label fogLabel, fogNow;
-    juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE" },
+    juce::TextButton refreshButton { "R" }, blackoutButton { "BLACKOUT (B)" }, lasersButton { "LASERS" }, strobeButton { "STROBE AU DROP" }, strobeNowButton { "STROBE !" },
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
         profilesButton { "PROFILS..." }, spreadButton { "DÉCALÉES"_fr }, channelsButton { "CANAUX..." };
     std::unique_ptr<ChannelsWindow> channelsWindow;
