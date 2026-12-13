@@ -1493,6 +1493,29 @@ int main (int argc, char* argv[])
                                                             + " sur les kicks, couleurs FIRE, laser allume");
         }
 
+        // PROFONDEUR des flashs : FLASH MIN 40 % / MAX 80 % -> le dimmer du PAR 1 reste entre 102 et 204 (master 100 %)
+        {
+            Engine e;
+            rig.style = Style::pulse;
+            rig.flashMin = 0.4f;
+            rig.flashMax = 0.8f;
+            uint8_t lo = 255, hi = 0;
+            play (e, rig, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+            {
+                if (t > 11.0)
+                {
+                    lo = std::min (lo, u[0]);
+                    hi = std::max (hi, u[0]);
+                }
+            });
+            const auto back = Rig::fromTree (rig.toTree());
+            const bool saved = std::abs (back.flashMin - 0.4f) < 1.0e-4f && std::abs (back.flashMax - 0.8f) < 1.0e-4f;
+            rig.flashMin = 0.0f;
+            rig.flashMax = 1.0f;
+            check (lo >= 100 && lo <= 104 && hi >= 200 && hi <= 206 && saved,
+                   "FLASH MIN 40 % / MAX 80 % : dimmer " + juce::String (lo) + " -> " + juce::String (hi) + (saved ? "" : " (sauvegarde ?)"));
+        }
+
         // FLASH SAFE : 8 kicks / s -> au plus 3 éclairs / s ; sans FLASH SAFE ils passent tous
         {
             Engine safe, free;

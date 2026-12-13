@@ -220,6 +220,10 @@ struct Rig
     static constexpr int numLooks = 16;
     std::array<int, numLooks> lookStyle {}; // par LOOK : 0 = comme l'ambiance générale, sinon Style + 1
     float master = 1.0f;
+    /** PROFONDEUR des flashs (PULSE, CHENILLARD, GAUCHE-DROITE, drop sans strobe) : le niveau des appareils reste entre
+        ces bornes (0..1). Ex. 0,4 - 0,8 : jamais presque éteint, jamais plein pot ; moins fatigant à la longue.
+        0 - 1 = comme avant. Pas sur le CALME, le STROBE, les lasers ni la fumée. */
+    float flashMin = 0.0f, flashMax = 1.0f;
     float movement = 0.5f;     // amplitude des mouvements des lyres
     Motion motion;             // trajectoire générale des lyres
     std::array<Motion, numLooks> lookMotion {}; // par LOOK (own = false : la générale)
