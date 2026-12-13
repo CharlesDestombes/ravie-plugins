@@ -1119,7 +1119,7 @@ public:
         }
         fogLabel.setText ("FUMÉE"_fr, juce::dontSendNotification);
 
-        for (auto* s : { &masterSlider, &moveSlider })
+        for (auto* s : { &masterSlider, &moveSlider, &flashMinSlider, &flashMaxSlider })
         {
             styleSlider (*s);
             s->setRange (0.0, 100.0, 1.0);
@@ -1128,6 +1128,28 @@ public:
         }
         masterSlider.onValueChange = [this] { rig.master = (float) masterSlider.getValue() / 100.0f; commit(); };
         masterSlider.setTooltip ("Niveau général des lumières (FADE et INTENSITY du plugin s'appliquent aussi)"_fr);
+        // PROFONDEUR des flashs : les PAR / lyres clignotent entre MIN et MAX (0 - 100 % = comme avant)
+        flashMinSlider.setTextValueSuffix (" % MIN");
+        flashMaxSlider.setTextValueSuffix (" % MAX");
+        flashMinSlider.setTooltip ("FLASH MIN : niveau le plus bas pendant les flashs (PULSE, CHENILLARD, GAUCHE-DROITE, drop). "
+                                   "Monte-le (ex. 40 %) pour que les PAR ne retombent jamais presque à zéro : moins fatigant à la longue."_fr);
+        flashMaxSlider.setTooltip ("FLASH MAX : niveau le plus haut des flashs. Baisse-le (ex. 80 %) pour des coups moins violents. "
+                                   "Le CALME, le STROBE, les lasers et la fumée ne sont pas concernés."_fr);
+        flashMinSlider.onValueChange = [this]
+        {
+            rig.flashMin = (float) flashMinSlider.getValue() / 100.0f;
+            if (rig.flashMax < rig.flashMin)
+                flashMaxSlider.setValue (flashMinSlider.getValue()); // MAX suit
+            commit();
+        };
+        flashMaxSlider.onValueChange = [this]
+        {
+            rig.flashMax = (float) flashMaxSlider.getValue() / 100.0f;
+            if (rig.flashMin > rig.flashMax)
+                flashMinSlider.setValue (flashMaxSlider.getValue()); // MIN suit
+            commit();
+        };
+        flashLabel.setText ("FLASHS", juce::dontSendNotification);
 
         // Lyres : trajectoire générale ou par LOOK
         motionTarget.addItem ("GÉNÉRAL"_fr, 1);
@@ -1247,7 +1269,7 @@ public:
 
         for (auto* l : { &statusLabel, &portLabel, &styleLabel_, &looksLabel, &masterLabel, &moveLabel, &headsLabel, &aimLabel, &fixturesLabel, &nameLabel,
                          &profileLabel, &addressLabel, &panLabel, &tiltLabel, &monitorLabel, &styleNow, &fogLabel, &fogNow, &laserLabel, &laserHint,
-                         &roleLabel, &targetLabel, &colourLabel, &groupLabel, &safetyLabel, &figureLabel, &figureNow })
+                         &roleLabel, &targetLabel, &colourLabel, &groupLabel, &safetyLabel, &figureLabel, &figureNow, &flashLabel })
         {
             styleLabel (*l);
             addAndMakeVisible (*l);
@@ -1461,6 +1483,11 @@ public:
         lasersButton.setBounds (row.removeFromLeft (90));
         row.removeFromLeft (6);
         strobeButton.setBounds (row.removeFromLeft (90));
+        row.removeFromLeft (14);
+        flashLabel.setBounds (row.removeFromLeft (56));
+        flashMinSlider.setBounds (row.removeFromLeft (120));
+        row.removeFromLeft (6);
+        flashMaxSlider.setBounds (row.removeFromLeft (120));
         s.removeFromTop (8);
         row = s.removeFromTop (28);
         looksLabel.setBounds (row.removeFromLeft (70));
@@ -1654,6 +1681,8 @@ private:
         fogEverySlider.setValue (rig.fog.every, juce::dontSendNotification);
         fogDropButton.setToggleState (rig.fog.beforeDrop, juce::dontSendNotification);
         masterSlider.setValue (rig.master * 100.0, juce::dontSendNotification);
+        flashMinSlider.setValue (rig.flashMin * 100.0, juce::dontSendNotification);
+        flashMaxSlider.setValue (rig.flashMax * 100.0, juce::dontSendNotification);
         refreshMotion();
         refreshLaser();
         lasersButton.setToggleState (rig.lasers, juce::dontSendNotification);
@@ -2117,6 +2146,8 @@ private:
         tiltMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Label laserLabel, laserHint, roleLabel, targetLabel, colourLabel, groupLabel, safetyLabel, figureLabel, figureNow;
     juce::ComboBox laserFigureBox, laserThemeBox, laserFunBox;
+    juce::Label flashLabel;
+    juce::Slider flashMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, flashMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     int editTarget = 0; // cible réglée par PAN / TILT / VISER
     juce::OwnedArray<juce::ComboBox> lookBoxes;
     juce::OwnedArray<juce::TextButton> bankButtons;

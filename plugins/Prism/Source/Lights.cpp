@@ -311,6 +311,8 @@ juce::ValueTree Rig::toTree() const
     juce::ValueTree t (treeType);
     t.setProperty ("style", (int) style, nullptr);
     t.setProperty ("master", master, nullptr);
+    t.setProperty ("flashmin", flashMin, nullptr);
+    t.setProperty ("flashmax", flashMax, nullptr);
     t.setProperty ("movement", movement, nullptr);
     t.setProperty ("lasers", lasers, nullptr);
     t.setProperty ("strobe", strobe, nullptr);
@@ -411,6 +413,8 @@ Rig Rig::fromTree (const juce::ValueTree& t)
         return r;
     r.style = (Style) juce::jlimit (0, (int) Style::numStyles - 1, (int) t.getProperty ("style", 0));
     r.master = juce::jlimit (0.0f, 1.0f, (float) t.getProperty ("master", 1.0f));
+    r.flashMin = juce::jlimit (0.0f, 1.0f, (float) t.getProperty ("flashmin", 0.0f));
+    r.flashMax = juce::jlimit (r.flashMin, 1.0f, (float) t.getProperty ("flashmax", 1.0f));
     r.movement = juce::jlimit (0.0f, 1.0f, (float) t.getProperty ("movement", 0.5f));
     r.lasers = (bool) t.getProperty ("lasers", true);
     r.strobe = (bool) t.getProperty ("strobe", true);
@@ -836,6 +840,12 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 level = calmLevel;
                 break;
             }
+        }
+        // PROFONDEUR des flashs : niveau borné entre MIN et MAX (hors CALME et strobe)
+        if (style != Style::calm && ! (style == Style::drop && strobeBurst) && profile->kind != Kind::laser && profile->kind != Kind::fog)
+        {
+            const float lo = juce::jlimit (0.0f, 1.0f, rig.flashMin), hi = juce::jlimit (lo, 1.0f, rig.flashMax);
+            level = juce::jlimit (lo, hi, level);
         }
         // STROBE à la main (pad MIDI maintenu) : tous les appareils, mêmes règles que les drops
         if (in.strobe)
