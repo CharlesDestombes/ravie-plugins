@@ -344,10 +344,18 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
    - **drop** (8 mesures après un drop) : étoile en vrille, hexagone, croix, grand cercle 3D, tous les 2 temps, multicolore les 2 premières mesures ;
    - **rigolos** : un cochon, un cœur, une autruche qui court... pendant 2 à 4 temps, au groove seulement. RIGOLOS : JAMAIS / RARES (≈ 1 fois sur 32 mesures) / SOUVENT (toutes les 8 mesures).
    Sans musique, CHORÉ éteint le laser. À droite de la ligne, Prism affiche la figure en cours et le moment de la musique (ex. « EN COURS : ÉTOILE EN VRILLE (MUSIQUE : DROP) »).
+   **4 CHORÉS** (même liste, section CHORÉS) :
+   - **ÉQUILIBRÉE** : celle d'avant (calme 4 mesures, groove 2 mesures, drop 2 temps), la taille pulse un peu sur le kick ;
+   - **GROOVE (CHANGE PEU, TAPE FORT)** : une figure toutes les 8 mesures (2 au drop), mais elle grossit fort sur chaque kick, tourne d'un cran par kick, les points scintillent sur les charleys, la couleur change tous les 4 temps ;
+   - **HYPNOSE (LENTE, ONDULE)** : figures douces qui restent 8 mesures, le laser se penche avec les basses, pas de rigolos ;
+   - **FOLIE (UN MOTIF PAR TEMPS)** : une figure par temps au drop (par demi-temps en montée), rotation qui change de sens à chaque mesure, toutes les couleurs, glitch sur l'impact du drop, animations rapides, rigolos souvent.
+   **TAILLE %** (curseur à droite de la ligne, 30 à 200 %) : tous les motifs sont maintenant égalisés (un petit cercle est agrandi, une grande nappe réduite) ; le curseur règle la taille commune.
+   **Nouvelles figures** : BALAYAGE PUBLIC, PING-PONG (saute gauche / droite à chaque temps), ESSUIE-GLACE, TUNNEL QUI POMPE, MORPHING, ROSACE (tourne d'un cran par kick), et en rigolos BATTEMENT DE CŒUR, COMPTEUR 1-2-3-4 (le chiffre suit le temps), DANSEUSE EN RYTHME (une image par kick).
+   Profil KUB 16 CH : CH9 TAILLE est à l'envers (0 = le plus grand, vérifié par Charles), écrit « 63-0 » ; CH14 = LASER GLITCH.
 3. Ou choisis **une figure précise** dans la liste (elle reste tout le temps, même en CALME) : à régler par LOOK (LYRES = LOOK n), par exemple la NAPPE QUI DESCEND sur le look d'intro.
 4. **Couleur** (2e liste) : SUIT LES LUMIÈRES, les thèmes GLACE, FEU, ACIDE, NÉON, PUR (figures et CHORÉ), ou une COULEUR FIXE (BLANC, ROUGE... pour le KUB).
 5. **4-3-2-1** : pad MIDI « LASER 4-3-2-1 » (MIDI...) ou bouton 4-3-2-1 du téléphone : les chiffres 4, 3, 2, 1 sur les 4 temps suivants. Appuie une mesure avant le drop.
-6. **Sécurité public** : la NAPPE QUI DESCEND et le KANGOUROU restent dans la SÉCURITÉ Y du laser. La FLEUR 3D (!) culbute haut / bas : avec une SÉCURITÉ réglée (min > 0 ou max < 100 %), CHORÉ ne la choisit jamais et la culbute est coupée.
+6. **Sécurité public** (SÉCURITÉ Y du laser, min > 0 ou max < 100 %) : Prism garde tout le motif dans la bande, pas seulement son centre. Un motif qui tourne balaie un cercle : son centre reste à un rayon de la borne, et si la bande est trop étroite le motif rétrécit. Avec une sécurité, aucune inclinaison 3D haut / bas (la FLEUR 3D n'est jamais choisie) et pas de zoom automatique du laser. À vérifier : régle Y MIN, lance CHORÉ FOLIE à TAILLE 200 % : aucun motif ne doit descendre sous la limite, même en tournant. Si ça dépasse encore un peu, dis-le-moi (le rayon est une estimation prudente, réglable).
 7. À vérifier sur le vrai laser (et à me dire) : les vitesses des mouvements auto (rotation 140 lente ? 230 rapide ?), le sens de la nappe (elle doit descendre vers le public), les animations (autruche, kangourou) assez fluides à une image par demi-temps.
 
 ## 7. Le contrôleur MIDI (pads)

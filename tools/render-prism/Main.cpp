@@ -1952,7 +1952,7 @@ int main (int argc, char* argv[])
                 }
             });
             bool parse = true;
-            for (auto* text : { "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
+            for (auto* text : { "LASER TAILLE 63-0", "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
             {
                 Channel c;
                 parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
@@ -2124,6 +2124,122 @@ int main (int argc, char* argv[])
                        + juce::String ((int) iceColours) + juce::String ((int) dropOk) + juce::String ((int) rainbow) + juce::String ((int) after)
                        + juce::String ((int) breakOk) + juce::String ((int) funOk) + juce::String ((int) countdownOk) + juce::String ((int) runs)
                        + juce::String ((int) saved) + "]");
+        }
+
+        // Chorés laser (14/12) : tailles égalisées, GROOVE (change peu, tape sur le kick), FOLIE (un motif par temps, glitch), COMPTEUR
+        {
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 16 CH", 100 });
+            k.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = in.laserKill = in.aimAll = false;
+            in.breakNow = false;
+            auto figureNumber = [] (const char* name)
+            {
+                for (int f = 0; f < numLaserFigures; ++f)
+                    if (juce::String (juce::CharPointer_UTF8 (laserFigures[f].name)) == juce::String (juce::CharPointer_UTF8 (name)))
+                        return f + 1;
+                return 0;
+            };
+            // 1. Tailles égalisées : le petit cercle du PING-PONG sort plus grand (CH9) que la barre de l'ESSUIE-GLACE ;
+            //    le PING-PONG saute de gauche à droite (CH7) à chaque temps
+            int maxPing = 0, maxWiper = 0, xLo = 255, xHi = 0;
+            {
+                Engine e;
+                k.laser.figure = figureNumber ("PING-PONG");
+                play (e, k, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double)
+                {
+                    maxPing = std::max (maxPing, (int) u[107]);
+                    xLo = std::min (xLo, (int) u[105]);
+                    xHi = std::max (xHi, (int) u[105]);
+                });
+                k.laser.figure = figureNumber ("ESSUIE-GLACE");
+                play (e, k, in, 4.0, 140.0 / 60.0, 20.0, [&] (const auto& u, const auto&, double) { maxWiper = std::max (maxWiper, (int) u[107]); });
+            }
+            // KUB : CH9 à l'envers (0 = le plus grand) : le petit cercle agrandi a une valeur plus PETITE que la barre
+            const bool sizes = maxPing + 15 < maxWiper && maxWiper <= 63 && xLo < 40 && xHi > 88;
+
+            // 2. COMPTEUR 1-2-3-4 : le chiffre suit le temps de la mesure (famille 6, CH3 72 / 88 / 104 / 120)
+            std::set<int> digits;
+            {
+                Engine e;
+                k.laser.figure = figureNumber ("COMPTEUR 1-2-3-4");
+                play (e, k, in, 4.0, 140.0 / 60.0, 30.0, [&] (const auto& u, const auto&, double) { if (u[100] == 176) digits.insert (u[101]); });
+            }
+            const bool counter = digits == std::set<int> { 72, 88, 104, 120 };
+
+            // 3. Drop en GROOVE puis en FOLIE : nombre de figures, taille qui tape sur le kick, glitch à l'impact (FOLIE)
+            auto dropRun = [&] (int choreFigure, int& changes, int& sizeLo, int& sizeHi, bool& glitch, std::set<int>& colours)
+            {
+                Engine e;
+                k.laser.figure = choreFigure;
+                k.laser.fun = LaserLook::funNever;
+                play (e, k, in, 3.0, 140.0 / 60.0, 100.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                int last = -2;
+                changes = 0;
+                sizeLo = 255;
+                sizeHi = 0;
+                glitch = false;
+                play (e, k, in, 12.0, 140.0 / 60.0, 103.0, [&] (const auto& u, const auto&, double t)
+                {
+                    const int f = e.laserFigureShown();
+                    if (f != last && last != -2)
+                        ++changes;
+                    last = f;
+                    sizeLo = std::min (sizeLo, (int) u[107]);
+                    sizeHi = std::max (sizeHi, (int) u[107]);
+                    glitch = glitch || (t < 103.5 && u[112] == 200);
+                    if (t > 107.0)
+                        colours.insert (u[110]);
+                });
+            };
+            int gChanges = 0, gLo = 0, gHi = 0, cChanges = 0, cLo = 0, cHi = 0;
+            bool gGlitch = false, cGlitch = false;
+            std::set<int> gColours, cColours;
+            dropRun (-2, gChanges, gLo, gHi, gGlitch, gColours);
+            dropRun (-4, cChanges, cLo, cHi, cGlitch, cColours);
+            const bool grooveOk = gChanges <= 6 && ! gGlitch;
+            const bool crazyOk = cChanges >= 18 && cGlitch && cColours.size() >= 3;
+
+            // 5. SÉCURITÉ PUBLIC (Y MIN 0,4) : même un motif qui tourne, à 200 %, en FOLIE au drop, ne descend jamais
+            //    sous la borne (centre - rayon du motif), et aucune inclinaison 3D haut / bas
+            float worstLow = 1.0f;
+            int tilt3d = 0;
+            {
+                Engine e;
+                k.fixtures[0].tiltMin = 0.4f;
+                k.laser.figure = -4;
+                k.laser.size = 200;
+                play (e, k, in, 3.0, 140.0 / 60.0, 200.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                play (e, k, in, 16.0, 140.0 / 60.0, 203.0, [&] (const auto& u, const auto&, double)
+                {
+                    if (u[99] == 0)
+                        return;
+                    const int pat = juce::jlimit (0, 127, ((int) u[100] / 32) * 16 + (int) u[101] / 16);
+                    const float size = 1.0f - (float) u[107] / 63.0f;
+                    const float low = (float) u[106] / 127.0f - laserSafetyRadius * size * (float) laserMotifExtent[(size_t) pat];
+                    worstLow = std::min (worstLow, low);
+                    tilt3d = std::max (tilt3d, (int) u[104]);
+                });
+                k.fixtures[0].tiltMin = 0.0f;
+            }
+            const bool safe = worstLow >= 0.4f - 0.03f && tilt3d == 0;
+
+            // 4. Sauvegarde : choré et taille
+            k.laser.figure = -3;
+            k.laser.size = 140;
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool saved = kb.laser.figure == -3 && kb.laser.size == 140;
+            k.laser = {};
+            check (sizes && counter && grooveOk && crazyOk && saved && safe,
+                   "chores laser : tailles egalisees (ping-pong " + juce::String (maxPing) + " / essuie-glace " + juce::String (maxWiper)
+                       + ", X " + juce::String (xLo) + "-" + juce::String (xHi) + "), compteur " + juce::String ((int) digits.size())
+                       + " chiffres, drop GROOVE " + juce::String (gChanges) + " changements (taille " + juce::String (gLo) + "-" + juce::String (gHi)
+                       + "), FOLIE " + juce::String (cChanges) + " changements, glitch " + juce::String ((int) cGlitch) + ", "
+                       + juce::String ((int) cColours.size()) + " couleurs ; securite Y MIN 0.4 : bas du motif " + juce::String (worstLow, 2)
+                       + ", 3D HB " + juce::String (tilt3d) + " ; sauvegarde " + juce::String ((int) saved));
         }
 
         // Scène LASERS : la FIGURE fait partie des looks

@@ -36,6 +36,7 @@ enum class Role
     // Lasers à motifs combinés (KUB 1500 RGB) : FAMILLE × MOTIF, rotations 3D, dessin progressif, points.
     // Hors FIGURE / CHORÉ, Prism y envoie 0 (sauf FAMILLE : celle du motif choisi).
     laserFamily, laser3dPan, laser3dTilt, laserDraw, laserDots,
+    laserGlitch, // KUB CH14 : glitch chaotique (rafale de la choré FOLIE à l'impact du drop)
     numRoles
 };
 
@@ -54,12 +55,15 @@ struct Channel
     /** STROBE : valeur hors strobe (« REPOS=255 » quand 0 ferme l'obturateur). LASER MODE : valeurs des programmes
         internes du laser (« AUTO=105 SON=190 », -1 = pas de programme). */
     int rest = 0, autoValue = -1, soundValue = -1;
+    /** Plage écrite à l'envers (« LASER TAILLE 63-0 ») : la plus grande valeur Prism va vers « lo » (KUB : 0 = le plus grand). */
+    bool reversed = false;
 
-    bool hasRange() const noexcept { return lo != 0 || hi != 255; }
+    bool hasRange() const noexcept { return lo != 0 || hi != 255 || reversed; }
     /** 0..1 -> lo..hi */
     uint8_t scaled (float v) const noexcept
     {
-        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt (juce::jlimit (0.0f, 1.0f, v) * (float) (hi - lo)));
+        const float x = juce::jlimit (0.0f, 1.0f, v);
+        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt ((reversed ? 1.0f - x : x) * (float) (hi - lo)));
     }
     /** Position n (0..steps-1) au milieu de sa part de la plage ; « offset » (value) décale le tout. */
     uint8_t step (int n, int defaultSteps) const noexcept
@@ -178,6 +182,9 @@ struct LaserLook
     /** FIGURE : 0 = motif classique (ci-dessus), -1 = CHORÉ (Prism choisit les figures selon la musique),
         1..numLaserFigures = toujours cette figure (LaserFigures.h). */
     static constexpr int figureNone = 0, figureChore = -1;
+    /** Chorés : figure = -1 ÉQUILIBRÉE, -2 GROOVE, -3 HYPNOSE, -4 FOLIE (laserChores dans LaserFigures.h). */
+    static constexpr int numChores = 4;
+    static int choreIndex (int fig) noexcept { return fig <= -1 && fig >= -numChores ? -fig - 1 : -1; }
     bool own = false;     // LOOK : false = comme le réglage général
     int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
     int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser
@@ -189,11 +196,12 @@ struct LaserLook
     int theme = 0;        // thème de couleur des figures (laserThemes) : 0 = SUIT LES LUMIÈRES
     enum Fun { funNever = 0, funRare, funOften, numFun };
     int fun = funRare;    // CHORÉ : figures rigolotes (cochon, autruche...) de temps en temps pendant le groove
+    int size = 100;       // FIGURES / CHORÉ : taille (%) ; les motifs sont égalisés, ceci règle la taille de tous
 
     bool operator== (const LaserLook& o) const noexcept
     {
         return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still && program == o.program
-               && figure == o.figure && theme == o.theme && fun == o.fun;
+               && figure == o.figure && theme == o.theme && fun == o.fun && size == o.size;
     }
 };
 
@@ -341,6 +349,8 @@ private:
     double momentStartBeat = 0.0, dropCueBeat = -1.0e9, breakStartBeat = 0.0, countdownBeat = -1.0e9;
     bool wasBreak = false;
     float hatRate = 0.0f; // charleys par temps (lissé)
+    int kickSteps = 0;    // kicks comptés (figures qui tournent d'un cran / changent d'image sur le kick)
+    float lowLevel = 0.0f; // basses lissées (figures qui se penchent en 3D)
 
 public:
     /** CHORÉ : moment de la musique à la dernière trame (LaserMoment), figure montrée par le premier laser
