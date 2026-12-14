@@ -11,12 +11,14 @@
 #include "LiveStage.h"
 #include "RemoteControl.h"
 #include "Lights.h"
+#include "LaserFigures.h"
 #include "LaunchpadS.h"
 #include "SerialPort.h"
 
 #include <ravie/ui/EditorShell.h>
 
 #include <iostream>
+#include <set>
 #if JUCE_LINUX
  #include <fcntl.h>
  #include <pty.h>
@@ -332,6 +334,113 @@ int runClipDemo (const juce::File& wavFile, const juce::File& folder, const juce
     tp.exportWindow.reset();
     return ok ? 0 : 2;
 }
+/**
+    Bande démo : PrismRender --showreel <son.wav> <sortie.mp4> [bpm] [largeur hauteur img/s]
+    Toutes les scènes deux mesures chacune, puis pause (couleur / flou), montée, drop avec un
+    changement par mesure, fond calme pour les captures et sortie sur BOUNCE.
+*/
+int runShowreel (const juce::File& wavFile, const juce::File& output, double bpm, int w, int h, int fps)
+{
+    std::unique_ptr<juce::AudioFormatReader> reader (juce::WavAudioFormat().createReaderFor (new juce::FileInputStream (wavFile), true));
+    if (reader == nullptr)
+    {
+        std::cout << "WAV illisible\n";
+        return 1;
+    }
+    const double rate = reader->sampleRate;
+    const auto total = reader->lengthInSamples;
+    PrismAudioProcessor tp;
+    FakePlayHead th;
+    th.bpm.store (bpm);
+    tp.setPlayHead (&th);
+    tp.setPlayConfigDetails (2, 2, rate, block);
+    tp.prepareToPlay (rate, block);
+    tp.setNonRealtime (true);
+    tp.setText ("RAVIE;PRISM;BONNE SOIREE");
+    struct Step { int bar, scene, palette, transition; float speed, trails; int textover = 0, cfx = 0; float blur = 0.0f; int blurmode = 0, bouncesrc = 0; };
+    using namespace prism;
+    // transition : 0 CUT, 1 FADE BEAT, 2 FADE BAR, 3 WIPE, 4 IRIS, 5 FLASH ; palette : RAVIE ACID ICE FIRE TOXIC MONO MULTI
+    const Step steps[] = {
+        { 0, tunnel, 0, 1, 0.35f, 0.6f },
+        { 4, tunnel, 6, 0, 0.6f, 0.6f },
+        { 6, particles, 1, 1, 0.6f, 0.6f },
+        { 8, kaleido, 6, 3, 0.6f, 0.6f },
+        { 10, scope, 4, 4, 0.6f, 0.5f },
+        { 12, terrain, 0, 1, 0.6f, 0.5f },
+        { 14, lasers, 3, 5, 0.7f, 0.5f },
+        { 16, glitch, 2, 0, 0.6f, 0.5f },
+        { 18, retro, 0, 3, 0.6f, 0.6f },
+        { 20, text, 6, 4, 0.6f, 0.5f },
+        { 22, fractal, 6, 1, 0.6f, 0.5f },
+        { 24, bounce, 0, 5, 0.6f, 0.4f },
+        { 26, ribbons, 4, 3, 0.6f, 0.6f },
+        { 28, beams, 3, 4, 0.6f, 0.5f },
+        { 30, fractal, 2, 2, 0.35f, 0.6f },
+        { 32, kaleido, 6, 1, 0.7f, 0.6f, 0, 4, 0.6f, 1 },
+        { 34, lasers, 3, 0, 0.8f, 0.5f },
+        { 35, beams, 1, 5, 0.8f, 0.5f },
+        { 36, kaleido, 6, 5, 0.8f, 0.6f },
+        { 37, glitch, 4, 0, 0.8f, 0.5f },
+        { 38, ribbons, 0, 5, 0.8f, 0.6f },
+        { 39, fractal, 3, 5, 0.8f, 0.5f },
+        { 40, tunnel, 6, 0, 0.8f, 0.6f, 1 },
+        { 41, lasers, 1, 5, 0.8f, 0.5f },
+        { 42, particles, 2, 2, 0.5f, 0.7f },
+        { 46, ribbons, 6, 2, 0.5f, 0.6f },
+        { 50, terrain, 1, 2, 0.5f, 0.6f },
+        { 54, beams, 0, 2, 0.5f, 0.6f },
+        { 58, bounce, 6, 2, 0.5f, 0.4f },
+    };
+    auto apply = [&] (const Step& s)
+    {
+        setP (tp, "transition", (float) s.transition);
+        setP (tp, "palette", (float) s.palette);
+        setP (tp, "speed", s.speed);
+        setP (tp, "trails", s.trails);
+        setP (tp, "textover", (float) s.textover);
+        setP (tp, "textline", s.scene == text ? 1.0f : (s.bar >= 40 ? 2.0f : 0.0f));
+        setP (tp, "cfx", (float) s.cfx);
+        setP (tp, "blur", s.blur);
+        setP (tp, "blurmode", (float) s.blurmode);
+        setP (tp, "bouncesrc", (float) s.bouncesrc);
+        setP (tp, "scene", (float) s.scene);
+    };
+    apply (steps[0]);
+    tp.recorder.arm (tp.getParameterIds());
+    th.playing = true;
+    const double bar = 4.0 * 60.0 / bpm;
+    juce::AudioBuffer<float> buf (2, block);
+    juce::MidiBuffer midi;
+    size_t next = 1;
+    for (juce::int64 pos = 0; pos < total; pos += block)
+    {
+        const double t = (double) pos / rate, end = (double) total / rate;
+        while (next < std::size (steps) && t >= steps[next].bar * bar)
+            apply (steps[next++]);
+        setP (tp, "fade", (float) juce::jlimit (0.0, 1.0, juce::jmin (t / (2.0 * bar), (end - t) / (3.0 * bar))));
+        reader->read (&buf, 0, block, pos, true, true);
+        th.ppq.store (t * bpm / 60.0);
+        tp.processBlock (buf, midi);
+    }
+    th.playing = false;
+    tp.processBlock (buf, midi);
+    for (int k = 0; k < 500 && ! tp.recorder.hasTake(); ++k)
+        pump (10);
+    prism::video::openExportWindow (tp, { w, h, fps, output });
+    auto* panel = prism::video::findExportPanel (tp);
+    while (panel != nullptr && panel->getJob() != nullptr)
+    {
+        const auto st = panel->getJob()->getStatus();
+        if (st != prism::video::ExportJob::Status::running && st != prism::video::ExportJob::Status::waiting)
+            break;
+        pump (200);
+        std::cout << "\r" << panel->getJob()->framesEncoded.load() << " / " << panel->getJob()->getTotalFrames() << std::flush;
+    }
+    const bool ok = panel != nullptr && panel->getJob()->getStatus() == prism::video::ExportJob::Status::done;
+    std::cout << (ok ? "\nvideo OK : " + output.getFullPathName() : "\nECHEC : " + panel->getJob()->getError()) << "\n";
+    tp.exportWindow.reset();
+    return ok ? 0 : 2;
+}
 } // namespace
 
 int main (int argc, char* argv[])
@@ -346,6 +455,13 @@ int main (int argc, char* argv[])
                         argc > 8 && juce::String (argv[8]) == "fractal" ? (int) prism::fractal
                         : argc > 8 && juce::String (argv[8]) == "lasers" ? (int) prism::lasers
                         : argc > 8 && juce::String (argv[8]) == "bounce" ? (int) prism::bounce : -1);
+    }
+    if (argc >= 4 && juce::String (argv[1]) == "--showreel")
+    {
+        const auto cwd = juce::File::getCurrentWorkingDirectory();
+        return runShowreel (cwd.getChildFile (argv[2]), cwd.getChildFile (argv[3]), argc > 4 ? juce::String (argv[4]).getDoubleValue() : 140.0,
+                            argc > 7 ? juce::String (argv[5]).getIntValue() : 1920, argc > 7 ? juce::String (argv[6]).getIntValue() : 1080,
+                            argc > 7 ? juce::String (argv[7]).getIntValue() : 30);
     }
     if (argc >= 5 && juce::String (argv[1]) == "--clipdemo")
     {
@@ -403,7 +519,9 @@ int main (int argc, char* argv[])
         const double expected = 4.0 * 170.0 / 60.0 * 2.85 - 2.0; // 4 s, moins l'échauffement
         auto [k3, h3] = analyse (proc, head, music, 4.0);
         juce::ignoreUnused (h3);
-        check (std::abs ((double) k3 - expected) <= expected * 0.12,
+        // (roulement hors de la grille des temps, dès le départ : depuis la refonte de 2026-12-13, la
+        // détection n'en garde qu'une partie, le prix pour ne plus prendre la basse pour un kick)
+        check (k3 >= expected * 0.6 && k3 <= expected * 1.12,
                "roulement de 8 kicks / s : " + juce::String (k3) + " detectes (environ " + juce::String (juce::roundToInt (expected)) + ")");
         music.kicksPerBeat = 1.0f;
     }
@@ -540,9 +658,19 @@ int main (int argc, char* argv[])
         juce::String fb;
         auto press = [&] (int code, juce::juce_wchar c, int mods = 0) { return handlePrismShortcut (k, juce::KeyPress (code, juce::ModifierKeys (mods), c), fb); };
         auto value = [&] (const char* id) { return k.apvts.getRawParameterValue (id)->load(); };
-        bool ok = press ('3', '3') && (int) value ("scene") == 2;
-        ok = ok && press (0xe9, 0xe9) && (int) value ("scene") == 1;                // AZERTY : é = 2
-        ok = ok && press ('0', '0') && (int) value ("scene") == PrismAudioProcessor::textScene;
+        const int sh = juce::ModifierKeys::shiftModifier;
+        bool ok = press ('3', '3', sh) && (int) value ("scene") == 2;               // MAJ + chiffre = scène
+        ok = ok && press ('2', '2', sh) && (int) value ("scene") == 1;              // AZERTY : MAJ+é donne 2
+        ok = ok && press ('0', '0', sh) && (int) value ("scene") == PrismAudioProcessor::textScene;
+        // Sans MAJ : looks de la banque en cours (vide = rien), 9 = banque, 0 = OFF
+        k.storeLook (3);
+        k.storeLook (10);
+        ok = ok && press ('3', '3') && k.activeLook() == 3 && (int) value ("scene") == PrismAudioProcessor::textScene;
+        ok = ok && press (0xe9, 0xe9) && k.activeLook() == 3 && fb.contains ("VIDE");  // AZERTY : é = look 2 (vide)
+        ok = ok && press ('9', '9') && k.currentBank() == 1;
+        ok = ok && press ('2', '2') && k.activeLook() == 10;
+        ok = ok && press (juce::KeyPress::numberPad0, '0') && k.activeLook() == 0;
+        k.selectBank (0);
         ok = ok && press ('A', 'a') && (int) value ("scene") == PrismAudioProcessor::autoScene;
         ok = ok && press ('P', 'p') && (int) value ("palette") == 1;
         const float speed0 = value ("speed"), int0 = value ("intensity"), trails0 = value ("trails");
@@ -1137,6 +1265,122 @@ int main (int argc, char* argv[])
             check (stepsOk && back && saved && checks, "setlist : SUIVANT au pad (look vide saute, arret au bout), PRECEDENT, sauvegarde ; verification");
         }
 
+        // LOOKS AUTO : looks remplis en boucle toutes les N mesures (sur un 1), vides sautés, banque B comprise ;
+        // look du drop puis look suivant ; drop sans look du drop = look suivant ; look à la main = arrêt ; sauvegarde
+        {
+            auto proc = makeLive();
+            proc->liveBpm.store (120.0);
+            proc->storeLook (2);
+            proc->storeLook (5);
+            proc->storeLook (11);
+            juce::AudioBuffer<float> buf (2, 512);
+            buf.clear();
+            juce::MidiBuffer midi;
+            auto runFor = [&] (double seconds, std::vector<int>* changes, std::vector<double>* phases)
+            {
+                for (int b = 0; b < (int) (seconds * sr / 512); ++b)
+                {
+                    const int before = proc->activeLook();
+                    proc->processBlock (buf, midi);
+                    if (proc->activeLook() != before && changes != nullptr)
+                    {
+                        changes->push_back (proc->activeLook());
+                        const double ppq = proc->hostPpq.load();
+                        phases->push_back (ppq - 4.0 * std::floor (ppq / 4.0));
+                    }
+                }
+            };
+            proc->autoLooksBars.store (4); // 4 mesures à 120 BPM = 8 s
+            proc->setAutoLooks (true);
+            std::vector<int> seen;
+            std::vector<double> phases;
+            runFor (0.05, &seen, &phases); // mise en marche sans look : premier look rempli tout de suite
+            const bool startOk = proc->activeLook() == 2;
+            seen.clear();
+            phases.clear();
+            runFor (25.0, &seen, &phases);
+            bool onBar = ! phases.empty();
+            for (auto ph : phases)
+                onBar = onBar && (ph < 0.1 || ph > 3.9);
+            const bool cycleOk = seen == std::vector<int> { 5, 11, 2 };
+            // Drop avec LOOK DU DROP : le look du drop 1 mesure, puis le look qui suit celui d'avant
+            proc->dropLook.store (11);
+            proc->dropBars.store (1);
+            const int lookBefore = proc->activeLook(); // 2
+            proc->triggerDrop();
+            runFor (0.02, nullptr, nullptr);
+            const bool dropLookOk = proc->activeLook() == 11 && proc->autoLooks.load();
+            runFor (2.5, nullptr, nullptr);
+            const bool afterDropOk = lookBefore == 2 && proc->activeLook() == 5 && proc->autoLooks.load();
+            // Drop sans look du drop : look suivant tout de suite
+            proc->dropLook.store (0);
+            proc->triggerDrop();
+            runFor (0.02, nullptr, nullptr);
+            const bool plainDropOk = proc->activeLook() == 11;
+            // AU DROP seulement : rien ne change en 20 s
+            proc->autoLooksBars.store (0);
+            runFor (20.0, nullptr, nullptr);
+            const bool dropOnlyOk = proc->activeLook() == 11 && proc->autoLooks.load();
+            // Pad MIDI LOOKS AUTO, sauvegarde, puis look choisi à la main : arrêt
+            proc->autoLooksBars.store (16);
+            proc->runAction (PrismAudioProcessor::midiLooksAuto, true);
+            const bool padOff = ! proc->autoLooks.load();
+            proc->runAction (PrismAudioProcessor::midiLooksAuto, true);
+            const bool padOn = proc->autoLooks.load() && PrismAudioProcessor::midiActionName (PrismAudioProcessor::midiLooksAuto).startsWith ("LOOKS AUTO");
+            juce::MemoryBlock state;
+            proc->getStateInformation (state);
+            auto other = makeLive();
+            other->setStateInformation (state.getData(), (int) state.getSize());
+            const bool saved = other->autoLooks.load() && other->autoLooksBars.load() == 16;
+            const int stops = proc->autoLooksStops.load();
+            proc->runAction (PrismAudioProcessor::actionForLook (5), true);
+            runFor (1.0, nullptr, nullptr);
+            const bool manualStops = ! proc->autoLooks.load() && proc->autoLooksStops.load() == stops + 1 && proc->activeLook() == 5;
+            // Setlist : une étape reprend la main aussi
+            proc->setAutoLooks (true);
+            runFor (0.05, nullptr, nullptr);
+            proc->setlist[0].store (2);
+            proc->setlistLength.store (1);
+            proc->setlistGo (0);
+            const bool setlistStops = ! proc->autoLooks.load() && proc->activeLook() == 2;
+            // Sans setlist, PRÉC / SUIVANT (téléphone, mode SCÈNE, pad, touche N) passent d'un look mémorisé à l'autre
+            proc->setlistLength.store (0);
+            proc->setlistStep (1);
+            const bool noSetlistNext = proc->activeLook() == 5;
+            proc->setlistStep (-1);
+            proc->setlistStep (-1);
+            const bool noSetlistPrev = proc->activeLook() == 11; // en boucle : 2 -> 11
+            if (! (noSetlistNext && noSetlistPrev))
+                check (false, "setlist vide : PREC / SUIVANT devraient changer de look");
+            check (startOk && cycleOk && onBar && dropLookOk && afterDropOk && plainDropOk && dropOnlyOk && padOff && padOn && saved && manualStops && setlistStops,
+                   "LOOKS AUTO : 2 -> 5 -> 11 -> 2 toutes les 4 mesures sur le 1 (vides sautes, banque B), look du drop puis suivant, "
+                   "drop = look suivant, AU DROP, pad MIDI, sauvegarde, look a la main et setlist = arret ("
+                       + juce::String ((int) startOk) + juce::String ((int) cycleOk) + juce::String ((int) onBar) + juce::String ((int) dropLookOk)
+                       + juce::String ((int) afterDropOk) + juce::String ((int) plainDropOk) + juce::String ((int) dropOnlyOk) + juce::String ((int) padOff)
+                       + juce::String ((int) padOn) + juce::String ((int) saved) + juce::String ((int) manualStops) + juce::String ((int) setlistStops) + ")");
+        }
+
+        // Carte son perdue : l'horloge de secours fait avancer le temps (au tempo), puis rend la main au son
+        {
+            auto proc = makeLive();
+            proc->liveBpm.store (120.0);
+            juce::AudioBuffer<float> buf (2, 512);
+            juce::MidiBuffer midi;
+            buf.clear();
+            proc->processBlock (buf, midi); // le son tourne...
+            const double before = proc->livePpq.load();
+            proc->runClockWithoutAudio();   // ... moins de 150 ms : l'horloge de secours ne touche à rien
+            const bool untouched = proc->livePpq.load() == before;
+            juce::Thread::sleep (200);      // ... puis plus rien (carte débranchée)
+            proc->runClockWithoutAudio();
+            const double start = proc->livePpq.load();
+            juce::Thread::sleep (500);
+            proc->runClockWithoutAudio();
+            const double moved = proc->livePpq.load() - start; // 0,5 s à 120 BPM = 1 temps
+            check (untouched && std::abs (moved - 1.0) < 0.15,
+                   "horloge de secours : " + juce::String (moved, 2) + " temps en 0,5 s sans carte son (attendu 1), rien tant que le son arrive");
+        }
+
         // Télécommande sur téléphone : vrai serveur HTTP local, page, état JSON, actions, code exigé
         {
             auto proc = makeLive();
@@ -1174,6 +1418,17 @@ int main (int argc, char* argv[])
             const bool ok = started && page.startsWith ("HTTP/1.1 200") && page.contains ("<html") && refused.startsWith ("HTTP/1.1 403")
                             && notChanged && done.contains ("\"ok\":true") && look2 && proc->lightsBlackout.load()
                             && state.contains ("\"look\":2") && state.contains ("\"blackout\":true") && server.urls().size() >= 0;
+            // Connexions ouvertes d'avance par le navigateur, qui n'envoient rien : la requête suivante n'attend pas
+            juce::StreamingSocket idle1, idle2;
+            const bool idleOpen = idle1.connect ("127.0.0.1", server.getPort(), 2000) && idle2.connect ("127.0.0.1", server.getPort(), 2000);
+            juce::Thread::sleep (50);
+            const double t0 = juce::Time::getMillisecondCounterHiRes();
+            const auto quick = get ("/api/state?code=4321");
+            const double waitedMs = juce::Time::getMillisecondCounterHiRes() - t0;
+            check (idleOpen && quick.startsWith ("HTTP/1.1 200") && waitedMs < 400.0,
+                   "telecommande : reponse en " + juce::String (juce::roundToInt (waitedMs)) + " ms malgre 2 connexions muettes (avant : jusqu'a 2 s)");
+            idle1.close();
+            idle2.close();
             server.stop();
             // QR code de l'adresse : taille d'un vrai QR (21 + 4k modules), coins de repérage noirs
             int qrSize = 0;
@@ -1345,6 +1600,29 @@ int main (int argc, char* argv[])
                                                             + " sur les kicks, couleurs FIRE, laser allume");
         }
 
+        // PROFONDEUR des flashs : FLASH MIN 40 % / MAX 80 % -> le dimmer du PAR 1 reste entre 102 et 204 (master 100 %)
+        {
+            Engine e;
+            rig.style = Style::pulse;
+            rig.flashMin = 0.4f;
+            rig.flashMax = 0.8f;
+            uint8_t lo = 255, hi = 0;
+            play (e, rig, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+            {
+                if (t > 11.0)
+                {
+                    lo = std::min (lo, u[0]);
+                    hi = std::max (hi, u[0]);
+                }
+            });
+            const auto back = Rig::fromTree (rig.toTree());
+            const bool saved = std::abs (back.flashMin - 0.4f) < 1.0e-4f && std::abs (back.flashMax - 0.8f) < 1.0e-4f;
+            rig.flashMin = 0.0f;
+            rig.flashMax = 1.0f;
+            check (lo >= 100 && lo <= 104 && hi >= 200 && hi <= 206 && saved,
+                   "FLASH MIN 40 % / MAX 80 % : dimmer " + juce::String (lo) + " -> " + juce::String (hi) + (saved ? "" : " (sauvegarde ?)"));
+        }
+
         // FLASH SAFE : 8 kicks / s -> au plus 3 éclairs / s ; sans FLASH SAFE ils passent tous
         {
             Engine safe, free;
@@ -1434,6 +1712,7 @@ int main (int argc, char* argv[])
             l3.spread = true;
             Engine e;
             in.look = 1;
+            in.transition = 0; // COUPE : on mesure la trajectoire elle-même (le fondu entre looks a son propre test)
             float tiltMin = 1.0f, tiltMax = 0.0f, panMin = 1.0f, panMax = 0.0f;
             play (e, m, in, 4.0, 140.0 / 60.0, 60.0, [&] (const auto&, const auto& views, double)
             {
@@ -1581,6 +1860,602 @@ int main (int argc, char* argv[])
             rig.customProfiles.clear();
         }
 
+        // Scène composée dans un LOOK : LYRE 1 fixe sur sa CIBLE (boule à facettes) en blanc plein, LYRE 2 suit,
+        // PAR 2 éteint ; laser du look : MOTIF 7, COULEUR 3, FIGÉ, allumé même en CALME ; LOOK 6 : laser ÉTEINT
+        {
+            Rig m = rig;
+            m.style = Style::pulse;
+            m.movement = 1.0f;
+            m.motion = {};
+            m.motion.move = Move::circle;
+            m.fixtures[2].aimPan[0] = 0.8f;
+            m.fixtures[2].aimTilt[0] = 0.2f;
+            m.fixtures[2].look[4].role = roleAim;
+            m.fixtures[1].look[4].role = roleOff;
+            auto& l5 = m.lookLaser[4];
+            l5.own = true;
+            l5.pattern = 7;
+            l5.colour = 3;
+            l5.still = true;
+            m.lookLaser[5].own = true;
+            m.lookLaser[5].pattern = LaserLook::offPattern;
+            Engine e;
+            in.look = 5;
+            in.blackout = false;
+            in.strobe = false;
+            bool aimOk = true, parOff = true, laserOk = true;
+            float pan2Min = 1.0f, pan2Max = 0.0f;
+            play (e, m, in, 4.0, 140.0 / 60.0, 200.0, [&] (const auto& u, const auto& views, double)
+            {
+                // LYRE 1 à l'adresse 20 : PAN 1, DIMMER 6, ROUE 8, GOBO 9 ; PAR 2 : 8-10 ; laser à 50 : mode, motif, taille, X, Y, rotation, couleur
+                aimOk = aimOk && std::abs (views[2].pan - 0.8f) < 1e-4f && std::abs (views[2].tilt - 0.2f) < 1e-4f && u[24] == 255
+                        && u[26] == 4 && u[27] == 4 && u[25] == 0;
+                parOff = parOff && u[7] == 0 && u[8] == 0 && u[9] == 0;
+                laserOk = laserOk && u[49] == 200 && u[50] == 6 * 16 + 8 && u[52] == 128 && u[53] == 128 && u[54] == 0 && u[55] == 2 * 32 + 4;
+                pan2Min = std::min (pan2Min, views[3].pan);
+                pan2Max = std::max (pan2Max, views[3].pan);
+            });
+            // CALME (plus de kick) : le motif choisi reste allumé
+            m.style = Style::calm;
+            bool calmOn = true;
+            play (e, m, in, 1.0, 0.0, 210.0, [&] (const auto& u, const auto&, double) { calmOn = calmOn && u[49] == 200; });
+            m.style = Style::pulse;
+            in.look = 6;
+            bool off6 = true;
+            play (e, m, in, 2.0, 140.0 / 60.0, 220.0, [&] (const auto& u, const auto&, double) { off6 = off6 && u[49] == 0 && u[50] == 0; });
+            // VISER : la lyre en test va sur sa cible, blanc fixe
+            in.look = 0;
+            e.testFixture = 2;
+            e.testAim = true;
+            bool viser = true;
+            play (e, m, in, 2.0, 140.0 / 60.0, 230.0, [&] (const auto& u, const auto& views, double)
+            {
+                viser = viser && std::abs (views[2].pan - 0.8f) < 1e-4f && u[24] == 255;
+            });
+            e.testFixture = -1;
+            e.testAim = false;
+            const Rig back = Rig::fromTree (m.toTree());
+            const bool saved = back.fixtures[2].look == m.fixtures[2].look && back.fixtures[1].look == m.fixtures[1].look
+                               && std::abs (back.fixtures[2].aimPan[0] - 0.8f) < 1e-4f && back.lookLaser[4] == m.lookLaser[4]
+                               && back.lookLaser[5] == m.lookLaser[5] && ! back.lookLaser[0].own && back.toTree().isEquivalentTo (m.toTree());
+            check (aimOk && parOff && laserOk && pan2Max - pan2Min > 0.3f && calmOn && off6 && viser && saved,
+                   "LOOK compose : lyre fixe sur la boule (blanc, gobo ouvert), autre lyre libre, PAR eteint, laser MOTIF 7 / COULEUR 3 / FIGE "
+                   "(meme en CALME), laser ETEINT au LOOK 6, VISER, sauvegarde");
+        }
+
+        // Profil du laser BoomToneDJ KUB 1500 RGB : plages respectées (X / Y / rotation 0-127, taille 0-63, mode DMX 60) ;
+        // éditeur de profils : plages et nombre de positions écrits et relus
+        {
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 12 CH", 100 });
+            k.movement = 1.0f;
+            k.style = Style::pulse;
+            Engine e;
+            in.look = 0;
+            int maxX = 0, maxRot = 0, maxSize = 0, minX = 255, patterns = 0, lastPattern = -1;
+            bool mode = true, idle = true;
+            int onFrames = 0;
+            play (e, k, in, 40.0, 140.0 / 60.0, 300.0, [&] (const auto& u, const auto&, double)
+            {
+                // (éteint tant qu'aucun kick n'est arrivé)
+                mode = mode && (u[99] == 60 || u[99] == 0);
+                onFrames += u[99] == 60 ? 1 : 0;
+                idle = idle && u[101] == 0 && u[103] == 0 && u[104] == 0 && u[108] == 0 && u[109] == 0; // CH3, 5, 6, 10, 11 à 0
+                maxX = std::max ({ maxX, (int) u[105], (int) u[106] });
+                minX = std::min (minX, (int) u[105]);
+                maxRot = std::max (maxRot, (int) u[102]);
+                maxSize = std::max (maxSize, (int) u[107]);
+                if (u[100] != lastPattern)
+                {
+                    lastPattern = u[100];
+                    ++patterns;
+                }
+            });
+            bool parse = true;
+            for (auto* text : { "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
+            {
+                Channel c;
+                parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
+            }
+            Channel c;
+            parse = parse && parseChannel ("laser motif 0-255 /32", c) && c.role == Role::laserPattern && c.lo == 0 && c.hi == 255 && c.steps == 32
+                    && c.step (1, 16) == 12 && ! parseChannel ("LAZER 0-127", c);
+            Profile pr;
+            pr.name = "KUB PERSO";
+            pr.kind = Kind::laser;
+            pr.channels = { { Role::laserMode, 60 }, { Role::laserPattern, 0, 0, 255, 32 }, { Role::laserX, 0, 0, 127, 0 } };
+            k.customProfiles.push_back (pr);
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool rangesSaved = kb.customProfiles.size() == 1 && kb.customProfiles[0].channels[1].steps == 32
+                                     && kb.customProfiles[0].channels[2].hi == 127 && kb.toTree().isEquivalentTo (k.toTree());
+            mode = mode && onFrames > 1500;
+            check (mode && idle && maxX <= 127 && minX < 64 && maxX > 64 && maxRot <= 127 && maxSize <= 63 && patterns >= 3 && parse && rangesSaved,
+                   "laser KUB 1500 RGB : X/Y <= " + juce::String (maxX) + ", rotation <= " + juce::String (maxRot) + ", taille <= "
+                       + juce::String (maxSize) + ", " + juce::String (patterns) + " motifs ; plages des profils"
+                       + (mode && idle && parse && rangesSaved ? juce::String() : " (mode " + juce::String ((int) mode) + " repos " + juce::String ((int) idle)
+                                                                                     + " lecture " + juce::String ((int) parse) + " sauvegarde " + juce::String ((int) rangesSaved) + ")"));
+        }
+
+        // Laser KUB 1500 RGB 16 CH : motifs combinés FAMILLE × MOTIF, FIGURES, CHORÉ selon la musique, thèmes, rigolos, 4-3-2-1
+        {
+            // KUB à l'adresse 100 : u[99] = CH1 ... u[114] = CH16
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 16 CH", 100 });
+            k.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = in.laserKill = in.aimAll = false;
+            in.groupFlash = 0;
+            in.breakNow = false;
+            const bool profileOk = k.findProfile ("LASER BOOMTONE KUB 1500 RGB 16 CH") != nullptr
+                                   && k.findProfile ("LASER BOOMTONE KUB 1500 RGB 16 CH")->channels.size() == 16;
+            // 1. MOTIF choisi n° 82 = famille 6, motif 2 (le cochon) : CH2 = 176, CH3 = 24
+            k.laser.pattern = 82;
+            bool pig = true;
+            {
+                Engine e;
+                play (e, k, in, 2.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+                      { if (t > 10.5) pig = pig && u[99] == 60 && u[100] == 176 && u[101] == 24 && u[103] == 0 && u[108] == 0; });
+            }
+            k.laser.pattern = 0;
+
+            // 2. CHORÉ en groove : plusieurs figures du groove, laser allumé, CH13-16 à 0, couleurs du thème GLACE (bleu clair / blanc)
+            k.laser.figure = LaserLook::figureChore;
+            k.laser.theme = 1; // GLACE
+            k.laser.fun = LaserLook::funNever;
+            std::set<int> grooveFigs;
+            bool grooveOk = true, quiet = true, iceColours = true;
+            in.dropCount = 0;
+            Engine e;
+            play (e, k, in, 60.0, 140.0 / 60.0, 100.0, [&] (const auto& u, const auto&, double t)
+            {
+                if (t < 101.0)
+                    return;
+                grooveOk = grooveOk && e.laserMoment() == momentGroove && u[99] == 60;
+                grooveFigs.insert (e.laserFigureShown());
+                quiet = quiet && u[111] == 0 && u[112] == 0 && u[113] == 0 && u[114] == 0;
+                iceColours = iceColours && (u[110] == 44 || u[110] == 12); // bleu clair (40-47) / blanc (8-15)
+            });
+            for (int f : grooveFigs)
+                grooveOk = grooveOk && f >= 0 && f < numLaserFigures && laserFigures[f].moment == momentGroove;
+
+            // 3. DROP (drop cue) avec SÉCURITÉ PUBLIC : figures du drop sans la FLEUR 3D (pas de culbute haut / bas, CH6 = 0),
+            //    Y borné, arc-en-ciel (150) les 2 premières mesures, puis blanc
+            k.fixtures[0].tiltMin = 0.4f;
+            k.fixtures[0].tiltMax = 0.6f;
+            ++in.dropCount;
+            std::set<int> dropFigs;
+            bool dropOk = true, rainbow = false, after = false;
+            int yMin = 255, yMax = 0;
+            const double dropAt = 160.0;
+            play (e, k, in, 12.0, 140.0 / 60.0, dropAt, [&] (const auto& u, const auto&, double t)
+            {
+                if (t < dropAt + 0.1)
+                    return;
+                dropOk = dropOk && e.laserMoment() == momentDrop && u[103 + 1] == 0;
+                dropFigs.insert (e.laserFigureShown());
+                yMin = std::min (yMin, (int) u[106]);
+                yMax = std::max (yMax, (int) u[106]);
+                const double beats = (t - dropAt) * 140.0 / 60.0;
+                if (beats < 7.5)
+                    rainbow = rainbow || u[110] == 150;
+                if (beats > 8.5)
+                    after = after || u[110] == 12;
+            });
+            for (int f : dropFigs)
+                dropOk = dropOk && f >= 0 && laserFigures[f].moment == momentDrop && ! laserFigures[f].unsafeY;
+            dropOk = dropOk && dropFigs.size() >= 3 && yMin >= 50 && yMax <= 77; // 0,4 × 127 .. 0,6 × 127
+            k.fixtures[0].tiltMin = 0.0f;
+            k.fixtures[0].tiltMax = 1.0f;
+
+            // 4. Break : plus de kick -> CALME (laser toujours allumé, une seule couleur bleu foncé), puis MONTÉE après 4 mesures,
+            //    figures de plus en plus rapides
+            int calmFrames = 0, riseFrames = 0, riseChangesEarly = 0, riseChangesLate = 0, lastRiseFig = -2;
+            bool calmOk = true;
+            const double breakAt = 200.0;
+            play (e, k, in, 30.0, 0.0, breakAt, [&] (const auto& u, const auto&, double t)
+            {
+                const int m = e.laserMoment();
+                if (m == momentCalm)
+                {
+                    ++calmFrames;
+                    calmOk = calmOk && u[99] == 60 && u[110] == 52 && laserFigures[e.laserFigureShown()].moment == momentCalm;
+                }
+                else if (m == momentRise)
+                {
+                    ++riseFrames;
+                    const int key = e.laserFigureShown();
+                    if (key != lastRiseFig && lastRiseFig != -2)
+                        ++(t < breakAt + 15.0 ? riseChangesEarly : riseChangesLate);
+                    lastRiseFig = key;
+                }
+            });
+            const bool breakOk = calmFrames > 100 && riseFrames > 200 && calmOk && riseChangesLate > riseChangesEarly;
+
+            // 5. Rigolos SOUVENT : un rigolo (2 à 4 temps) à la 7e mesure de chaque bloc de 8
+            k.laser.fun = LaserLook::funOften;
+            int funFrames = 0;
+            play (e, k, in, 40.0, 140.0 / 60.0, 300.0, [&] (const auto&, const auto&, double)
+                  { funFrames += e.laserFigureShown() >= 0 && laserFigures[e.laserFigureShown()].moment == momentFun ? 1 : 0; });
+            const bool funOk = funFrames > 40 && funFrames < 40 * 40 / 2;
+
+            // 6. Compte à rebours (pad) : 4, 3, 2, 1 (famille 6 : CH2 176, CH3 120 / 104 / 88 / 72) sur les 4 temps suivants
+            ++in.laserCountdown;
+            std::vector<int> digits;
+            play (e, k, in, 3.0, 140.0 / 60.0, 400.0, [&] (const auto& u, const auto&, double)
+            {
+                if (u[100] == 176 && (digits.empty() || digits.back() != u[101]))
+                    digits.push_back (u[101]);
+            });
+            const bool countdownOk = digits == std::vector<int> { 120, 104, 88, 72 };
+
+            // 7. FIGURE choisie : AUTRUCHE QUI COURT = 5 images (famille 7) qui défilent, X en défilement auto (140)
+            int ostrich = 0;
+            for (int f = 0; f < numLaserFigures; ++f)
+                if (juce::String (juce::CharPointer_UTF8 (laserFigures[f].name)) == "AUTRUCHE QUI COURT")
+                    ostrich = f + 1;
+            k.laser.figure = ostrich;
+            std::set<int> frames;
+            bool runs = ostrich > 0;
+            play (e, k, in, 4.0, 140.0 / 60.0, 500.0, [&] (const auto& u, const auto&, double)
+            {
+                frames.insert (u[101]);
+                runs = runs && u[100] == 208 && u[105] == 140;
+            });
+            runs = runs && frames.size() == 5;
+
+            // 8. Sauvegarde : figure, thème, rigolos
+            k.laser.figure = LaserLook::figureChore;
+            k.lookLaser[2] = k.laser;
+            k.lookLaser[2].own = true;
+            k.lookLaser[2].figure = 3;
+            k.lookLaser[2].theme = 2;
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool saved = kb.laser.figure == LaserLook::figureChore && kb.laser.fun == LaserLook::funOften && kb.laser.theme == 1
+                               && kb.lookLaser[2].figure == 3 && kb.lookLaser[2].theme == 2 && kb.toTree().isEquivalentTo (k.toTree());
+            check (profileOk && pig && grooveOk && grooveFigs.size() >= 2 && quiet && iceColours && dropOk && rainbow && after && breakOk && funOk
+                       && countdownOk && runs && saved,
+                   "laser KUB 16 CH : cochon (176/24), CHORE groove " + juce::String ((int) grooveFigs.size()) + " figures, drop "
+                       + juce::String ((int) dropFigs.size()) + " figures (Y " + juce::String (yMin) + "-" + juce::String (yMax)
+                       + ", sans FLEUR 3D), break " + juce::String (calmFrames) + " calme / " + juce::String (riseFrames) + " montee ("
+                       + juce::String (riseChangesEarly) + " -> " + juce::String (riseChangesLate) + " changements), rigolos "
+                       + juce::String (funFrames) + ", 4-3-2-1 " + juce::String ((int) digits.size()) + ", autruche "
+                       + juce::String ((int) frames.size()) + " images"
+                       + " [" + juce::String ((int) profileOk) + juce::String ((int) pig) + juce::String ((int) grooveOk) + juce::String ((int) quiet)
+                       + juce::String ((int) iceColours) + juce::String ((int) dropOk) + juce::String ((int) rainbow) + juce::String ((int) after)
+                       + juce::String ((int) breakOk) + juce::String ((int) funOk) + juce::String ((int) countdownOk) + juce::String ((int) runs)
+                       + juce::String ((int) saved) + "]");
+        }
+
+        // Scène LASERS : la FIGURE fait partie des looks
+        check (PrismAudioProcessor::lookIndex ("laserfig") >= 0, "FIGURE de la scene LASERS memorisee dans les looks");
+
+        // --- Lumières, 2e série : sécurité public, programmes du laser, fondus, cibles, groupes, à la main, import ---
+        {
+            // Banc : PAR 1 (7 CH, adresse 1) groupe GAUCHE, PAR 2 (3 CH, 8) groupe DROITE, LYRE 1 (20), LYRE 2 (31), KUB (50)
+            Rig m;
+            m.fixtures.push_back ({ "PAR 1", "PAR LED RGB 7 CH", 1 });
+            m.fixtures.push_back ({ "PAR 2", "PAR LED RGB 3 CH", 8 });
+            m.fixtures.push_back ({ "LYRE 1", "LYRE SPOT 11 CH", 20 });
+            m.fixtures.push_back ({ "LYRE 2", "LYRE SPOT 11 CH", 31 });
+            m.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 12 CH", 50 });
+            m.fixtures[0].group = 1;
+            m.fixtures[1].group = 2;
+            m.style = Style::pulse;
+            m.movement = 1.0f;
+            m.motion.move = Move::tiltWave;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            in.transition = 0;
+
+            // 1. SÉCURITÉ PUBLIC : tilt de la LYRE 1 entre 40 et 60 %, même en VAGUE ample, même en VISER sur une cible plus basse ;
+            //    position haut / bas du laser bornée aussi
+            m.fixtures[2].tiltMin = 0.4f;
+            m.fixtures[2].tiltMax = 0.6f;
+            m.fixtures[2].aimTilt[1] = 0.05f;
+            m.fixtures[4].tiltMin = 0.45f;
+            m.fixtures[4].tiltMax = 0.55f;
+            {
+                Engine e;
+                float tMin = 1.0f, tMax = 0.0f, t2Min = 1.0f;
+                int yMin = 255, yMax = 0;
+                play (e, m, in, 6.0, 140.0 / 60.0, 400.0, [&] (const auto& u, const auto& views, double)
+                {
+                    tMin = std::min (tMin, views[2].tilt);
+                    tMax = std::max (tMax, views[2].tilt);
+                    t2Min = std::min (t2Min, views[3].tilt);
+                    if (u[49] == 60)
+                    {
+                        yMin = std::min (yMin, (int) u[56]);
+                        yMax = std::max (yMax, (int) u[56]);
+                    }
+                });
+                e.testFixture = 2;
+                e.testAim = true;
+                e.testTarget = 1;
+                float aimed = 0.0f;
+                play (e, m, in, 0.5, 140.0 / 60.0, 410.0, [&] (const auto&, const auto& views, double) { aimed = views[2].tilt; });
+                const int y0 = juce::roundToInt (0.45f * 127.0f), y1 = juce::roundToInt (0.55f * 127.0f);
+                check (tMin >= 0.4f - 1e-4f && tMax <= 0.6f + 1e-4f && t2Min < 0.3f && std::abs (aimed - 0.4f) < 1e-4f && yMin >= y0 && yMax <= y1,
+                       "SECURITE PUBLIC : tilt " + juce::String (tMin, 2) + "-" + juce::String (tMax, 2) + " (autre lyre libre jusqu'a "
+                           + juce::String (t2Min, 2) + "), VISER borne, laser Y " + juce::String (yMin) + "-" + juce::String (yMax));
+            }
+            m.fixtures[2].tiltMin = m.fixtures[4].tiltMin = 0.0f;
+            m.fixtures[2].tiltMax = m.fixtures[4].tiltMax = 1.0f;
+
+            // 2. Programmes du laser : AUTO (105) et SON (190) du KUB, Prism ne pilote plus les autres canaux ;
+            //    laser sans valeur AUTO= : reste piloté par Prism ; laser coupé à la main : CH1 à 0
+            {
+                Rig r = m;
+                r.lookLaser[1].own = true;
+                r.lookLaser[1].pattern = 3;
+                r.lookLaser[1].program = LaserLook::autoProgram;
+                r.lookLaser[2] = r.lookLaser[1];
+                r.lookLaser[2].program = LaserLook::soundProgram;
+                Engine e;
+                bool autoOk = true, soundOk = true, killOk = true;
+                in.look = 2;
+                play (e, r, in, 1.0, 140.0 / 60.0, 420.0, [&] (const auto& u, const auto&, double)
+                {
+                    autoOk = autoOk && u[49] == 105 && u[50] == 0 && u[55] == 0 && u[56] == 0 && u[60] == 0;
+                });
+                in.look = 3;
+                play (e, r, in, 1.0, 140.0 / 60.0, 422.0, [&] (const auto& u, const auto&, double) { soundOk = soundOk && u[49] == 190; });
+                in.laserKill = true;
+                play (e, r, in, 1.0, 140.0 / 60.0, 424.0, [&] (const auto& u, const auto&, double) { killOk = killOk && u[49] == 0; });
+                in.laserKill = false;
+                // Laser générique (pas de AUTO=) : le programme AUTO est ignoré, Prism garde la main
+                Rig g = r;
+                g.fixtures[4].profile = "LASER DMX 7 CH";
+                in.look = 2;
+                bool genericOk = true;
+                Engine e2;
+                play (e2, g, in, 1.0, 140.0 / 60.0, 426.0, [&] (const auto& u, const auto&, double) { genericOk = genericOk && u[49] == 200 && u[50] == 2 * 16 + 8; });
+                in.look = 0;
+                const auto back = Rig::fromTree (r.toTree());
+                check (autoOk && soundOk && killOk && genericOk && back.lookLaser[2].program == LaserLook::soundProgram,
+                       "laser : programme AUTO (105) et SON (190) du KUB, laser generique pilote par Prism, coupe a la main, sauvegarde");
+            }
+
+            // 3. Fondu entre looks : LOOK 1 (lyre sur la BOULE, pan 90 %) -> LOOK 2 (lyre libre au centre) ;
+            //    FONDU MESURE : à mi-mesure la lyre est à mi-chemin ; COUPE : tout de suite ; drop : coupe nette
+            {
+                Rig r = m;
+                r.motion.move = Move::fixed;
+                r.fixtures[2].panCentre = 0.5f;
+                r.fixtures[2].aimPan[0] = 0.9f;
+                r.fixtures[2].look[0].role = roleAim;
+                const double bar = 4.0 * 60.0 / 140.0;
+                auto runFade = [&] (int transition, bool withDrop)
+                {
+                    Engine e;
+                    in.transition = transition;
+                    in.look = 1;
+                    play (e, r, in, 1.0, 140.0 / 60.0, 430.0, [] (const auto&, const auto&, double) {});
+                    in.look = 2;
+                    if (withDrop)
+                        ++in.dropCount;
+                    float firstPan = -1.0f, midPan = -1.0f, lastPan = -1.0f;
+                    int frame = 0;
+                    const int mid = (int) std::round (bar * 0.5 * 40.0);
+                    play (e, r, in, bar + 0.2, 140.0 / 60.0, 431.0, [&] (const auto&, const auto& views, double)
+                    {
+                        if (frame == 0)
+                            firstPan = views[2].pan;
+                        if (frame == mid)
+                            midPan = views[2].pan;
+                        lastPan = views[2].pan;
+                        ++frame;
+                    });
+                    in.look = 0;
+                    return std::array<float, 3> { firstPan, midPan, lastPan };
+                };
+                const auto fade = runFade (2, false), cut = runFade (0, false), drop = runFade (2, true);
+                check (fade[0] > 0.85f && std::abs (fade[1] - 0.7f) < 0.03f && std::abs (fade[2] - 0.5f) < 1e-3f && std::abs (cut[0] - 0.5f) < 1e-3f
+                           && std::abs (drop[0] - 0.5f) < 1e-3f,
+                       "fondu des lumieres : FONDU MESURE " + juce::String (fade[0], 2) + " -> " + juce::String (fade[1], 2) + " -> "
+                           + juce::String (fade[2], 2) + ", COUPE et drop : coupe nette");
+                in.transition = 0;
+            }
+
+            // 4-5. Cibles nommées, couleur et niveau : LYRE 1 en ROUGE à 50 % sur PISTE ; TOUR DES CIBLES (BOULE, PISTE) : une par mesure
+            {
+                Rig r = m;
+                r.fixtures[2].aimPan[0] = 0.2f;
+                r.fixtures[2].aimPan[2] = 0.8f;
+                r.fixtures[2].aimsSet = 0b0101;
+                auto& lp = r.fixtures[2].look[3];
+                lp.role = roleAim;
+                lp.target = 2;
+                lp.colour = 4; // ROUGE
+                lp.level = 50;
+                r.fixtures[2].look[4].role = roleTour;
+                Engine e;
+                in.look = 4;
+                bool aimOk = true;
+                play (e, r, in, 1.0, 140.0 / 60.0, 440.0, [&] (const auto& u, const auto& views, double)
+                {
+                    // dimmer 50 % (canal 6), roue sur une couleur (pas le blanc), pan sur PISTE
+                    aimOk = aimOk && std::abs (views[2].pan - 0.8f) < 1e-3f && std::abs ((int) u[24] - 128) <= 1 && u[26] != 4
+                            && views[2].colour.getRed() > 200 && views[2].colour.getGreen() < 60;
+                });
+                in.look = 5;
+                std::set<int> pans;
+                play (e, r, in, 4.0 * 4.0 * 60.0 / 140.0, 140.0 / 60.0, 450.0, [&] (const auto&, const auto& views, double)
+                {
+                    pans.insert (juce::roundToInt (views[2].pan * 100.0f));
+                });
+                in.look = 0;
+                check (aimOk && pans == std::set<int> { 20, 80 }, "cibles : PISTE en ROUGE a 50 %, TOUR DES CIBLES BOULE / PISTE ("
+                                                                 + juce::String ((int) pans.size()) + " positions)");
+            }
+
+            // 7. Groupes : GAUCHE-DROITE alterne PAR 1 (GAUCHE) et PAR 2 (DROITE) à chaque temps ; flash DROITE à la main ;
+            //    toutes les lyres sur la BOULE à la main
+            {
+                Rig r = m;
+                r.style = Style::leftRight;
+                r.fixtures[2].aimPan[0] = 0.15f;
+                r.fixtures[3].aimPan[0] = 0.85f;
+                Engine e;
+                int leftWins = 0, rightWins = 0, frames = 0;
+                play (e, r, in, 4.0 * 60.0 / 140.0 * 4.0, 140.0 / 60.0, 460.0, [&] (const auto&, const auto& views, double)
+                {
+                    leftWins += views[0].level > views[1].level + 0.2f ? 1 : 0;
+                    rightWins += views[1].level > views[0].level + 0.2f ? 1 : 0;
+                    ++frames;
+                });
+                in.groupFlash = 2;
+                bool flashOk = true;
+                play (e, r, in, 0.5, 140.0 / 60.0, 470.0, [&] (const auto& u, const auto& views, double)
+                {
+                    flashOk = flashOk && u[7] == 255 && u[8] == 255 && u[9] == 255 && views[1].level > 0.99f;
+                });
+                in.groupFlash = 0;
+                in.aimAll = true;
+                bool aimAllOk = true;
+                play (e, r, in, 0.5, 140.0 / 60.0, 471.0, [&] (const auto& u, const auto& views, double)
+                {
+                    aimAllOk = aimAllOk && std::abs (views[2].pan - 0.15f) < 1e-3f && std::abs (views[3].pan - 0.85f) < 1e-3f && u[24] == 255 && u[35] == 255;
+                });
+                in.aimAll = false;
+                const auto back = Rig::fromTree (r.toTree());
+                check (leftWins > frames / 3 && rightWins > frames / 3 && flashOk && aimAllOk && back.fixtures[1].group == 2 && back.style == Style::leftRight,
+                       "groupes : GAUCHE-DROITE (" + juce::String (leftWins) + " / " + juce::String (rightWins) + " trames), flash DROITE, "
+                           "lyres sur la BOULE a la main, sauvegarde");
+            }
+
+            // Sauvegarde complète de la 2e série
+            {
+                Rig r = m;
+                r.fixtures[2].look[7] = { (uint8_t) roleTour, 3, 9, 35 };
+                r.fixtures[2].aimsSet = 0b1010;
+                r.fixtures[2].aimPan[3] = 0.123f;
+                r.fixtures[3].tiltMin = 0.25f;
+                r.fixtures[3].tiltMax = 0.75f;
+                const auto back = Rig::fromTree (r.toTree());
+                check (back.fixtures[2].look == r.fixtures[2].look && back.fixtures[2].aimsSet == 0b1010 && std::abs (back.fixtures[2].aimPan[3] - 0.123f) < 1e-3f
+                           && std::abs (back.fixtures[3].tiltMin - 0.25f) < 1e-4f && std::abs (back.fixtures[3].tiltMax - 0.75f) < 1e-4f
+                           && back.toTree().isEquivalentTo (r.toTree()),
+                       "lumieres : cibles, roles par look, groupes et securite sauvegardes");
+            }
+
+            // Pads à la main (MIDI / Launchpad / téléphone passent par les mêmes actions)
+            {
+                PrismAudioProcessor proc;
+                proc.runAction (PrismAudioProcessor::midiAimAll, true);
+                const bool aimOn = proc.lightsAimAll();
+                proc.runAction (PrismAudioProcessor::midiAimAll, false);
+                proc.runAction (PrismAudioProcessor::midiLaserKill, true);
+                const bool killed = proc.lightsLaserKill.load();
+                proc.runAction (PrismAudioProcessor::midiLaserKill, true);
+                proc.runAction (PrismAudioProcessor::midiFlashGroup1 + 1, true);
+                const int mask = proc.lightsGroupFlash();
+                proc.runAction (PrismAudioProcessor::midiFlashGroup1 + 1, false);
+                proc.flashGroupFromRemote (1, true);
+                const int remote = proc.lightsGroupFlash();
+                proc.flashGroupFromRemote (1, false);
+                check (aimOn && ! proc.lightsAimAll() && killed && ! proc.lightsLaserKill.load() && mask == 2 && remote == 1 && proc.lightsGroupFlash() == 0
+                           && PrismAudioProcessor::midiActionName (PrismAudioProcessor::midiFlashGroup1 + 3) != "?",
+                       "pads : LYRES SUR LA BOULE tenu, LASER coupe / relance, FLASH DROITE tenu, flash du telephone");
+            }
+
+            // 8. Import QLC+ (.qxf, aussi exporté par open-fixture-library.org) : format 4.12 (Preset) et ancien (Group)
+            {
+                const juce::String qxf = R"(<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition">
+ <Manufacturer>Acme</Manufacturer><Model>Spot 60</Model><Type>Moving Head</Type>
+ <Channel Name="Pan" Preset="PositionPan"/>
+ <Channel Name="Pan fine" Preset="PositionPanFine"/>
+ <Channel Name="Tilt"><Group Byte="0">Tilt</Group></Channel>
+ <Channel Name="Tilt fine"><Group Byte="1">Tilt</Group></Channel>
+ <Channel Name="Dimmer" Preset="IntensityMasterDimmer"/>
+ <Channel Name="Shutter"><Group Byte="0">Shutter</Group>
+  <Capability Min="0" Max="7">Shutter closed</Capability>
+  <Capability Min="8" Max="15">Shutter open</Capability>
+  <Capability Min="16" Max="255">Strobe slow to fast</Capability></Channel>
+ <Channel Name="Colour"><Group Byte="0">Colour</Group></Channel>
+ <Channel Name="Red"><Group Byte="0">Intensity</Group><Colour>Red</Colour></Channel>
+ <Channel Name="Macro"><Group Byte="0">Effect</Group><Capability Min="0" Max="9">No function</Capability></Channel>
+ <Mode Name="Basic"><Channel Number="0">Pan</Channel><Channel Number="1">Tilt</Channel><Channel Number="2">Dimmer</Channel>
+  <Channel Number="3">Shutter</Channel></Mode>
+ <Mode Name="Extended"><Channel Number="0">Pan</Channel><Channel Number="1">Pan fine</Channel><Channel Number="2">Tilt</Channel>
+  <Channel Number="3">Tilt fine</Channel><Channel Number="4">Dimmer</Channel><Channel Number="5">Shutter</Channel>
+  <Channel Number="6">Colour</Channel><Channel Number="7">Red</Channel><Channel Number="8">Macro</Channel></Mode>
+</FixtureDefinition>)";
+                juce::String error, error2;
+                const auto profiles = importQxf (qxf, error);
+                const auto none = importQxf ("<html>pas un appareil</html>", error2);
+                bool ok = profiles.size() == 2 && profiles[0].kind == Kind::movingHead && profiles[0].channels.size() == 4
+                          && profiles[1].channels.size() == 9 && profiles[0].name.startsWith ("ACME SPOT 60 - BASIC");
+                if (ok)
+                {
+                    const auto& c = profiles[1].channels;
+                    ok = c[0].role == Role::pan && c[1].role == Role::panFine && c[2].role == Role::tilt && c[3].role == Role::tiltFine
+                         && c[4].role == Role::dimmer && c[5].role == Role::strobe && c[5].value == 16 && c[5].rest == 11
+                         && c[6].role == Role::colorWheel && c[7].role == Role::red && c[8].role == Role::fixed && c[8].value == 4;
+                }
+                // L'appareil importé fonctionne : obturateur ouvert hors strobe, lyre au repos
+                bool works = false;
+                if (ok)
+                {
+                    Rig r;
+                    r.customProfiles.push_back (profiles[1]);
+                    r.fixtures.push_back ({ "SPOT", profiles[1].name, 1 });
+                    r.style = Style::pulse;
+                    Engine e;
+                    play (e, r, in, 0.5, 140.0 / 60.0, 480.0, [&] (const auto& u, const auto&, double) { works = u[5] == 11 && u[8] == 4; });
+                }
+                check (ok && works && none.empty() && error2.isNotEmpty(), "import QLC+ / Open Fixture Library : 2 modes, roles reconnus, "
+                                                                           "obturateur ouvert hors strobe, fichier invalide refuse");
+            }
+
+            // Profils : REPOS et programmes écrits et relus
+            {
+                bool parse = true;
+                for (auto* text : { "STROBE 64 REPOS=255", "LASER MODE 60 AUTO=105 SON=190", "STROBE 16-255 REPOS=11" })
+                {
+                    Channel c;
+                    parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
+                }
+                Channel c;
+                parse = parse && parseChannel ("laser mode 60 auto=105 son=190", c) && c.autoValue == 105 && c.soundValue == 190;
+                check (parse, "profils : REPOS= (obturateur) et AUTO= / SON= (programmes du laser) lus et ecrits");
+            }
+
+            // Pas de latence : une trame DMX de 32 appareils (lyres, PAR, lasers) se calcule bien plus vite que les 25 ms entre deux trames
+            {
+                Rig big;
+                for (int i = 0; i < 32; ++i)
+                    big.fixtures.push_back ({ "F", i % 3 == 0 ? "LYRE SPOT 11 CH" : (i % 3 == 1 ? "PAR LED RGBW 8 CH" : "LASER BOOMTONE KUB 1500 RGB 12 CH"),
+                                              1 + (i * 15) % 500 });
+                for (auto& f : big.fixtures)
+                {
+                    f.look[0].role = roleTour;
+                    f.aimsSet = 0b1111;
+                    f.group = 1 + (int) (&f - big.fixtures.data()) % 4;
+                    f.tiltMin = 0.2f;
+                }
+                big.style = Style::leftRight;
+                Engine e;
+                std::array<uint8_t, 512> u {};
+                std::vector<FixtureView> views;
+                in.transition = 2;
+                const int frames = 4000;
+                const auto t0 = juce::Time::getMillisecondCounterHiRes();
+                for (int f = 0; f < frames; ++f)
+                {
+                    in.look = (f / 200) % 2; // changement de look (fondu) toutes les 5 s
+                    in.kickCount = (uint32_t) (f / 17);
+                    in.beats = f / 40.0 * 140.0 / 60.0;
+                    e.render (big, in, 500.0 + f / 40.0, 1.0 / 40.0, u, views);
+                }
+                const double perFrame = (juce::Time::getMillisecondCounterHiRes() - t0) / frames;
+                in.look = 0;
+                in.transition = 0;
+                check (perFrame < 0.5, "latence : une trame DMX de 32 appareils en " + juce::String (perFrame * 1000.0, 1) + " us (budget 25 000 us)");
+            }
+        }
+
        #if JUCE_LINUX
         // Envoi réel : port série simulé (pseudo-terminal), on relit les trames comme le boîtier
         {
@@ -1698,13 +2573,102 @@ int main (int argc, char* argv[])
         for (int k = 0; k < 200 && pr.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
             juce::Thread::sleep (20);
     };
+    // Photos de téléphone : orientation EXIF (1 à 8) appliquée au chargement, et grande photo réduite pour remplir le 1080p
+    {
+        auto exifDir = outDir.getChildFile ("images-exif");
+        exifDir.deleteRecursively();
+        exifDir.createDirectory();
+        // Image enregistrée « couchée » : moitié gauche rouge, moitié droite bleue, bande verte en haut
+        juce::Image stored (juce::Image::RGB, 400, 300, true);
+        {
+            juce::Graphics g (stored);
+            g.fillAll (juce::Colours::blue);
+            g.setColour (juce::Colours::red);
+            g.fillRect (0, 0, 200, 300);
+            g.setColour (juce::Colours::lime);
+            g.fillRect (0, 0, 400, 60);
+        }
+        juce::MemoryOutputStream jpg;
+        juce::JPEGImageFormat().writeImageToStream (stored, jpg);
+        auto withOrientation = [&] (int o)
+        {
+            // Bloc APP1 « Exif » minimal (TIFF petit-boutiste, un seul tag Orientation) inséré juste après SOI
+            const uint8_t tiff[] = { 'I', 'I', 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 0x01, 3, 0, 1, 0, 0, 0, (uint8_t) o, 0, 0, 0, 0, 0, 0, 0 };
+            juce::MemoryOutputStream out;
+            const auto* d = static_cast<const uint8_t*> (jpg.getData());
+            out.write (d, 2);
+            const int len = 2 + 6 + (int) sizeof (tiff);
+            const uint8_t head[] = { 0xFF, 0xE1, (uint8_t) (len >> 8), (uint8_t) (len & 0xff), 'E', 'x', 'i', 'f', 0, 0 };
+            out.write (head, sizeof (head));
+            out.write (tiff, sizeof (tiff));
+            out.write (d + 2, jpg.getDataSize() - 2);
+            return out.getMemoryBlock();
+        };
+        // Où doivent se trouver le rouge (gauche enregistrée) et le vert (haut enregistré) une fois redressée
+        struct Case { int o, w, h; juce::Point<int> red, blue, green; };
+        const Case cases[] = { { 1, 400, 300, { 100, 200 }, { 300, 200 }, { 200, 20 } },
+                               { 3, 400, 300, { 300, 100 }, { 100, 100 }, { 200, 280 } },
+                               { 6, 300, 400, { 100, 100 }, { 100, 300 }, { 280, 200 } },
+                               { 8, 300, 400, { 100, 300 }, { 100, 100 }, { 20, 200 } },
+                               { 2, 400, 300, { 300, 200 }, { 100, 200 }, { 200, 20 } },
+                               { 4, 400, 300, { 100, 100 }, { 300, 100 }, { 200, 280 } },
+                               { 5, 300, 400, { 100, 100 }, { 100, 300 }, { 20, 200 } },
+                               { 7, 300, 400, { 100, 300 }, { 100, 100 }, { 280, 200 } } };
+        auto near = [] (juce::Colour c, juce::Colour want)
+        { return std::abs (c.getRed() - want.getRed()) < 60 && std::abs (c.getGreen() - want.getGreen()) < 60 && std::abs (c.getBlue() - want.getBlue()) < 60; };
+        juce::String bad;
+        for (const auto& c : cases)
+        {
+            const auto f = exifDir.getChildFile ("o" + juce::String (c.o) + ".jpg");
+            f.replaceWithData (withOrientation (c.o).getData(), withOrientation (c.o).getSize());
+            size_t budget = PrismAudioProcessor::maxPhotoMemory;
+            auto e = PrismAudioProcessor::loadImageFile (f, budget);
+            const bool ok = e != nullptr && e->image.getWidth() == c.w && e->image.getHeight() == c.h
+                            && near (e->image.getPixelAt (c.red.x, c.red.y), juce::Colours::red)
+                            && near (e->image.getPixelAt (c.blue.x, c.blue.y), juce::Colours::blue)
+                            && near (e->image.getPixelAt (c.green.x, c.green.y), juce::Colours::lime);
+            if (! ok)
+                bad << " " << c.o;
+        }
+        check (bad.isEmpty(), "photos EXIF : les 8 orientations redressees" + (bad.isEmpty() ? juce::String() : " (fausses :" + bad + ")"));
+
+        // Grande photo de téléphone en portrait (3024 x 4032, orientation 6) : 1920 de large pour remplir un écran 1080p
+        juce::Image big (juce::Image::RGB, 4032, 3024, true);
+        {
+            juce::Graphics g (big);
+            g.fillAll (juce::Colours::grey);
+            for (int x = 0; x < 4032; x += 4) // fines rayures : un mauvais filtre ferait du moiré
+            {
+                g.setColour (juce::Colours::white);
+                g.fillRect (x, 0, 2, 3024);
+            }
+        }
+        juce::MemoryOutputStream bigJpg;
+        juce::JPEGImageFormat().writeImageToStream (big, bigJpg);
+        jpg.reset();
+        jpg.write (bigJpg.getData(), bigJpg.getDataSize());
+        const auto bigFile = exifDir.getChildFile ("telephone.jpg");
+        const auto bigData = withOrientation (6);
+        bigFile.replaceWithData (bigData.getData(), bigData.getSize());
+        size_t budget = PrismAudioProcessor::maxPhotoMemory;
+        const double t0 = juce::Time::getMillisecondCounterHiRes();
+        auto e = PrismAudioProcessor::loadImageFile (bigFile, budget);
+        const double ms = juce::Time::getMillisecondCounterHiRes() - t0;
+        check (e != nullptr && e->image.getWidth() == 1920 && e->image.getHeight() == 2560 && e->thumbnail.getHeight() == 160,
+               "photo de telephone 3024x4032 : chargee en " + (e == nullptr ? juce::String ("ECHEC") : juce::String (e->image.getWidth()) + "x" + juce::String (e->image.getHeight()))
+                   + " en " + juce::String (ms, 0) + " ms (avant : 960x1280, agrandie 2x en plein ecran)");
+        // Budget épuisé : on retombe sur l'ancienne taille
+        size_t small = 1000;
+        auto e2 = PrismAudioProcessor::loadImageFile (bigFile, small);
+        check (e2 != nullptr && e2->image.getHeight() == PrismAudioProcessor::maxImageSide, "budget memoire epuise : photo reduite a 1280 px");
+    }
     proc.setImageFolder (imageDir.getFullPathName());
     waitLoaded (proc);
     {
         const auto imgs = proc.getImages();
         check (imgs.size() == 2 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready
-                   && imgs[0]->image.getWidth() == PrismAudioProcessor::maxImageSide && imgs[0]->name == "01-photo",
-               "dossier d'images : " + juce::String ((int) imgs.size()) + " images (le .txt est ignore), photo reduite a "
+                   && imgs[0]->image.getWidth() == 1920 && imgs[0]->name == "01-photo",
+               "dossier d'images : " + juce::String ((int) imgs.size()) + " images (le .txt est ignore), photo 1080p gardee a "
                    + juce::String (imgs.empty() ? 0 : imgs[0]->image.getWidth()) + " px");
         // La session garde le chemin et recharge le dossier
         juce::MemoryBlock mb;
@@ -1926,6 +2890,38 @@ int main (int argc, char* argv[])
             pump (50);
         check (file.existsAsFile() && view.shownScene.load() == s, juce::String ("capture ") + names[s]);
     }
+    // Plein écran calculé plus petit puis agrandi (QUALITÉ 50 %) : l'image envoyée à l'écran garde la taille de l'écran
+    {
+        proc.stageQuality.store (3);
+        auto stageWin = std::make_unique<StageWindow> (proc, juce::Rectangle<int> (0, 0, 960, 540), [] {});
+        pump (1500);
+        const int fixedPercent = stageWin->view.renderPercent.load();
+        const auto file = outDir.getChildFile ("prism-plein-ecran-50.png");
+        stageWin->view.requestCapture (file);
+        for (int k = 0; k < 40 && ! stageWin->view.captureDone(); ++k)
+            pump (50);
+        const auto img = juce::ImageFileFormat::loadFrom (file);
+        const int viewW = stageWin->view.getWidth(), viewH = stageWin->view.getHeight();
+        proc.stageQuality.store (0);
+        pump (3500);
+        const int autoPercent = stageWin->view.renderPercent.load();
+        const int frames = stageWin->view.framesRendered.load();
+        stageWin.reset();
+        // Réglages sauvés avec la session
+        proc.stageQuality.store (2);
+        proc.stageWindowed.store (false);
+        juce::MemoryBlock mb;
+        proc.getStateInformation (mb);
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        const bool saved = copy.stageQuality.load() == 2 && ! copy.stageWindowed.load();
+        proc.stageQuality.store (0);
+        proc.stageWindowed.store (true);
+        check (fixedPercent == 50 && img.getWidth() == viewW && img.getHeight() == viewH && viewW >= 959 && autoPercent >= 50 && saved,
+               "plein ecran QUALITE 50 % : calcul a " + juce::String (fixedPercent) + " %, image " + juce::String (img.getWidth()) + "x"
+                   + juce::String (img.getHeight()) + " (vue " + juce::String (viewW) + "x" + juce::String (viewH) + ") ; AUTO ici : "
+                   + juce::String (autoPercent) + " % (" + juce::String (frames) + " images) ; session " + (saved ? "OK" : "PERDUE"));
+    }
     // Transitions entre scènes / looks : fondu calé sur le tempo, coupe nette en CUT
     {
         auto shot = [&] (const juce::String& name)
@@ -2062,7 +3058,9 @@ int main (int argc, char* argv[])
         const int corners0 = view.cornerHits.load();
         proc.dropCount.fetch_add (1);
         bool cornerShot = false;
-        for (int k = 0; k < 400 && view.cornerHits.load() == corners0; ++k)
+        // Jusqu'à 40 s : sur une machine lente (CI, rendu logiciel), l'image saccade et le temps de l'objet
+        // avance moins vite que l'horloge (pas d'image plafonné à 0,1 s) ; on s'arrête dès le coin touché
+        for (int k = 0; k < 800 && view.cornerHits.load() == corners0; ++k)
             pump (50);
         if (view.cornerHits.load() > corners0)
         {
@@ -2348,23 +3346,34 @@ int main (int argc, char* argv[])
             pump (900);
             measure ("prism-colour-contrast.png", cHi, lHi);
             setP (proc, "ccontrast", 0.5f);
-            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes
+            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes.
+            // L'image bouge avec la musique (PULSE, kicks) : une seule prise variait de ±3 %, autant que le
+            // flou KICK entre deux kicks (le test échouait 1 fois sur 3). Moyenne de 6 prises étalées sur 2 temps.
             auto sharpness = [&] (const juce::String& name)
             {
-                if (! capture (name))
-                    return -1.0;
-                // réduite au tiers : le grain et les lignes d'écran ne comptent plus
-                auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
-                img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
-                double d = 0.0;
-                int n = 0;
-                for (int y = 0; y < img.getHeight(); ++y)
-                    for (int x = 0; x + 1 < img.getWidth(); ++x)
-                    {
-                        d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
-                        ++n;
-                    }
-                return n > 0 ? d / n : -1.0;
+                double sum = 0.0;
+                for (int k = 0; k < 6; ++k)
+                {
+                    if (k > 0)
+                        pump (200);
+                    if (! capture (name))
+                        return -1.0;
+                    // réduite au tiers : le grain et les lignes d'écran ne comptent plus
+                    auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                    img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
+                    double d = 0.0;
+                    int n = 0;
+                    for (int y = 0; y < img.getHeight(); ++y)
+                        for (int x = 0; x + 1 < img.getWidth(); ++x)
+                        {
+                            d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
+                            ++n;
+                        }
+                    if (n == 0)
+                        return -1.0;
+                    sum += d / n;
+                }
+                return sum / 6.0;
             };
             const double sharp0 = sharpness ("prism-blur-off.png");
             double blurred[3];
@@ -2423,6 +3432,72 @@ int main (int argc, char* argv[])
             setP (proc, "tint", 0.0f);
             setP (proc, "clipcut", 0.0f);
             setP (proc, "imgfx", 0.0f);
+        }
+        // Interface avec un dossier de photos (PRISM_DEMO_PHOTOS) : bande de vignettes au début puis défilée,
+        // et chaque photo telle que Prism la garde en mémoire (redressée, réduite) dans photos-chargees/
+        {
+            const auto demoPhotos = juce::SystemStats::getEnvironmentVariable ("PRISM_DEMO_PHOTOS", {});
+            if (demoPhotos.isNotEmpty())
+            {
+                const auto previousFolder = proc.getImageFolder();
+                proc.setImageFolder (demoPhotos);
+                for (int k = 0; k < 3000 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                    pump (20);
+                auto loadedDir = outDir.getChildFile ("photos-chargees");
+                loadedDir.createDirectory();
+                for (const auto& img : proc.getImages())
+                {
+                    juce::FileOutputStream os (loadedDir.getChildFile (img->name + ".png"));
+                    os.setPosition (0);
+                    os.truncate();
+                    juce::PNGImageFormat().writeImageToStream (img->image, os);
+                }
+                ImageStrip* strip = nullptr;
+                std::function<void (juce::Component&)> find = [&] (juce::Component& c)
+                {
+                    for (auto* child : c.getChildren())
+                    {
+                        if (auto* st = dynamic_cast<ImageStrip*> (child))
+                            strip = st;
+                        else
+                            find (*child);
+                    }
+                };
+                find (*ed);
+                setP (proc, "scene", (float) PrismAudioProcessor::imageScene);
+                setP (proc, "imgfx", 0.0f);
+                setP (proc, "imgchange", 0.0f);
+                auto shoot = [&] (const juce::String& name)
+                {
+                    pump (1500);
+                    auto glFile = outDir.getChildFile (name + "-vue.png");
+                    view.requestCapture (glFile);
+                    for (int k = 0; k < 40 && ! view.captureDone(); ++k)
+                        pump (50);
+                    auto ui = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
+                    if (auto glImg = juce::ImageFileFormat::loadFrom (glFile); glImg.isValid())
+                    {
+                        juce::Graphics g (ui);
+                        g.drawImage (glImg, ed->getLocalArea (&view, view.getLocalBounds()).toFloat());
+                    }
+                    juce::FileOutputStream os (outDir.getChildFile (name + ".png"));
+                    os.setPosition (0);
+                    os.truncate();
+                    juce::PNGImageFormat().writeImageToStream (ui, os);
+                };
+                proc.showImageNow (4);
+                shoot ("prism-ui-photos-debut");
+                if (strip != nullptr)
+                    strip->scrollTo (strip->maxScroll());
+                proc.showImageNow (16);
+                shoot ("prism-ui-photos-defilee");
+                check (strip != nullptr && strip->maxScroll() > 0.0f && strip->getScroll() > 0.0f,
+                       "bande de vignettes : " + juce::String ((int) proc.getImages().size()) + " photos, defilement jusqu'a "
+                           + juce::String (strip != nullptr ? strip->getScroll() : 0.0f, 0) + " px");
+                proc.setImageFolder (previousFolder);
+                for (int k = 0; k < 3000 && proc.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                    pump (20);
+            }
         }
         setP (proc, "ovblend", 0.0f);
         setP (proc, "ovopacity", 0.85f);

@@ -24,7 +24,7 @@ struct KickParams
     // Amplitude
     float attackMs = 0.5f;
     float holdMs = 60.0f;
-    float tailMs = 450.0f;
+    float tailMs = 300.0f;
     float tailShape = 0.5f;     // 0 = gros sustain, 1 = punch
     float wave = 0.2f;          // 0 = sinus pur, 1 = sinus saturé (presque carré)
     float velSens = 0.3f;
@@ -58,7 +58,7 @@ struct KickParams
     float rumbleSize = 0.7f;
     float rumbleToneHz = 160.0f;
     float rumbleDrive = 0.5f;
-    float rumbleDuck = 0.6f;    // la basse (BASS) creuse aussi le rumble
+    float rumbleDuck = 1.0f;    // profondeur du creusement du rumble sous le kick (et sous la basse BASS)
 
     // Basse calée sur le kick (rolling / offbeat), jouée dans la même chaîne de distorsion
     float bassLevel = 0.7f;
@@ -106,6 +106,8 @@ public:
     {
         float drive = 0.0f; // corps (éventuellement saturé) + click → part dans la distorsion
         float sub = 0.0f;   // sinus propre à la même hauteur → ajouté après la distorsion
+        float env = 0.0f;   // enveloppe d'amplitude AVANT distorsion (0..1) : sert à creuser le rumble
+        float gain = 0.0f;  // vélocité (et BASS LEVEL) : appliquée APRÈS la distorsion, sinon elle l'efface
     };
 
     void prepare (double sampleRate) noexcept
@@ -176,8 +178,10 @@ public:
         if (t * 1000.0f > p.totalLengthMs())
             active = false;
 
-        const float g = velocityGain * std::max (0.0f, fadeOut);
-        return { (body * amp + clk) * g, sine * amp * g };
+        // La couche distordue part à pleine force (la vélocité est appliquée après la distorsion,
+        // qui sinon remettait tout à niveau) ; le sub propre, lui, la reçoit directement.
+        const float f = std::max (0.0f, fadeOut);
+        return { (body * amp + clk) * f, sine * amp * velocityGain * f, amp * f, velocityGain };
     }
 
 private:
@@ -206,16 +210,19 @@ public:
             1, 2, juce::dsp::Oversampling<float>::filterHalfBandPolyphaseIIR, true, false);
         oversampler->initProcessing ((size_t) juce::jmax (1, maxBlockSize));
         osRate = fs * 4.0;
+        eqGlide = 1.0f - std::exp (-32.0f / (0.015f * (float) osRate));
         for (auto& v : voices)
             v.prepare (osRate);
         bassVoice.prepare (osRate);
         bassEnvBuf.assign ((size_t) juce::jmax (1, maxBlockSize) + 1, 0.0f);
+        kickEnvBuf.assign ((size_t) juce::jmax (1, maxBlockSize) + 1, 0.0f);
         bassEnvRelease = 1.0f - std::exp (-1.0f / (0.08f * (float) osRate));
         reset();
         dcR = 1.0f - (float) (6.2831853 * 12.0 / fs);
         reverb.setSampleRate (fs);
         rumbleHp.setHighpass (fs, 32.0, 0.7071);
-        envRelease = 1.0f - std::exp (-1.0f / (0.09f * (float) fs));
+        envRelease = 1.0f - std::exp (-1.0f / (0.03f * (float) fs));
+        postGainCoef = 1.0f - std::exp (-1.0f / (0.002f * (float) osRate));
     }
 
     /** Nouveau sample de transitoire (thread message). sampleRate = fréquence du fichier. */
@@ -250,6 +257,7 @@ public:
         rumbleHp.reset();
         kickEnv = 0.0f;
         bassEnvOs = 0.0f;
+        postGain = postGainTarget = 1.0f;
         transientPos = 1.0e12;
     }
 
@@ -257,9 +265,7 @@ public:
 
     void setParams (const KickParams& p) noexcept
     {
-        const bool eqChanged = ! coefsValid || std::abs (p.bite - params.bite) > 1.0e-4f
-                            || std::abs (p.biteFreq - params.biteFreq) > 0.01f || std::abs (p.toneHz - params.toneHz) > 0.01f
-                            || std::abs (p.focusHz - params.focusHz) > 0.01f;
+        const bool eqChanged = ! coefsValid;
         params = p;
 
         // La basse : un coup court, sans grand balayage de hauteur ni click, dans la même chaîne
@@ -273,19 +279,11 @@ public:
         bassParams.tailMs = p.bassDecayMs;
         bassParams.tailShape = 0.55f;
         bassParams.click = p.click * 0.25f;
-        if (eqChanged)
+        if (eqChanged && ! coefsValid)
         {
-            biteEq.setPeak (osRate, p.biteFreq, 0.9, p.bite * 18.0);
-            toneLp.setLowpass (osRate, p.toneHz, 0.707);
-
-            // FOCUS = filtre de séparation Linkwitz-Riley 4e ordre (2 Butterworth en cascade) :
-            // la couche distordue passe par le passe-haut, le sub par le passe-bas.
-            // Les deux sorties sont en phase à toutes les fréquences → aucune annulation.
-            const double split = p.focusHz > 25.0f ? p.focusHz : 160.0;
-            focusHp1.setHighpass (osRate, split, 0.7071);
-            focusHp2.setHighpass (osRate, split, 0.7071);
-            subLp1.setLowpass (osRate, split, 0.7071);
-            subLp2.setLowpass (osRate, split, 0.7071);
+            // premier réglage (ou après reset) : on part directement des bonnes valeurs
+            eqNow = { p.bite, p.biteFreq, p.toneHz, p.focusHz };
+            updateEqCoefs();
             coefsValid = true;
         }
         if (std::abs (p.rumbleToneHz - lastRumbleTone) > 0.01f)
@@ -328,6 +326,46 @@ public:
         bassVoice.trigger (hz, gain);
     }
 
+    /** BITE / TONE / FOCUS glissent vers leur réglage (≈ 15 ms) au lieu de sauter :
+        un biquad dont les coefficients changent d'un coup peut sortir un pic de +20 dB. */
+    struct EqState { float bite, biteFreq, toneHz, focusHz; };
+
+    void glideEq() noexcept
+    {
+        auto logGlide = [this] (float& now, float target)
+        {
+            const float lt = std::log (std::max (1.0f, target)), ln = std::log (std::max (1.0f, now));
+            const float d = lt - ln;
+            if (std::abs (d) < 1.0e-4f) { now = target; return false; }
+            now = std::exp (ln + d * eqGlide);
+            return true;
+        };
+        bool changed = logGlide (eqNow.biteFreq, params.biteFreq);
+        changed = logGlide (eqNow.toneHz, params.toneHz) || changed;
+        // FOCUS : sous 25 Hz = coupé (le filtre de séparation reste à 160 Hz pour le sub)
+        const float focusTarget = params.focusHz > 25.0f ? params.focusHz : 160.0f;
+        changed = logGlide (eqNow.focusHz, focusTarget) || changed;
+        const float db = params.bite - eqNow.bite;
+        if (std::abs (db) > 1.0e-4f) { eqNow.bite += db * eqGlide; changed = true; }
+        else eqNow.bite = params.bite;
+        if (changed)
+            updateEqCoefs();
+    }
+
+    void updateEqCoefs() noexcept
+    {
+        biteEq.setPeak (osRate, eqNow.biteFreq, 0.9, eqNow.bite * 18.0);
+        toneLp.setLowpass (osRate, eqNow.toneHz, 0.707);
+        // FOCUS = filtre de séparation Linkwitz-Riley 4e ordre (2 Butterworth en cascade) :
+        // la couche distordue passe par le passe-haut, le sub par le passe-bas.
+        // Les deux sorties sont en phase à toutes les fréquences → aucune annulation.
+        const double split = eqNow.focusHz > 25.0f ? eqNow.focusHz : 160.0;
+        focusHp1.setHighpass (osRate, split, 0.7071);
+        focusHp2.setHighpass (osRate, split, 0.7071);
+        subLp1.setLowpass (osRate, split, 0.7071);
+        subLp2.setLowpass (osRate, split, 0.7071);
+    }
+
     bool isSounding() const noexcept { return voices[0].isActive() || voices[1].isActive() || bassVoice.isActive(); }
 
     /** Rend numSamples échantillons mono dans out (écrase son contenu). */
@@ -351,20 +389,33 @@ public:
 
         for (int i = 0; i < n; ++i)
         {
+            if ((i & 31) == 0)
+                glideEq();
             auto a = voices[0].render (params, rng);
             const auto b = voices[1].render (params, rng);
+            // Volume après distorsion : moyenne des vélocités des voix, pondérée par leur enveloppe
+            float wSum = a.env + b.env, gSum = a.env * a.gain + b.env * b.gain;
             if (bassOn)
             {
                 const auto c = bassVoice.render (bassParams, rng);
                 a.drive += c.drive;
                 a.sub += c.sub;
+                wSum += c.env;
+                gSum += c.env * c.gain;
                 const float e = std::abs (c.sub);
                 bassEnvOs = e > bassEnvOs ? e : bassEnvOs + (e - bassEnvOs) * bassEnvRelease;
             }
             else
                 bassEnvOs *= 1.0f - bassEnvRelease;
             if ((i & 3) == 3 && (size_t) (i >> 2) < bassEnvBuf.size())
+            {
                 bassEnvBuf[(size_t) (i >> 2)] = bassEnvOs;
+                kickEnvBuf[(size_t) (i >> 2)] = std::max (a.env, b.env);
+            }
+
+            if (wSum > 1.0e-4f)
+                postGainTarget = gSum / wSum;
+            postGain += (postGainTarget - postGain) * postGainCoef;
 
             float s = std::tanh ((a.drive + b.drive) * drive1);   // étage 1
             if (useFocus)
@@ -380,7 +431,7 @@ public:
             float sub = subLp1.process (a.sub + b.sub);
             if (useFocus)
                 sub = subLp2.process (sub);
-            x[i] = s * distLevel + sub * subLevel;
+            x[i] = s * distLevel * postGain + sub * subLevel;
         }
 
         oversampler->processSamplesDown (block);
@@ -437,10 +488,13 @@ public:
                 reverb.processMono (&wet, 1);
                 wet = std::tanh (wet * rumbleDrive) * rumbleNorm * 0.5f;
                 wet = rumbleHp.process (rumbleLp2.process (rumbleLp1.process (wet)));
-                const float a = std::abs (y);
+                // Creusé par l'enveloppe du kick AVANT distorsion : la saturation garde la queue
+                // du kick presque à fond, le niveau de sortie creusait donc le rumble en permanence.
+                const float a = (size_t) i < kickEnvBuf.size() ? kickEnvBuf[(size_t) i] : 0.0f;
                 kickEnv = a > kickEnv ? a : kickEnv + (a - kickEnv) * envRelease;
-                float duck = juce::jlimit (0.0f, 1.0f, 1.0f - kickEnv * 2.5f);
-                if (params.rumbleDuck > 0.001f && (size_t) i < bassEnvBuf.size())
+                // RMB DUCK = profondeur du creusement, sous le kick comme sous la basse BASS
+                float duck = 1.0f - params.rumbleDuck * juce::jmin (1.0f, kickEnv * 2.0f);
+                if ((size_t) i < bassEnvBuf.size())
                     duck *= 1.0f - params.rumbleDuck * juce::jmin (1.0f, bassEnvBuf[(size_t) i] * 3.0f);
                 s += wet * params.rumble * 2.0f * duck;
             }
@@ -482,7 +536,7 @@ private:
     KickVoice bassVoice;
     int current = 0;
     KickParams params, bassParams;
-    std::vector<float> bassEnvBuf;
+    std::vector<float> bassEnvBuf, kickEnvBuf;
     float bassEnvOs = 0.0f, bassEnvRelease = 0.001f;
     std::unique_ptr<juce::dsp::Oversampling<float>> oversampler;
     ravie::dsp::Biquad biteEq, focusHp1, focusHp2, toneLp, subLp1, subLp2;
@@ -492,10 +546,13 @@ private:
     int holdCounter = 0;
     float heldSample = 0.0f;
     bool coefsValid = false;
+    EqState eqNow { 0.0f, 1000.0f, 9000.0f, 160.0f };
+    float eqGlide = 0.1f; // par pas de 32 échantillons suréchantillonnés
 
     juce::Reverb reverb;
     ravie::dsp::Biquad rumbleLp1, rumbleLp2, rumbleHp;
     float lastRumbleTone = -1.0f, kickEnv = 0.0f, envRelease = 0.001f;
+    float postGain = 1.0f, postGainTarget = 1.0f, postGainCoef = 0.01f;
 
     mutable juce::SpinLock transientLock;
     std::vector<float> transient;

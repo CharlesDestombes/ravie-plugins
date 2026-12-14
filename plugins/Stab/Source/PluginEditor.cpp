@@ -87,6 +87,18 @@ void SampleDisplay::paint (juce::Graphics& g)
     const int note = processor.lastNote.load();
     g.drawText ("VOIX " + juce::String (processor.activeVoices.load()) + (note >= 0 ? "   NOTE " + juce::MidiMessage::getMidiNoteName (note, true, true, 3) : juce::String()),
                 label, juce::Justification::centredRight);
+
+    // ENV positif avec le filtre déjà grand ouvert : l'enveloppe n'a plus de place pour monter
+    const float cutoff = processor.apvts.getRawParameterValue ("cutoff")->load();
+    const float fenv = processor.apvts.getRawParameterValue ("fenv")->load();
+    juce::String hint;
+    if (fenv > 0.01f && cutoff * std::exp2 (fenv * 6.0f) > 19000.0f && cutoff > 12000.0f)
+        hint = "ENV + : BAISSE CUTOFF POUR L'ENTENDRE";
+    if (hint.isNotEmpty())
+    {
+        g.setColour (highlight);
+        g.drawText (hint, r.reduced (8.0f, 5.0f).removeFromBottom (12.0f), juce::Justification::centredRight);
+    }
 }
 
 //==============================================================================

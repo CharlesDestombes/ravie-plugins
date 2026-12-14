@@ -91,9 +91,16 @@ public:
         stable = current;
         refreshButtons();
         startTimer (350);
+        // On écoute la souris sur toute la fenêtre du plug-in : un changement d'état qui arrive
+        // sans geste de l'utilisateur (automation d'Ableton) n'entre pas dans l'historique.
+        juce::Desktop::getInstance().addGlobalMouseListener (this);
     }
 
-    ~PresetStrip() override { stopTimer(); }
+    ~PresetStrip() override
+    {
+        juce::Desktop::getInstance().removeGlobalMouseListener (this);
+        stopTimer();
+    }
 
     void showScale (float s)
     {
@@ -115,7 +122,8 @@ public:
         g.setFont (monoFont (10.0f, true));
         g.setColour (textDim);
         g.drawText ("PRESET", 16, 0, 60, getHeight(), juce::Justification::centredLeft);
-        g.drawText ("COMPARE", compareLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
+        if (compareVisible)
+            g.drawText ("COMPARE", compareLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
         g.drawText ("HISTORY", historyLabelX, 0, 70, getHeight(), juce::Justification::centredLeft);
         if (sizeLabelX > redoButton.getRight() + 6)
             g.drawText ("SIZE", sizeLabelX, 0, 40, getHeight(), juce::Justification::centredLeft);
@@ -133,13 +141,16 @@ public:
         r.removeFromLeft (4);
         saveButton.setBounds (r.removeFromLeft (64));
         r.removeFromLeft (24);
-        compareLabelX = r.getX();
-        r.removeFromLeft (70);
-        aButton.setBounds (r.removeFromLeft (30));
-        bButton.setBounds (r.removeFromLeft (30).translated (2, 0));
-        r.removeFromLeft (6);
-        copyButton.setBounds (r.removeFromLeft (70));
-        r.removeFromLeft (24);
+        if (compareVisible)
+        {
+            compareLabelX = r.getX();
+            r.removeFromLeft (70);
+            aButton.setBounds (r.removeFromLeft (30));
+            bButton.setBounds (r.removeFromLeft (30).translated (2, 0));
+            r.removeFromLeft (6);
+            copyButton.setBounds (r.removeFromLeft (70));
+            r.removeFromLeft (24);
+        }
         historyLabelX = r.getX();
         r.removeFromLeft (70);
         undoButton.setBounds (r.removeFromLeft (64));
@@ -151,8 +162,21 @@ public:
         sizeLabelX = scaleBox.getX() - 42;
     }
 
+    /** Masque la comparaison A / B (Prism Live : sans intérêt pendant un set). Visible par défaut. */
+    void setCompareVisible (bool shouldShow)
+    {
+        compareVisible = shouldShow;
+        for (auto* b : { &aButton, &bButton, &copyButton })
+            b->setVisible (shouldShow);
+        resized();
+        repaint();
+    }
+
     /** Appelé par la coque juste après un chargement d'état venu d'ailleurs. */
     void resync() { resyncPending = true; }
+
+    /** Signale un geste de l'utilisateur fait hors souris (tests, raccourcis) : le prochain changement entre dans UNDO. */
+    void noteUserEdit() noexcept { lastGestureMs = juce::Time::getMillisecondCounter(); }
 
 private:
     juce::MemoryBlock snapshot() const
@@ -172,6 +196,37 @@ private:
         stable = mb;
     }
 
+    void noteUserGesture (const juce::MouseEvent& e)
+    {
+        if (auto* top = getTopLevelComponent())
+            if (e.eventComponent != nullptr && (e.eventComponent == top || top->isParentOf (e.eventComponent)))
+                lastGestureMs = juce::Time::getMillisecondCounter();
+    }
+    void mouseDown (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseDrag (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseUp (const juce::MouseEvent& e) override { noteUserGesture (e); }
+    void mouseWheelMove (const juce::MouseEvent& e, const juce::MouseWheelDetails&) override { noteUserGesture (e); }
+    void mouseDoubleClick (const juce::MouseEvent& e) override { noteUserGesture (e); }
+
+    bool userTouchedRecently() const
+    {
+        return juce::Time::getMillisecondCounter() - lastGestureMs < 1500u;
+    }
+
+    /** L'historique garde au plus ~48 Mo (états avec samples) et 60 pas. */
+    void trimHistory()
+    {
+        auto total = [] (const std::deque<juce::MemoryBlock>& d)
+        {
+            size_t n = 0;
+            for (auto& b : d)
+                n += b.getSize();
+            return n;
+        };
+        while (undoStack.size() > 60 || (undoStack.size() > 1 && total (undoStack) + total (redoStack) > (size_t) 48 * 1024 * 1024))
+            undoStack.pop_front();
+    }
+
     // Historique : on enregistre un pas quand l'état a changé puis est resté stable un instant,
     // pour qu'un geste de potard complet ne compte que pour un seul "annuler".
     void timerCallback() override
@@ -187,16 +242,21 @@ private:
         if (now != stable)
         {
             stable = std::move (now);
-            dirty = true;
-            refreshButtons();
+            if (userTouchedRecently())
+                changedByUser = true;
             return;
         }
         if (stable != current)
         {
-            undoStack.push_back (current);
-            if (undoStack.size() > 60)
-                undoStack.pop_front();
-            redoStack.clear();
+            // Changement venu d'ailleurs (automation, contrôleur MIDI mappé) : on suit sans l'empiler
+            if (changedByUser || userTouchedRecently())
+            {
+                undoStack.push_back (current);
+                trimHistory();
+                redoStack.clear();
+                dirty = true;
+            }
+            changedByUser = false;
             current = stable;
             refreshButtons();
         }
@@ -207,6 +267,7 @@ private:
         if (undoStack.empty())
             return;
         redoStack.push_back (current);
+        trimHistory();
         auto prev = undoStack.back();
         undoStack.pop_back();
         restore (prev);
@@ -218,6 +279,7 @@ private:
         if (redoStack.empty())
             return;
         undoStack.push_back (current);
+        trimHistory();
         auto next = redoStack.back();
         redoStack.pop_back();
         restore (next);
@@ -258,6 +320,7 @@ private:
                 return false;
         undoStack.push_back (snapshot());
         redoStack.clear();
+        trimHistory();
         restore (mb);
         currentFile = f;
         dirty = false;
@@ -395,7 +458,8 @@ private:
     std::deque<juce::MemoryBlock> undoStack, redoStack;
     std::array<juce::MemoryBlock, 2> slots;
     int activeSlot = 0;
-    bool resyncPending = false, dirty = false;
+    bool resyncPending = false, dirty = false, compareVisible = true, changedByUser = false;
+    juce::uint32 lastGestureMs = 0;
     juce::File currentFile;
     int compareLabelX = 0, historyLabelX = 0, sizeLabelX = 0;
 
@@ -441,6 +505,33 @@ public:
 
     Inner& getInner() { return *inner; }
 
+    /** Sans le bandeau de presets (Prism Live : les LOOKS et la sauvegarde automatique le remplacent,
+        et la fenêtre de l'appli se met déjà à l'échelle). La coque reste alors à 100 % (l'appli met
+        à l'échelle elle-même) et ne touche plus à la taille enregistrée du plug-in dans Ableton. */
+    void hidePresetStrip()
+    {
+        strip.setVisible (false);
+        inner->setTopLeftPosition (0, 0);
+        appScaled = true;
+        followInner();
+    }
+
+    /** L'éditeur a changé de taille (VUE LIVE, disposition PAYSAGE de Prism Live) : la coque suit. */
+    void followInner()
+    {
+        designW = inner->getWidth();
+        designH = inner->getHeight() + (strip.isVisible() ? PresetStrip::height : 0);
+        content.setSize (designW, designH);
+        if (auto* c = getConstrainer())
+            c->setFixedAspectRatio ((double) designW / (double) designH);
+        setResizeLimits (juce::roundToInt (designW * minScale), juce::roundToInt (designH * minScale),
+                         juce::roundToInt (designW * maxScale), juce::roundToInt (designH * maxScale));
+        if (appScaled)
+            setSize (designW, designH);
+        else
+            setSize (getWidth(), juce::roundToInt (getWidth() * (double) designH / (double) designW));
+    }
+
     void paint (juce::Graphics& g) override { g.fillAll (colours::background); }
 
     void resized() override
@@ -448,7 +539,7 @@ public:
         const float s = (float) getWidth() / (float) designW;
         content.setTransform (juce::AffineTransform::scale (s));
         strip.showScale (s);
-        if (std::abs (s - lastSaved) > 0.005f)
+        if (! appScaled && std::abs (s - lastSaved) > 0.005f)
         {
             lastSaved = s;
             userSettings().setValue (scaleKey(), (double) s);
@@ -474,5 +565,6 @@ private:
     PresetStrip strip;
     int designW = 800, designH = 600;
     float lastSaved = -1.0f;
+    bool appScaled = false; // Prism Live : toujours 100 %, l'appli met à l'échelle
 };
 } // namespace ravie::ui

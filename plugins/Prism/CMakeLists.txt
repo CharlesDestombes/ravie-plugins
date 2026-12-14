@@ -6,6 +6,8 @@ ravie_add_plugin(Prism CODE Psm1 PRODUCT "RAVIE Prism" NAME "PRISM - Audio Visua
     SOURCES Source/PluginProcessor.cpp Source/PluginEditor.cpp Source/Visuals.cpp
             Source/TakeRecorder.cpp Source/VideoExport.cpp Source/VideoEncoder.cpp Source/VideoDecoder.cpp Source/LiveInput.cpp
     JUCE_OPTIONS
+        # Icône de Prism Live (.exe Windows, fenêtres, barre des tâches ; .app Mac). Refaite par tools/icons/make-prism-icon.py
+        ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Resources/prism-live-icon.png"
         MICROPHONE_PERMISSION_ENABLED TRUE
         MICROPHONE_PERMISSION_TEXT "Prism Live ecoute l'entree audio (table de mixage, micro) pour animer les visuels."
         CAMERA_PERMISSION_ENABLED TRUE
@@ -13,6 +15,12 @@ ravie_add_plugin(Prism CODE Psm1 PRODUCT "RAVIE Prism" NAME "PRISM - Audio Visua
         LOCAL_NETWORK_PERMISSION_ENABLED TRUE
         LOCAL_NETWORK_PERMISSION_TEXT "Prism Live suit le tempo Ableton Link (rekordbox, Ableton...) et recoit la telecommande du telephone.")
 target_link_libraries(Prism PRIVATE juce::juce_opengl)
+# Police intégrée (JetBrains Mono, licence OFL : Resources/fonts/OFL-JetBrainsMono.txt) : même rendu sous
+# Windows et Mac, avec les accents et le Λ de RΛVIE (sinon : Courier New sous Windows, Menlo sur Mac)
+juce_add_binary_data(PrismFonts NAMESPACE PrismFonts SOURCES
+    Resources/fonts/JetBrainsMonoNL-Regular.ttf Resources/fonts/JetBrainsMonoNL-Bold.ttf)
+set_target_properties(PrismFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_link_libraries(Prism PRIVATE PrismFonts)
 if(APPLE)
     target_sources(Prism PRIVATE Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm Source/MacWindow.mm)
     set_source_files_properties(Source/VideoEncoderMac.mm Source/VideoDecoderMac.mm Source/CameraMac.mm ${CMAKE_SOURCE_DIR}/tools/video-check/VideoCheckMac.mm
@@ -40,6 +48,14 @@ endif()
 target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp
     Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp Source/RemoteControl.cpp Source/LaunchpadS.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+# Page À PROPOS : numéro du commit compilé (aide à savoir quelle version tourne chez qui)
+execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE RAVIE_GIT_HASH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+execute_process(COMMAND git log -1 --format=%cs WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
+    OUTPUT_VARIABLE RAVIE_GIT_DATE OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+if(RAVIE_GIT_HASH AND RAVIE_GIT_DATE)
+    target_compile_definitions(Prism_Standalone PRIVATE RAVIE_GIT_HASH="${RAVIE_GIT_HASH}" RAVIE_GIT_DATE="${RAVIE_GIT_DATE}")
+endif()
 
 # QR code de la télécommande (libs/qrcodegen, Project Nayuki, licence MIT)
 add_library(prism_qrcodegen STATIC ${CMAKE_SOURCE_DIR}/libs/qrcodegen/qrcodegen.cpp)
@@ -55,7 +71,7 @@ if(WIN32)
     target_include_directories(prism_spout PUBLIC ${CMAKE_SOURCE_DIR}/libs/spout)
     target_compile_definitions(prism_spout PRIVATE _CRT_SECURE_NO_WARNINGS)
     target_link_libraries(prism_spout PUBLIC opengl32 d3d9 d3d11 dxgi winmm shell32 advapi32 comctl32 version)
-    target_link_libraries(Prism_Standalone PRIVATE prism_spout)
+    target_link_libraries(Prism_Standalone PRIVATE prism_spout iphlpapi) # iphlpapi : cartes réseau (télécommande)
     target_compile_definitions(Prism_Standalone PRIVATE PRISM_SPOUT=1)
 endif()
 

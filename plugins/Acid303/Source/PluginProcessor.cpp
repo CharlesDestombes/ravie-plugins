@@ -273,6 +273,7 @@ void Acid303AudioProcessor::prepareToPlay (double newSampleRate, int samplesPerB
     voice.prepare (sampleRate * 2.0);
     delay.prepare (sampleRate, 2.0);
     delay.setDamping (3500.0f);
+    limiter.prepare (sampleRate, 0.97f, 120.0f);
     lastBankParam = -1;
 
     cutoffSmooth.reset (sampleRate, 0.02);
@@ -437,6 +438,20 @@ void Acid303AudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
         delayWasActive = false;
         for (int ch = 1; ch < buffer.getNumChannels(); ++ch)
             buffer.copyFrom (ch, 0, buffer, 0, 0, numSamples);
+    }
+
+    // Sécurité : résonance + drive + volume au maximum ne dépassent plus 0 dBFS (transparent en dessous)
+    {
+        float* l = buffer.getWritePointer (0);
+        float* r = stereo ? buffer.getWritePointer (1) : nullptr;
+        for (int i = 0; i < numSamples; ++i)
+        {
+            float a = l[i], b = r != nullptr ? r[i] : l[i];
+            limiter.process (a, b);
+            l[i] = a;
+            if (r != nullptr)
+                r[i] = b;
+        }
     }
 }
 

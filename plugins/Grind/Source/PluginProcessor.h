@@ -1,6 +1,10 @@
 #pragma once
 
+#include <ravie/ParamCache.h>
+
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/BypassDelay.h>
+#include <ravie/dsp/GainGlide.h>
 #include <juce_dsp/juce_dsp.h>
 #include <ravie/dsp/Biquad.h>
 #include <ravie/ui/FactoryPresets.h>
@@ -28,6 +32,11 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        bypassDelay.process (buffer, getMainBusNumInputChannels(), getLatencySamples()); // même retard que l'effet
+    }
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -53,6 +62,10 @@ public:
     static const juce::StringArray& modRateChoices();
 
     juce::AudioProcessorValueTreeState apvts;
+    // Lecture des réglages sans allocation sur le fil audio
+    ravie::ParamCache params { apvts };
+    struct BandRaw { std::atomic<float>* on = nullptr; std::atomic<float>* type = nullptr; std::atomic<float>* drive = nullptr; std::atomic<float>* level = nullptr; };
+    std::array<BandRaw, 3> bandRaw {};
     std::atomic<int> presetIndex { -1 };
 
     // --- Affichage (niveaux RMS en gain linéaire) ---
@@ -61,6 +74,7 @@ public:
     std::atomic<float> modShown { 0.0f }; // dB ajoutes au drive par MOD en ce moment
 
 private:
+    ravie::BypassDelay bypassDelay;
     void processChunk (float* const* channels, int numCh, int n, const std::array<float, numBands>& modDb);
 
     double sampleRate = 44100.0;
@@ -83,8 +97,14 @@ private:
     std::array<int, numBands> estimateCounter {};
     std::vector<float> targets;
     float envCoef = 0.999f, makeupCoef = 0.001f, makeupFall = 0.01f;
-    std::array<juce::SmoothedValue<float>, numBands> driveSmooth, levelSmooth;
-    juce::SmoothedValue<float> mixSmooth, outSmooth;
+    // Drive lissé en échelle logarithmique ; niveaux et sortie « descendent vite, montent lentement » :
+    // quand tout change d'un coup (preset), pas de bosse de volume pendant la transition.
+    using LogSmooth = juce::SmoothedValue<float, juce::ValueSmoothingTypes::Multiplicative>;
+    std::array<LogSmooth, numBands> driveSmooth;
+    std::array<ravie::dsp::GainGlide, numBands> levelSmooth;
+    std::array<juce::SmoothedValue<float>, numBands> onSmooth, audibleSmooth;
+    juce::SmoothedValue<float> mixSmooth;
+    ravie::dsp::GainGlide outSmooth;
     std::array<ravie::dsp::Biquad, 2> toneFilters;
     float lastTone = -1.0f, lastLowX = -1.0f, lastHighX = -1.0f;
     float modEnv = 0.0f, modAttack = 0.01f, modRelease = 0.001f;

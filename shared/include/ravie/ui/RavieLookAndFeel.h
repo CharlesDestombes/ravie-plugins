@@ -27,13 +27,35 @@ namespace colours
 /** "RΛVIE" encodé proprement (Λ = U+039B). */
 inline juce::String brandName() { return juce::String (juce::CharPointer_UTF8 ("R\xce\x9bVIE")); }
 
+/** Police intégrée facultative (Prism / Prism Live : JetBrains Mono). Vide : police monospace du système. */
+inline juce::Typeface::Ptr& embeddedMonoTypeface (bool bold)
+{
+    static juce::Typeface::Ptr regular, boldFace;
+    return bold ? boldFace : regular;
+}
+
+/** À appeler une fois (constructeur du processeur) avec les fichiers .ttf intégrés. */
+inline void setEmbeddedMonoFont (const void* regular, size_t regularSize, const void* bold, size_t boldSize)
+{
+    if (embeddedMonoTypeface (false) == nullptr)
+    {
+        embeddedMonoTypeface (false) = juce::Typeface::createSystemTypefaceFor (regular, regularSize);
+        embeddedMonoTypeface (true) = juce::Typeface::createSystemTypefaceFor (bold, boldSize);
+    }
+}
+
 /** Police monospace en capitales, légèrement espacée. */
 inline juce::Font monoFont (float height, bool bold = false)
 {
+    if (auto tf = embeddedMonoTypeface (bold))
+        return juce::Font (juce::FontOptions (tf).withHeight (height).withKerningFactor (0.04f));
     return juce::Font (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), height,
                                           bold ? juce::Font::bold : juce::Font::plain)
                            .withKerningFactor (0.06f));
 }
+
+/** Texte avec accents (UTF-8) : "Entrée"_fr. juce::String ("é") seul lirait les octets comme de l'ASCII. */
+inline juce::String operator""_fr (const char* text, size_t) { return juce::String (juce::CharPointer_UTF8 (text)); }
 
 /** Vis de panneau. */
 inline void drawScrew (juce::Graphics& g, juce::Point<float> c, float r = 3.5f)
@@ -165,6 +187,19 @@ public:
     juce::Font getTextButtonFont (juce::TextButton&, int) override { return monoFont (12.0f, true); }
     juce::Font getComboBoxFont (juce::ComboBox&) override { return monoFont (13.0f, true); }
     juce::Font getPopupMenuFont() override { return monoFont (13.0f); }
+    juce::Font getAlertWindowTitleFont() override { return monoFont (16.0f, true); }
+    juce::Font getAlertWindowMessageFont() override { return monoFont (13.0f); }
+    juce::Font getAlertWindowFont() override { return monoFont (13.0f); }
+
+    /** Police intégrée : aussi pour tout ce qui demande la police par défaut (listes, champs, infobulles...). */
+    juce::Typeface::Ptr getTypefaceForFont (const juce::Font& f) override
+    {
+        if (auto tf = embeddedMonoTypeface (f.isBold()))
+            if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()
+                || f.getTypefaceName() == juce::Font::getDefaultMonospacedFontName())
+                return tf;
+        return juce::LookAndFeel_V4::getTypefaceForFont (f);
+    }
 
     // --- Potards : disque mat, graduations, arc fin ---------------------------
     void drawRotarySlider (juce::Graphics& g, int x, int y, int width, int height, float sliderPos,

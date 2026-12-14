@@ -103,10 +103,17 @@ public:
         virtual ~ExternalClock() = default;
         /** Position (noires, mesures de 4 alignées) et tempo maintenant ; faux si personne d'autre n'est connecté. */
         virtual bool read (double& beat, double& bpm) noexcept = 0;
+        /** Même chose, lu ailleurs que dans le fil du son (horloge de secours sans carte son). */
+        virtual bool readOffAudioThread (double& beat, double& bpm) noexcept { return read (beat, bpm); }
         virtual void setEnabled (bool) = 0;
         virtual int numPeers() const noexcept = 0;
     };
     std::atomic<ExternalClock*> externalClock { nullptr };
+    /** Appli autonome : horloge de secours quand la carte son ne tourne plus (débranchée, perdue). Sans elle,
+        l'image et les lumières se figeraient sur le même temps. Appelée 40 fois par seconde par le fil DMX. */
+    void runClockWithoutAudio() noexcept;
+    /** Heure du dernier bloc de son reçu (ms). */
+    std::atomic<double> lastBlockMs { 0.0 };
     /** Vrai quand le tempo vient vraiment de Link (au moins une autre appli connectée). */
     std::atomic<bool> linkActive { false };
 
@@ -124,6 +131,9 @@ public:
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
+    /** Appli autonome : clavier verrouillé (bouton VERROU, Ctrl+L / Cmd+L). Seuls TAP (espace),
+        TEMPS 1 (Entrée) et BLACKOUT (B) passent : une touche effleurée ne change plus la scène. */
+    std::atomic<bool> keysLocked { false };
     /** STROBE des lumières tenu à la main (pad MIDI maintenu, bouton du mode SCENE). */
     std::atomic<bool> lightsStrobe { false };
     /** STROBE tenu sur le téléphone : la page le confirme toutes les 300 ms ; sans confirmation
@@ -144,6 +154,27 @@ public:
     std::atomic<double> fogUntilMs { 0.0 };
     void fogPuff (double seconds) noexcept { fogUntilMs.store (juce::Time::getMillisecondCounterHiRes() + 1000.0 * seconds); }
     bool fogManual() const noexcept { return fogHeld.load() || juce::Time::getMillisecondCounterHiRes() < fogUntilMs.load(); }
+    /** Lumières à la main (pads, Launchpad, téléphone) : lyres sur la BOULE (pad tenu, ou bascule du téléphone),
+        laser coupé (bascule), flash blanc d'un groupe (pad tenu ; le téléphone le confirme toutes les 300 ms). */
+    std::atomic<bool> aimHeld { false }, aimLatched { false }, lightsLaserKill { false };
+    std::atomic<int> lightsLaserCountdown { 0 }; // pad COMPTE À REBOURS : +1 à chaque appui
+    std::atomic<int> groupFlashHeld { 0 };
+    std::array<std::atomic<double>, 4> remoteFlashUntilMs {};
+    bool lightsAimAll() const noexcept { return aimHeld.load() || aimLatched.load(); }
+    int lightsGroupFlash() const noexcept
+    {
+        int mask = groupFlashHeld.load();
+        const double now = juce::Time::getMillisecondCounterHiRes();
+        for (size_t g = 0; g < remoteFlashUntilMs.size(); ++g)
+            if (now < remoteFlashUntilMs[g].load())
+                mask |= 1 << (int) g;
+        return mask;
+    }
+    void flashGroupFromRemote (int group, bool on) noexcept
+    {
+        if (group >= 1 && group <= (int) remoteFlashUntilMs.size())
+            remoteFlashUntilMs[(size_t) group - 1].store (on ? juce::Time::getMillisecondCounterHiRes() + 1000.0 : 0.0);
+    }
     /** Le STROBE est-il tenu maintenant ? (éteint celui du téléphone s'il n'est plus confirmé) */
     bool strobeHeld() noexcept
     {
@@ -191,6 +222,11 @@ public:
         midiLook9,              // .. midiLook9 + 7 : LOOKS 9 à 16 (banque B)
         midiFog = midiLook9 + 8, // FUMEE tant que le pad est tenu
         midiBankToggle,         // passe de la banque A à la B (et retour)
+        midiAimAll,             // toutes les lyres sur la BOULE tant que le pad est tenu
+        midiLaserKill,          // laser coupé / relancé
+        midiFlashGroup1,        // .. midiFlashGroup1 + 3 : flash blanc d'un groupe tant que le pad est tenu
+        midiLooksAuto = midiFlashGroup1 + 4, // LOOKS AUTO marche / arrêt
+        midiLaserCountdown = midiFlashGroup1 + 5, // laser : compte à rebours 4-3-2-1 sur les 4 temps suivants
         numMidiActions
     };
     static juce::String midiActionName (int action);
@@ -224,7 +260,9 @@ public:
     std::array<std::atomic<int>, maxSetlist> setlist {}; // look (1..8) de chaque étape
     std::atomic<int> setlistLength { 0 };
     std::atomic<int> setlistPos { -1 };                  // étape en cours (-1 = pas commencée)
-    /** Avance (+1) ou recule (-1) d'une étape et lance son look ; s'arrête au bout. */
+    /** Look mémorisé suivant (+1) ou précédent (-1), en boucle (les vides sont sautés). */
+    void lookStep (int direction);
+    /** Avance (+1) ou recule (-1) d'une étape et lance son look ; s'arrête au bout. Sans setlist : lookStep. */
     void setlistStep (int direction);
     /** Va à une étape précise et lance son look. */
     void setlistGo (int index);
@@ -233,6 +271,17 @@ public:
     juce::StringArray setlistNames;
     juce::StringArray getSetlistNames() const { const juce::ScopedLock sl (setlistLock); return setlistNames; }
     void setSetlistNames (const juce::StringArray& names) { const juce::ScopedLock sl (setlistLock); setlistNames = names; }
+
+    // --- LOOKS AUTO (appli autonome) : les looks mémorisés s'enchaînent tout seuls (les vides sont sautés),
+    //     toutes les N mesures et au drop. Un look choisi à la main (pad, clavier, écran, setlist, téléphone) reprend la main. ---
+    std::atomic<bool> autoLooks { false };
+    std::atomic<int> autoLooksBars { 8 };          // 4, 8, 16, 32 ; 0 = au drop seulement
+    std::atomic<double> autoLooksDue { -1.0 };     // position (temps) du prochain changement, -1 = au drop / en pause
+    std::atomic<int> autoLooksStops { 0 };         // change quand une action manuelle coupe LOOKS AUTO (message à l'écran)
+    /** Allume / éteint LOOKS AUTO. */
+    void setAutoLooks (bool on) { autoLooks.store (on); }
+    /** Look rempli suivant après « from » (0..16), en boucle ; 0 = aucun look mémorisé. */
+    int nextFilledLook (int from) const noexcept;
 
     // --- Télécommande sur téléphone (appli autonome) : page web locale protégée par un code ---
     std::atomic<bool> remoteEnabled { false };
@@ -257,6 +306,12 @@ public:
     //     bas droite, bas gauche. Coins aux angles de l'écran = pas de mapping. Touche M en plein écran. ---
     std::array<std::atomic<float>, 8> mapCorners { { { 0.0f }, { 0.0f }, { 1.0f }, { 0.0f }, { 1.0f }, { 1.0f }, { 0.0f }, { 1.0f } } };
     std::atomic<bool> mapEditing { false };
+
+    // --- Plein écran : QUALITÉ (0 AUTO, 1 100 %, 2 75 %, 3 50 % de la résolution de l'écran) et fenêtre
+    //     FENÊTRÉE (Windows : 1 point plus courte que l'écran, voir StageWindow). Sauvés avec la session. ---
+    std::atomic<int> stageQuality { 0 };
+    std::atomic<bool> stageWindowed { true };
+    std::atomic<int> stageAutoLevel { 0 }; // cran trouvé par AUTO (gardé d'une ouverture à l'autre, pas sauvé)
     std::atomic<int> mapSelected { 0 };
     bool mappingActive() const noexcept;
     void resetMapping() noexcept;
@@ -266,9 +321,20 @@ public:
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
     /** Le tempo détecté est-il calé (assez sûr et suivi par l'horloge) ? */
     std::atomic<bool> detectedLocked { false };
+    std::atomic<bool> beatFallback { false }; // filet de sécurité actif : les temps de l'horloge font office de kicks
+
+    // Enregistrement de l'entrée pour envoyer un vrai extrait (fil des messages seulement)
+    bool startInputCapture (double seconds);
+    void stopInputCapture() noexcept { captureStop.store (true); }
+    /** -1 : rien en cours ; sinon 0..1 (1 : fini, à enregistrer avec saveInputCapture). */
+    float inputCaptureProgress() const noexcept;
+    bool inputCaptureFinished() const noexcept { return captureState.load() == captureFinished; }
+    /** Écrit le WAV dans Documents/RAVIE Prism Live/Enregistrements (fichier vide si rien). */
+    juce::File saveInputCapture();
 
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
+    double fallbackStampMs = 0.0; // horloge de secours (fil DMX seulement)
     std::atomic<double> hostPpqEnd { 0.0 };
 
     /** Derniers échantillons (gauche / droite) pour l'oscilloscope et le spectre. */
@@ -287,6 +353,10 @@ public:
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
     static constexpr int maxImages = 64, maxImageSide = 1280;
+    // Photos : gardées assez grandes pour remplir un écran 1920 x 1080 sans agrandissement (donc sans pixels visibles),
+    // 4096 px au plus ; 640 Mo au total, au-delà les photos suivantes reprennent l'ancienne taille (1280 px)
+    static constexpr int photoScreenW = 1920, photoScreenH = 1080, maxPhotoSide = 4096;
+    static constexpr size_t maxPhotoMemory = (size_t) 640 * 1024 * 1024;
     // Clips vidéo : réduits à 854 px (le côté le plus long), 30 images/s et 30 s au plus chacun,
     // 1,2 Go au total (au-delà, les clips suivants sont coupés plus court)
     static constexpr int maxClipSide = 854;
@@ -298,6 +368,8 @@ public:
     /** Recharge le dossier (pour prendre en compte des images ajoutées). */
     void reloadImages();
     std::vector<std::shared_ptr<const PrismImage>> getImages() const;
+    /** Lit une photo : redressée selon son EXIF, réduite pour remplir un écran 1080p ; budget = mémoire photo restante. */
+    static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f, size_t& budget);
     std::atomic<int> imageVersion { 0 };
     std::atomic<int> jumpToImage { -1 }; // clic sur une vignette : afficher cette image tout de suite
     enum class FolderStatus { none, loading, ready, missing, empty };
@@ -356,7 +428,7 @@ public:
     // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 16, looksPerBank = 8;
-    static constexpr int numLookParams = 31;
+    static constexpr int numLookParams = 32;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -382,6 +454,8 @@ public:
     void clearLook (int slot);
     /** Choisit le look (0 = OFF, 1..16) comme un geste sur les paramètres BANK et LOOK : Ableton peut l'enregistrer en automation. */
     void selectLook (int slot);
+    /** Changement de look fait par Prism lui-même (LOOKS AUTO, drop) : ne coupe pas LOOKS AUTO. */
+    void selectLookInternal (int slot);
     /** Change de banque (0 = A, 1 = B) ; un look actif passe au même numéro dans l'autre banque. */
     void selectBank (int bank);
     /** Reprend la main : les réglages manuels prennent les valeurs du look actif, puis LOOK = OFF. */
@@ -405,10 +479,22 @@ private:
     void runMidiAction (int action, bool pressed);
     std::array<bool, 128> ccHeld {};
     void runDropCues (double ppq, int numSamples) noexcept;
+    void runAutoLooks (double ppq, bool dropped) noexcept;
+    void autoLooksAdvance (int from, double ppq) noexcept;
+    double autoLooksGrid (double ppq, bool justChanged) const noexcept;
+    bool autoLooksRunning = false;
+    std::atomic<bool> autoLooksRestart { false };
+    int autoLooksExpected = 0;
     prism::DropDetector dropDetector;
     juce::CriticalSection setlistLock;
     mutable juce::CriticalSection messageLock;
     mutable juce::SpinLock beamLock;
+    /** Un seul changement de look à la fois (pad MIDI, téléphone, Launchpad, écran, drop) : sinon, au passage
+        d'une banque à l'autre, deux demandes mêlées pouvaient afficher un troisième look. */
+    juce::SpinLock lookChangeLock;
+    void selectLookUnlocked (int slot);
+    /** Un changement de look manuel coupe LOOKS AUTO. */
+    void stopAutoLooksByHand() noexcept;
     std::array<Beam, maxBeams> beams {};
     int numBeams = 0;
     double beamsStampMs = -1.0e9;
@@ -424,15 +510,24 @@ private:
     long long liveSamples = 0;
     std::array<long long, 8> taps {};
     int numTaps = 0;
-    double jumpCandidate = 0.0;
-    int jumpVotes = 0;
+    prism::TempoFollower tempoFollower;
+    enum { captureIdle = 0, captureRecording = 1, captureFinished = 2 };
+    std::vector<float> captureL, captureR;
+    std::atomic<int> captureState { captureIdle }, captureWritten { 0 };
+    std::atomic<bool> captureStop { false };
+    int captureLength = 0;
+    double captureRate = 48000.0;
+    prism::TempoFollower analysisFollower; // MANUEL / TAP : grille du kick sur le tempo détecté
+    double analysisPpq = 0.0, analysisBpm = 120.0;
+    // Grille des temps passée à l'analyse du bloc suivant (reconnaissance du kick)
+    double gridNextPpq = 0.0, gridNextBpm = 120.0;
+    bool gridNextValid = false;
     std::atomic<int> jumpEvent { -1 };
     std::array<std::array<std::atomic<float>, numLookParams>, numLooks> looks {};
     std::array<std::atomic<bool>, numLooks> lookUsed {};
     std::array<std::atomic<float>*, numLookParams> lookRaw {};
     std::atomic<float>* lookParam = nullptr;
     std::atomic<float>* bankParam = nullptr;
-    static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f);
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
     std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
 

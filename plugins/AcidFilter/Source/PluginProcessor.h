@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/BypassDelay.h>
 #include <ravie/ui/FactoryPresets.h>
 #include <juce_dsp/juce_dsp.h>
 #include <ravie/dsp/DiodeLadderFilter.h>
@@ -24,6 +25,11 @@ public:
     bool isBusesLayoutSupported (const BusesLayout& layouts) const override;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
     using AudioProcessor::processBlock;
+    void processBlockBypassed (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+    {
+        bypassDelay.process (buffer, getMainBusNumInputChannels(), getLatencySamples()); // même retard que l'effet
+    }
+    using AudioProcessor::processBlockBypassed;
 
     juce::AudioProcessorEditor* createEditor() override;
     bool hasEditor() const override { return true; }
@@ -77,6 +83,7 @@ public:
     int getSource() const noexcept { return (int) pSource->load(); }
 
 private:
+    ravie::BypassDelay bypassDelay;
     void handleMidi (const juce::MidiMessage&);
     int midiBank = -1, lastBankParam = -1, currentBank = -1;
     float noteOctaves = 0.0f, noteOctavesSmoothed = 0.0f;

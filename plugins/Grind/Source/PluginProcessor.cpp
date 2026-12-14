@@ -143,6 +143,9 @@ GrindAudioProcessor::GrindAudioProcessor()
     splitLow.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
     splitHigh.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
     lowAllpass.setType (juce::dsp::LinkwitzRileyFilterType::allpass);
+    for (int b = 0; b < numBands; ++b)
+        bandRaw[(size_t) b] = { apvts.getRawParameterValue (bandParam (b, "on")), apvts.getRawParameterValue (bandParam (b, "type")),
+                                apvts.getRawParameterValue (bandParam (b, "drive")), apvts.getRawParameterValue (bandParam (b, "level")) };
 }
 
 bool GrindAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -176,11 +179,19 @@ void GrindAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
         dcX[(size_t) b] = dcY[(size_t) b] = {};
         driveSmooth[(size_t) b].reset (sr, 0.03);
         driveSmooth[(size_t) b].setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (bandParam (b, "drive"))->load()));
-        levelSmooth[(size_t) b].reset (sr, 0.03);
+        onSmooth[(size_t) b].reset (sr, 0.01);
+        onSmooth[(size_t) b].setCurrentAndTargetValue (bandRaw[(size_t) b].on->load() > 0.5f ? 1.0f : 0.0f);
+        audibleSmooth[(size_t) b].reset (sr, 0.01);
+        {
+            const int listenNow = (int) apvts.getRawParameterValue ("listen")->load();
+            audibleSmooth[(size_t) b].setCurrentAndTargetValue ((listenNow == 0 || listenNow == b + 1) ? 1.0f : 0.0f);
+        }
+        levelSmooth[(size_t) b].reset (sr);
         levelSmooth[(size_t) b].setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue (bandParam (b, "level"))->load()));
     }
     latency = (int) std::round (oversamplers[0]->getLatencyInSamples());
     setLatencySamples (latency);
+    bypassDelay.prepare (2, latency);
     for (auto& d : dryDelay)
         d.assign ((size_t) latency + 1, 0.0f);
     dryWrite = 0;
@@ -193,7 +204,7 @@ void GrindAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     targets.assign ((size_t) maxBlock, 1.0f);
     mixSmooth.reset (sr, 0.03);
     mixSmooth.setCurrentAndTargetValue (apvts.getRawParameterValue ("mix")->load());
-    outSmooth.reset (sr, 0.03);
+    outSmooth.reset (sr);
     outSmooth.setCurrentAndTargetValue (juce::Decibels::decibelsToGain (apvts.getRawParameterValue ("output")->load()));
     for (auto& t : toneFilters)
         t.reset();
@@ -206,6 +217,7 @@ void GrindAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi)
 {
     juce::ScopedNoDenormals noDenormals;
+    bypassDelay.record (buffer, getMainBusNumInputChannels());
     midi.clear();
     const int numCh = juce::jmin (2, getTotalNumOutputChannels());
     const int total = buffer.getNumSamples();
@@ -217,11 +229,11 @@ void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     int chunks = 0;
 
     // MOD : en ENV ou LFO on avance par petits morceaux pour que le drive suive de pres
-    const int modSrc = (int) apvts.getRawParameterValue ("modsrc")->load();
-    const float modDepth = apvts.getRawParameterValue ("moddepth")->load();
-    const int modBand = (int) apvts.getRawParameterValue ("modband")->load();
+    const int modSrc = (int) params ("modsrc");
+    const float modDepth = params ("moddepth");
+    const int modBand = (int) params ("modband");
     static constexpr double rateBeats[] = { 0.25, 0.5, 1.0, 2.0, 4.0, 8.0, 16.0 };
-    const double lfoBeats = rateBeats[juce::jlimit (0, 6, (int) apvts.getRawParameterValue ("modrate")->load())];
+    const double lfoBeats = rateBeats[juce::jlimit (0, 6, (int) params ("modrate"))];
     const auto host = ravie::ui::HostPosition::read (getPlayHead());
     const double beatsPerSample = host.bpm / 60.0 / sampleRate;
     const int step = modSrc > 0 ? juce::jmin (maxBlock, 64) : maxBlock;
@@ -285,7 +297,7 @@ void GrindAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
 
 void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n, const std::array<float, numBands>& modDb)
 {
-    auto get = [this] (const juce::String& id) { return apvts.getRawParameterValue (id)->load(); };
+    auto get = [this] (const char* id) { return params (id); };
 
     // --- Fréquences de coupure ---
     const float lowX = get ("lowx");
@@ -335,15 +347,23 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
     const bool autoGain = get ("autogain") > 0.5f;
     for (int b = 0; b < numBands; ++b)
     {
-        const bool on = get (bandParam (b, "on")) > 0.5f;
-        const int type = (int) get (bandParam (b, "type"));
-        const float driveDb = juce::jlimit (0.0f, 48.0f, get (bandParam (b, "drive")) + modDb[(size_t) b]);
+        const auto& br = bandRaw[(size_t) b];
+        const bool on = br.on->load() > 0.5f;
+        const int type = (int) br.type->load();
+        const float driveDb = juce::jlimit (0.0f, 48.0f, br.drive->load() + modDb[(size_t) b]);
         const float bits = grind::crushBits (driveDb);
         auto& ds = driveSmooth[(size_t) b];
         ds.setTargetValue (juce::Decibels::decibelsToGain (driveDb));
         const float g0 = ds.getCurrentValue();
         ds.skip (n);
         const float g1 = ds.getCurrentValue();
+        // DRIVE ON : fondu de 10 ms entre la bande propre et la bande distordue (plus de « pop »)
+        auto& os = onSmooth[(size_t) b];
+        os.setTargetValue (on ? 1.0f : 0.0f);
+        const float m0 = os.getCurrentValue();
+        os.skip (n);
+        const float m1 = os.getCurrentValue();
+        const bool shaping = m0 > 0.0f || m1 > 0.0f;
 
         auto& buf = bandBuffers[(size_t) b];
         // Niveau d'entrée de la bande (affichage) et AUTO GAIN : toutes les 32 valeurs, on calcule
@@ -360,20 +380,20 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
             {
                 counter = 0;
                 const float amp = std::sqrt (2.0f * ei);
-                if (on && amp > 1.0e-5f)
+                // estimé même bande coupée : la compensation est prête quand on l'allume
+                if (amp > 1.0e-5f)
                 {
                     const float g = g0 + (g1 - g0) * (float) i / (float) n;
                     tg = juce::jlimit (0.03f, 2.0f, 1.0f / juce::jmax (1.0e-4f, sineGain (type, amp, g, bits)));
                 }
-                else if (! on)
-                    tg = 1.0f;
             }
-            targets[(size_t) i] = tg;
+            const float m = m0 + (m1 - m0) * (float) i / (float) n;
+            targets[(size_t) i] = 1.0f + (tg - 1.0f) * m;
         }
 
         juce::dsp::AudioBlock<float> block (buf.getArrayOfWritePointers(), 2, (size_t) n);
         auto up = oversamplers[(size_t) b]->processSamplesUp (block);
-        if (on)
+        if (shaping)
         {
             const int un = (int) up.getNumSamples();
             for (size_t c = 0; c < 2; ++c)
@@ -381,8 +401,10 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
                 float* s = up.getChannelPointer (c);
                 for (int i = 0; i < un; ++i)
                 {
-                    const float g = g0 + (g1 - g0) * (float) i / (float) un;
-                    s[i] = grind::shape (type, s[i] * g, bits);
+                    const float t = (float) i / (float) un;
+                    const float g = g0 + (g1 - g0) * t;
+                    const float m = m0 + (m1 - m0) * t;
+                    s[i] += (grind::shape (type, s[i] * g, bits) - s[i]) * m;
                 }
             }
         }
@@ -392,26 +414,29 @@ void GrindAudioProcessor::processChunk (float* const* channels, int numCh, int n
         auto& eo = envOut[(size_t) b];
         auto& mk = makeup[(size_t) b];
         auto& ls = levelSmooth[(size_t) b];
-        ls.setTargetValue (juce::Decibels::decibelsToGain (get (bandParam (b, "level"))));
-        const bool audible = listen == 0 || listen == b + 1;
+        ls.setTargetValue (juce::Decibels::decibelsToGain (br.level->load()));
+        // LISTEN : la bande entre / sort en 10 ms au lieu de couper net
+        auto& as = audibleSmooth[(size_t) b];
+        as.setTargetValue ((listen == 0 || listen == b + 1) ? 1.0f : 0.0f);
         for (int i = 0; i < n; ++i)
         {
             float l = buf.getSample (0, i), r = buf.getSample (1, i);
-            if (on)
             {
+                // coupe-continu toujours calculé, appliqué selon DRIVE ON (fondu)
                 auto& x = dcX[(size_t) b];
                 auto& y = dcY[(size_t) b];
                 y[0] = l - x[0] + dcCoef * y[0];
                 x[0] = l;
                 y[1] = r - x[1] + dcCoef * y[1];
                 x[1] = r;
-                l = y[0];
-                r = y[1];
+                const float m = m0 + (m1 - m0) * (float) i / (float) n;
+                l += (y[0] - l) * m;
+                r += (y[1] - r) * m;
             }
             eo = eo * envCoef + (1.0f - envCoef) * 0.5f * (l * l + r * r);
             const float target = autoGain ? targets[(size_t) i] : 1.0f;
             mk += (target - mk) * (target < mk ? makeupFall : makeupCoef); // baisse vite, remonte doucement
-            const float gain = ls.getNextValue() * mk * (audible ? 1.0f : 0.0f);
+            const float gain = ls.getNextValue() * mk * as.getNextValue();
             buf.setSample (0, i, l * gain);
             buf.setSample (1, i, r * gain);
         }

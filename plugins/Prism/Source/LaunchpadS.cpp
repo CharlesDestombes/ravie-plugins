@@ -13,7 +13,9 @@ using P = PrismAudioProcessor;
 constexpr int rowLooksA = 0, rowLooksB = 1, rowNav = 2, rowScenesA = 3, rowScenesB = 4, rowPalettes = 5, rowTransitions = 6, rowLive = 7;
 constexpr int numTransitions = 6;
 // Rangée 8
-constexpr int liveBlackout = 0, liveStrobe = 1, liveFog = 2, liveDrop = 3, liveTap = 4, liveDownbeat = 5;
+constexpr int liveBlackout = 0, liveStrobe = 1, liveFog = 2, liveDrop = 3, liveTap = 4, liveDownbeat = 5, liveFlashLeft = 6, liveFlashRight = 7;
+// Rangée 3 : OFF, précédent, suivant, LYRES SUR LA BOULE (tenu), LASER coupé / relancé, -, setlist
+constexpr int navAim = 3, navLaser = 4;
 constexpr int dropReadyButton = LaunchpadS::top + 7;
 
 const uint8_t red = LaunchpadS::colour (3, 0), redDim = LaunchpadS::colour (1, 0), green = LaunchpadS::colour (0, 3),
@@ -61,6 +63,7 @@ LaunchpadS::LaunchpadS (PrismAudioProcessor& p, juce::AudioDeviceManager* dm) : 
 LaunchpadS::~LaunchpadS()
 {
     stopTimer();
+    cancelPendingUpdate();
     disconnect();
     if (instance() == this)
         instance() = nullptr;
@@ -161,6 +164,17 @@ void LaunchpadS::press (int button, bool down)
         p.runAction (P::midiFog, down);
         return;
     }
+    // Lumières à la main : lyres sur la BOULE et flashs GAUCHE / DROITE, tant qu'on appuie
+    if (button == pad (rowNav, navAim))
+    {
+        p.runAction (P::midiAimAll, down);
+        return;
+    }
+    if (button == pad (rowLive, liveFlashLeft) || button == pad (rowLive, liveFlashRight))
+    {
+        p.runAction (P::midiFlashGroup1 + (button == pad (rowLive, liveFlashLeft) ? 0 : 1), down);
+        return;
+    }
     if (! down)
         return;
 
@@ -191,6 +205,7 @@ void LaunchpadS::press (int button, bool down)
             case 0: p.runAction (P::midiLookOff, true); break;
             case 1: p.runAction (P::midiLookPrev, true); break;
             case 2: p.runAction (P::midiLookNext, true); break;
+            case navLaser: p.runAction (P::midiLaserKill, true); break;
             case 6: p.runAction (P::midiSetPrev, true); break;
             case 7: p.runAction (P::midiSetNext, true); break;
             default: break;
@@ -256,6 +271,8 @@ std::array<uint8_t, LaunchpadS::numButtons> LaunchpadS::computeLeds() const
     leds[(size_t) pad (rowNav, 0)] = active > 0 ? red : redDim;
     leds[(size_t) pad (rowNav, 1)] = greenDim;
     leds[(size_t) pad (rowNav, 2)] = greenDim;
+    leds[(size_t) pad (rowNav, navAim)] = p.lightsAimAll() ? yellow : amberDim;
+    leds[(size_t) pad (rowNav, navLaser)] = p.lightsLaserKill.load() ? (blink ? red : redDim) : green;
     if (p.setlistLength.load() > 0)
     {
         leds[(size_t) pad (rowNav, 6)] = amberDim;
@@ -290,6 +307,9 @@ std::array<uint8_t, LaunchpadS::numButtons> LaunchpadS::computeLeds() const
     const double inBeat = ppq - std::floor (ppq);
     leds[(size_t) pad (rowLive, liveTap)] = inBeat < 0.2 ? green : greenDim;
     leds[(size_t) pad (rowLive, liveDownbeat)] = amberDim;
+    const int flash = p.lightsGroupFlash();
+    leds[(size_t) pad (rowLive, liveFlashLeft)] = (flash & 1) != 0 ? yellow : amberDim;
+    leds[(size_t) pad (rowLive, liveFlashRight)] = (flash & 2) != 0 ? yellow : amberDim;
 
     // Rond du haut : les 4 temps (le 1 en rouge), puis DROP PRET
     const int beat = (int) std::floor (std::fmod (ppq, 4.0));
@@ -321,11 +341,11 @@ void LaunchpadS::handleIncomingMidiMessage (juce::MidiInput*, const juce::MidiMe
         queue[(size_t) scope.startIndex1] = button * 2 + (down ? 1 : 0);
     else if (scope.blockSize2 > 0)
         queue[(size_t) scope.startIndex2] = button * 2 + (down ? 1 : 0);
+    triggerAsyncUpdate();
 }
 
-void LaunchpadS::timerCallback()
+void LaunchpadS::playPresses()
 {
-    // Appuis reçus
     for (;;)
     {
         const auto scope = fifo.read (1);
@@ -334,6 +354,11 @@ void LaunchpadS::timerCallback()
         const int code = queue[(size_t) (scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)];
         press (code / 2, (code & 1) != 0);
     }
+}
+
+void LaunchpadS::timerCallback()
+{
+    playPresses(); // (au cas où un appui serait arrivé sans réveil)
 
     // Branché / débranché : vérifié toutes les secondes
     if (ticks++ % 40 == 0)

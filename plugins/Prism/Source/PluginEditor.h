@@ -23,15 +23,30 @@ public:
     ImageStrip (PrismAudioProcessor& p, std::function<int()> shown) : processor (p), shownIndex (std::move (shown)) { startTimerHz (10); }
     ~ImageStrip() override { stopTimer(); }
     void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
     void mouseUp (const juce::MouseEvent&) override;
+    void mouseMove (const juce::MouseEvent&) override;
+    void mouseExit (const juce::MouseEvent&) override;
+    void mouseWheelMove (const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    /** Défilement (pixels) : la bande glisse à gauche et à droite quand toutes les vignettes ne tiennent pas. */
+    float getScroll() const noexcept { return scroll; }
+    void scrollTo (float x);
+    float maxScroll() const;
 
 private:
     void timerCallback() override;
-    juce::Rectangle<float> cellBounds (int index) const;
+    juce::Rectangle<float> cellBounds (int index) const; // position dans la bande entière (avant défilement)
+    juce::Rectangle<float> arrowBounds (bool right) const;
+    int cellAt (juce::Point<float> p) const;
+    void revealCell (int index);
     PrismAudioProcessor& processor;
     std::function<int()> shownIndex;
     std::vector<std::shared_ptr<const PrismImage>> images;
-    int seenVersion = -1, lastShown = -2;
+    int seenVersion = -1, lastShown = -2, hovered = -1;
+    float scroll = 0.0f, dragStartScroll = 0.0f;
+    bool dragging = false;
 };
 
 /** Les 8 looks de la banque affichée (A : 1 à 8, B : 9 à 16) : clic = rappeler (ou mémoriser si l'emplacement
@@ -49,11 +64,15 @@ public:
     /** Banque affichée (0 = A, 1 = B) ; suit la banque du look actif quand il change. */
     int shownBank = 0;
     void showBank (int bank) { shownBank = juce::jlimit (0, 1, bank); lastSignature.clear(); repaint(); }
+    /** Prism Live : les 16 looks d'un coup (banque A en haut, B en bas), comme le mode SCÈNE et le Launchpad. */
+    bool bothBanks = false;
 
 private:
     void timerCallback() override;
     juce::Rectangle<float> cellBounds (int cell) const;
     int slotAt (juce::Point<float> p) const;
+    int numCells() const { return bothBanks ? PrismAudioProcessor::numLooks : PrismAudioProcessor::looksPerBank; }
+    int slotForCell (int cell) const { return bothBanks ? cell : shownBank * PrismAudioProcessor::looksPerBank + cell; }
     PrismAudioProcessor& processor;
     juce::String lastSignature;
     int seenActive = -1;
@@ -79,8 +98,19 @@ private:
     Renvoie vrai si la touche a servi ; feedback = ce qui a changé (ex. « SPEED 55 % »).
 */
 bool handlePrismShortcut (PrismAudioProcessor& p, const juce::KeyPress& key, juce::String& feedback);
+/** Appli autonome, clavier verrouillé : vrai si la touche doit être ignorée (tout sauf espace, Entrée, B,
+    les touches F1-F12 et les raccourcis avec Ctrl / Cmd / Alt). */
+bool prismKeyLocked (const PrismAudioProcessor& p, const juce::KeyPress& key);
+/** Police intégrée (JetBrains Mono) pour tout Prism : à appeler avant de créer l'interface. */
+void prismUseEmbeddedFont();
+/** Message affiché quand une touche est bloquée par le verrou. */
+juce::String prismKeyLockedMessage();
 /** Aide des raccourcis, affichée dans l'interface. */
-extern const char* prismShortcutHelp;
+extern const juce::String prismShortcutHelp;
+
+/** Windows : fenêtre dessinée par le rendu logiciel (GDI) au lieu de Direct2D, pour les fenêtres de
+    Prism Live qui contiennent une vue OpenGL (sans effet ailleurs). */
+void useSoftwareRenderer (juce::Component& window);
 
 /** Fenêtre sans bordure qui couvre tout un écran (vidéoprojecteur, 2e écran). Échap ou double-clic = fermer. */
 class StageWindow : public juce::Component
@@ -88,7 +118,8 @@ class StageWindow : public juce::Component
 public:
     StageWindow (PrismAudioProcessor& p, juce::Rectangle<int> screenArea, std::function<void()> onClose);
     ~StageWindow() override;
-    void resized() override { view.setBounds (getLocalBounds()); }
+    void resized() override;
+    void paint (juce::Graphics&) override;
     bool keyPressed (const juce::KeyPress&) override;
 
     prism::VisualView view;
@@ -110,6 +141,20 @@ public:
 
     prism::VisualView& getView() { return view; }
 
+    /** Prism Live, VUE LIVE : sans les lignes de préparation (IMAGES / CLIPS, EFFETS, TEXTE, RACCOURCIS).
+        L'interface est moins haute : sur un portable, elle est moins réduite et les textes restent lisibles. */
+    void setCompact (bool shouldBeCompact);
+    bool isCompact() const noexcept { return compact; }
+    static constexpr int fullHeight = 1078, compactHeight = 1078 - 338;
+
+    /** Prism Live, disposition PAYSAGE : les mêmes cadres sur trois rangées larges au lieu de cinq
+        (l'image en haut à gauche, IMAGES / CLIPS à côté...). Sur un écran large (portable 16:9), l'interface
+        est bien moins réduite. Taille au moins wideWidth x wideHeight : la place en plus agrandit l'image.
+        La VUE LIVE garde sa disposition (elle n'a déjà que trois rangées). */
+    void setWideLayout (bool shouldBeWide, int width = wideWidth, int height = wideHeight);
+    bool isWideLayout() const noexcept { return wide; }
+    static constexpr int classicWidth = 1280, wideWidth = 1650, wideHeight = 786;
+
     bool isInterestedInFileDrag (const juce::StringArray& files) override;
     void filesDropped (const juce::StringArray& files, int x, int y) override;
     void fileDragEnter (const juce::StringArray&, int, int) override { dragHover = true; repaint(); }
@@ -120,9 +165,14 @@ private:
     void openStage();
     void closeStage();
     void refreshScreens();
+    /** Projecteur débranché pendant le plein écran : l'image est retirée (sinon Windows la ramène sur
+        l'écran du portable, par-dessus tout) ; elle repart sur le projecteur quand il revient. */
+    void watchStageScreen();
 
     void chooseFolder();
     void showFeedback (const juce::String& text);
+    void showStageOptions();
+    void updateStageOptionsButton();
     void toggleRecording();
     void chooseVideoFile();
     void updateVideoPanel();
@@ -138,7 +188,15 @@ private:
     juce::ComboBox screenBox;
     juce::Label screenLabel, nowLabel;
     juce::TextButton stageButton { "PLEIN ECRAN" };
+    juce::TextButton stageOptionsButton { "AUTO" }; // qualité et fenêtre du plein écran
     std::unique_ptr<StageWindow> stage;
+    bool compact = false;
+    bool wide = false; // disposition PAYSAGE (Prism Live)
+    int wideW = wideWidth, wideH = wideHeight;
+    void applyLayoutSize();
+    juce::Array<juce::Component::SafePointer<juce::Component>> compactHidden; // cachés par la VUE LIVE
+    juce::Rectangle<int> stageArea; // écran du plein écran
+    bool stageLost = false;          // plein écran retiré parce que son écran a disparu
 
     // Images
     ImageStrip strip;
@@ -189,6 +247,7 @@ private:
     ravie::ui::Toggle textOverToggle;
     juce::ComboBox lineBox;
     ravie::ui::Choice bounceChoice; // BOUNCE : logo, texte ou image qui rebondit
+    ravie::ui::Choice laserFigChoice; // LASERS : figure choisie ou AUTO
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> lineAttachment;
 
     // Looks (+ banque affichée) et aperçu du look suivant (Prism Live)
@@ -198,6 +257,10 @@ private:
     juce::Label previewLabel;
     ravie::ui::Choice transitionChoice;
     juce::TextButton lookOffButton { "OFF" }, lookEditButton { "EDITER" };
+    // LOOKS AUTO (Prism Live) : les looks s'enchaînent tout seuls toutes les N mesures et au drop
+    juce::TextButton autoLooksButton { "LOOKS AUTO" };
+    juce::ComboBox autoLooksBox;
+    int seenAutoLooksStops = 0;
     juce::Label lookHelp;
 
     // Vidéo
@@ -208,6 +271,10 @@ private:
     juce::Label keysLabel;
     juce::String feedbackText;
     double feedbackUntil = 0.0;
+    // Prism Live : images par seconde affichées (dans nowLabel)
+    const StageWindow* fpsStage = nullptr;
+    int fpsFrames = 0, fpsShown = -1;
+    double fpsTime = 0.0;
     bool focusTaken = false;
 
     juce::Rectangle<int> viewPanel, scenePanel, reactPanel, stagePanel, meterPanel, imagesPanel, imageFxPanel, textPanel, keysPanel, looksPanel, videoPanel;

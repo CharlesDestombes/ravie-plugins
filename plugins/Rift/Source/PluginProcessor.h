@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/dsp/SafetyLimiter.h>
@@ -31,7 +32,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 30.0; } // BLOOM : queues jusqu'à 40 s
+    double getTailLengthSeconds() const override { return 40.0; } // BLOOM : queues jusqu'à 40 s
 
     // Réglages d'usine (ambiances) : aussi visibles comme « programmes » dans l'hôte
     int getNumPrograms() override { return (int) factoryPresets().size(); }
@@ -51,6 +52,7 @@ public:
     static const juce::StringArray rateChoices, delayChoices, scaleChoices;
 
     juce::AudioProcessorValueTreeState apvts;
+    bool bloomIdle = false;
 
     // --- Données pour l'affichage du nuage (écrites par l'audio, lues par l'UI) ---
     static constexpr int numPeakBins = 512;
@@ -135,7 +137,7 @@ private:
     int numHeld = 0;
     bool pedalFreeze = false, frozen = false;
     double lastFreezeGrid = -1.0e9;
-    float duckEnv = 0.0f;
+    ravie::dsp::DuckFollower duckFollower;
 
     juce::SmoothedValue<float> mixSmooth, outputSmooth, cloudSmooth, delayMixSmooth, reverbMixSmooth, feedbackSmooth, bloomSmooth;
 

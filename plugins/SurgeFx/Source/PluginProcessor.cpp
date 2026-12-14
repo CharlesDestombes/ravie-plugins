@@ -102,6 +102,7 @@ bool SurgeFxAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) 
 void SurgeFxAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     sampleRate = sr;
+    resoS = -1.0f;
     for (auto& f : hp)
         f.reset();
     reverb.setSampleRate (sr);
@@ -158,8 +159,14 @@ void SurgeFxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
     const int skip = (int) get ("skip");
     const int everyN = everyValues[juce::jlimit (0, 2, (int) get ("everyn"))];
     const bool armed = get ("armed") > 0.5f;
-    const float curve = get ("curve"), hpTo = get ("hpto"), reso = get ("hpreso");
-    const float wash = get ("wash"), chop = get ("chop");
+    const float curve = get ("curve"), hpTo = get ("hpto"), resoTarget = get ("hpreso");
+    const float washTarget = get ("wash"), chopTarget = get ("chop");
+    // HP RESO, WASH et CHOP glissent (≈ 10 ms) : plus de clics quand on les automatise
+    const float paramSlew = 1.0f - std::exp (-1.0f / (0.01f * (float) sampleRate));
+    if (resoS < 0.0f)
+    {
+        resoS = resoTarget; washS = washTarget; chopS = chopTarget;
+    }
     const double gap = juce::jmin (gapBeats ((int) get ("gap")), riseBeats * 0.5);
     mixSmooth.setTargetValue (get ("mix"));
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (get ("output")));
@@ -199,6 +206,10 @@ void SurgeFxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce
 
         for (int j = 0; j < n; ++j)
         {
+            resoS += (resoTarget - resoS) * paramSlew;
+            washS += (washTarget - washS) * paramSlew;
+            chopS += (chopTarget - chopS) * paramSlew;
+            const float reso = resoS, wash = washS, chop = chopS;
             const int i = start + j;
             for (; midiIt != midi.cend() && (*midiIt).samplePosition <= i; ++midiIt)
                 handleMidi ((*midiIt).getMessage());

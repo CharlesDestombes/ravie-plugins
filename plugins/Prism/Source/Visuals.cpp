@@ -494,7 +494,7 @@ void VisualView::paint (juce::Graphics& g)
     {
         g.setColour (juce::Colour (0xffb54dff));
         g.setFont (juce::FontOptions (juce::Font::getDefaultMonospacedFontName(), 18.0f, juce::Font::bold));
-        g.drawText ("PRISM EST SUR L'AUTRE ECRAN  //  ECHAP POUR REVENIR", getLocalBounds(), juce::Justification::centred);
+        g.drawText (juce::String (juce::CharPointer_UTF8 ("PRISM EST SUR L'AUTRE ÉCRAN  //  ÉCHAP POUR REVENIR")), getLocalBounds(), juce::Justification::centred);
     }
 }
 
@@ -624,6 +624,7 @@ void VisualView::newOpenGLContextCreated()
     logoTexture.loadImage (logoImage);
     bounceLogoTexture.loadImage (bounceLogoImage);
     glTextVersion = -1;
+    swapIntervalSet = -1;
 
     const float quad[] = { -1.0f, -1.0f, 1.0f, -1.0f, -1.0f, 1.0f, 1.0f, 1.0f };
     glGenBuffers (1, &quadBuffer);
@@ -702,6 +703,18 @@ void VisualView::updateLasers (double now)
 {
     const bool calm = lastKickTime <= 0.0 || now - lastKickTime > 1.6;
     const auto phrase = (long long) std::floor (drive.beats / 16.0);
+    // FIGURE choisie (panneau du texte, mémorisée dans les looks) : elle reste ; le drop change seulement la couleur
+    if (const int fig = juce::roundToInt (param ("laserfig")); fig >= 1 && fig <= 5)
+    {
+        laserPattern = fig - 1;
+        if (dropCount != laserDropsSeen)
+        {
+            laserDropsSeen = dropCount;
+            laserAlt = 1.0f - laserAlt;
+        }
+        laserPhrase = phrase;
+        return;
+    }
     if (dropCount != laserDropsSeen)
     {
         laserDropsSeen = dropCount;
@@ -842,6 +855,20 @@ void VisualView::updateMosaic (float speedParam)
     mosaicTilesShown.store (mosaicTiles);
 }
 
+// Mipmaps : versions réduites précalculées par la carte graphique ; une photo affichée plus petite que sa taille
+// (mosaïque, logo qui rebondit) reste lisse au lieu de scintiller et de crénelé
+static void enableMipmaps (juce::OpenGLTexture& tex)
+{
+    using namespace juce::gl;
+    if (glGenerateMipmap == nullptr)
+        return;
+    tex.bind();
+    glGenerateMipmap (GL_TEXTURE_2D);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    tex.unbind();
+}
+
 VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismImage>& img)
 {
     if (img == nullptr)
@@ -851,6 +878,8 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
     {
         g.texture = std::make_unique<juce::OpenGLTexture>();
         g.texture->loadImage (img->image);
+        if (img->clip == nullptr)
+            enableMipmaps (*g.texture); // photo : nette aussi en petit (vignettes MOSAIC, BOUNCE, KALEIDO)
         g.aspect = (float) img->image.getWidth() / (float) juce::jmax (1, img->image.getHeight());
         g.seenCut = clipCuts;
         g.seenRestart = clipRestarts;
@@ -888,17 +917,57 @@ VisualView::GpuImage* VisualView::textureFor (const std::shared_ptr<const PrismI
         if (frame != g.frame)
         {
             const double t0 = juce::Time::getMillisecondCounterHiRes();
-            auto image = clip.decode (frame);
+            juce::Image image;
+            if (g.prefetch != nullptr)
+            {
+                const juce::ScopedLock sl (g.prefetch->lock);
+                if (g.prefetch->frame == frame)
+                {
+                    image = g.prefetch->image; // déjà prête
+                    g.prefetch->image = {};
+                    g.prefetch->frame = -1;
+                }
+            }
+            if (! image.isValid())
+                image = clip.decode (frame); // saut (coupe, drop) ou décodage d'avance pas fini : tout de suite
             if (image.isValid())
             {
                 g.texture->loadImage (image);
                 g.frame = frame;
             }
             clipDecodeMs.store (juce::Time::getMillisecondCounterHiRes() - t0);
+            prefetchClipFrame (g, img);
         }
         clipFrameShown.store (g.frame);
     }
     return &g;
+}
+
+void VisualView::prefetchClipFrame (GpuImage& g, const std::shared_ptr<const PrismImage>& img)
+{
+    if (img == nullptr || img->clip == nullptr || img->clip->numFrames() < 2)
+        return;
+    if (g.prefetch == nullptr)
+        g.prefetch = std::make_shared<GpuImage::Prefetch>();
+    // L'image d'après dans le sens de lecture (BOUNCE et vitesses négatives : en arrière)
+    const int n = img->clip->numFrames();
+    const int next = ((g.frame + (clipStep < 0.0 ? -1 : 1)) % n + n) % n;
+    auto pf = g.prefetch;
+    {
+        const juce::ScopedLock sl (pf->lock);
+        if (pf->busy || pf->frame == next)
+            return;
+        pf->busy = true;
+    }
+    // Le travail garde le clip et la place du résultat en vie (shared_ptr) : rien ne pointe vers la vue
+    clipDecoder.addJob ([pf, img, next]
+    {
+        auto image = img->clip->decode (next);
+        const juce::ScopedLock sl (pf->lock);
+        pf->image = image;
+        pf->frame = image.isValid() ? next : -1;
+        pf->busy = false;
+    });
 }
 
 void VisualView::updateCamera()
@@ -1139,6 +1208,7 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
     b.lastBeats = drive.beats;
     const float dist = (float) dBeats * 0.24f * speed * (1.0f + 1.4f * drive.move);
     const float len = std::sqrt (b.vx * b.vx + b.vy * b.vy);
+    const float stepX = std::abs (b.vx / len * dist), stepY = std::abs (b.vy / len * dist);
     b.x += b.vx / len * dist;
     b.y += b.vy / len * dist;
 
@@ -1157,8 +1227,10 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
         return false;
     };
     const bool hitX = reflect (b.x, b.vx, lx), hitY = reflect (b.y, b.vy, ly);
+    // Coin : l'autre bord est touché à la même image ou à moins d'un pas de là. La marge grandit avec le pas,
+    // sinon, quand l'image saccade (gros pas par image), les deux bords tombent sur deux images et le coin est raté
     constexpr float near = 0.035f;
-    const bool corner = (hitX && (hitY || std::abs (b.y) > ly - near)) || (hitY && std::abs (b.x) > lx - near);
+    const bool corner = (hitX && (hitY || std::abs (b.y) > ly - near - stepY)) || (hitY && std::abs (b.x) > lx - near - stepX);
 
     if ((hitX || hitY) && ! (corner && b.cornerAge < 0.4f)) // le 2e bord d'un coin ne compte pas pour un 2e rebond
     {
@@ -1187,7 +1259,10 @@ void VisualView::updateBounce (float dt, float aspect, float halfW, float halfH,
             }
         }
         else if (b.aiming && hitX == b.aimAxisX)
-            b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaiera
+        {
+            b.aiming = false; // le coin visé est raté (taille changée en route) : on réessaie dès ce rebond
+            b.aimCorner = true;
+        }
         // Viser un coin : seulement au drop (sinon la trajectoire, qui passe par les coins, se répète)
         if (! corner && ! b.aiming && b.aimCorner)
         {
@@ -1369,9 +1444,35 @@ void VisualView::renderOpenGL()
         return;
     }
 
+    // Synchro écran : seulement pour la vue principale (plein écran ou fenêtre). Toutes les vues OpenGL
+    // de l'appli sont dessinées l'une après l'autre par le même fil : si l'aperçu attendait lui aussi le
+    // rafraîchissement de l'écran, chacune de ses images retarderait le plein écran (moins de 60 i/s).
+    if (const int wanted = isPreview ? 0 : 1; wanted != swapIntervalSet)
+    {
+        context.setSwapInterval (wanted);
+        swapIntervalSet = wanted;
+    }
+
+    if (! isPreview)
+    {
+        // Moins de 4 ms entre deux images, 30 fois de suite : aucun écran ne va si vite (240 Hz au plus),
+        // la synchro écran est ignorée. On attend alors pour rester à 60 images par seconde.
+        const double startMs = juce::Time::getMillisecondCounterHiRes();
+        if (lastRenderStartMs > 0.0)
+        {
+            const double interval = startMs - lastRenderStartMs;
+            fastFrames = interval < 4.0 ? fastFrames + 1 : 0;
+            noVsync = noVsync || fastFrames >= 30;
+            if (noVsync && 1000.0 / 60.0 - interval > 1.0)
+                juce::Thread::sleep ((int) (1000.0 / 60.0 - interval));
+        }
+        lastRenderStartMs = juce::Time::getMillisecondCounterHiRes();
+    }
+
     const double now = juce::Time::getMillisecondCounterHiRes() * 0.001;
     const float dt = lastFrame > 0.0 ? (float) juce::jlimit (0.0, 0.1, now - lastFrame) : 1.0f / 60.0f;
     lastFrame = now;
+    // Taille de l'écran en vrais pixels (à 125 % de mise à l'échelle Windows, 1536 x 864 « points » = 1920 x 1080)
     const float scale = (float) context.getRenderingScale();
     const int w = juce::jmax (16, juce::roundToInt (scale * (float) getWidth()));
     const int h = juce::jmax (16, juce::roundToInt (scale * (float) getHeight()));
@@ -1381,9 +1482,78 @@ void VisualView::renderOpenGL()
         previewLookNow = hover > 0 ? hover : processor.nextLook();
         previewShown.store (previewLookNow);
     }
-    renderFrame (w, h, now, dt, nullptr);
+    // Plein écran : l'image peut être calculée plus petite puis agrandie (PC portable : 1920 x 1080 coûte
+    // environ 5 fois plus cher que la vue dans la fenêtre)
+    const float factor = mappingOutput && ! isPreview ? stageRenderFactor (w, h, lastRenderStartMs) : 1.0f;
+    renderPercent.store (juce::roundToInt (factor * 100.0f));
+    const int iw = factor < 0.999f ? juce::jmax (16, juce::roundToInt ((float) w * factor)) : w;
+    const int ih = factor < 0.999f ? juce::jmax (16, juce::roundToInt ((float) h * factor)) : h;
+    renderFrame (iw, ih, now, dt, nullptr, w, h);
     if (! isPreview) // l'aperçu n'est jamais envoyé en Spout
         updateFrameSink (w, h);
+}
+
+float VisualView::stageRenderFactor (int outW, int outH, double frameStartMs)
+{
+    switch (processor.stageQuality.load())
+    {
+        case 1: return 1.0f;
+        case 2: return 0.75f;
+        case 3: return 0.5f;
+        default: break;
+    }
+    // AUTO
+    static constexpr float levels[] = { 1.0f, 0.85f, 0.7f, 0.6f, 0.5f };
+    constexpr int numLevels = (int) std::size (levels);
+    if (autoLevel < 0) // reprend le cran trouvé à la dernière ouverture du plein écran
+        autoLevel = juce::jlimit (0, numLevels - 1, processor.stageAutoLevel.load());
+    if (autoWindowStart <= 0.0 || frameStartMs < autoWindowStart)
+    {
+        autoWindowStart = frameStartMs;
+        autoWindowFrames = 0;
+    }
+    else
+        ++autoWindowFrames;
+    if (const double elapsed = frameStartMs - autoWindowStart; elapsed >= 1000.0)
+    {
+        const double fps = autoWindowFrames * 1000.0 / elapsed;
+        autoWindowStart = frameStartMs;
+        autoWindowFrames = 0;
+        if (fps < 48.0)
+        {
+            autoGood = 0;
+            if (autoProbe > 0) // on vient de monter d'un cran et ça rame : on redescend pour de bon
+            {
+                autoLevel = juce::jmin (numLevels - 1, autoLevel + 1);
+                autoFloor = autoLevel;
+                autoProbe = 0;
+                autoSlow = 0;
+            }
+            else if (++autoSlow >= 2 && autoLevel < numLevels - 1)
+            {
+                ++autoLevel;
+                autoSlow = 0;
+            }
+        }
+        else
+        {
+            autoSlow = 0;
+            autoProbe = juce::jmax (0, autoProbe - 1);
+            if (fps >= 56.0 && ++autoGood >= 20 && autoLevel > autoFloor)
+            {
+                --autoLevel;
+                autoGood = 0;
+                autoProbe = 3;
+            }
+        }
+        processor.stageAutoLevel.store (autoLevel);
+    }
+    float factor = levels[autoLevel];
+    // Jamais plus que l'équivalent de 1920 x 1080 en AUTO (vidéoprojecteur 4K : l'image serait 4 fois plus chère)
+    const double pixels = (double) outW * (double) outH;
+    if (pixels * factor * factor > 1920.0 * 1080.0)
+        factor = (float) std::sqrt (1920.0 * 1080.0 / pixels);
+    return factor;
 }
 
 std::function<std::unique_ptr<FrameSink>()>& VisualView::frameSinkFactory()
@@ -1611,8 +1781,11 @@ void VisualView::drawTransition (int w, int h)
     drawQuad (*transitionProg);
 }
 
-void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target)
+void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFrameBuffer* target, int outW, int outH)
 {
+    // Taille du dernier passage : celle de l'écran (vers l'écran), sinon celle du calcul
+    const int ow = target == nullptr && outW > 0 ? outW : w;
+    const int oh = target == nullptr && outH > 0 ? outH : h;
     ++frameCounter;
     updateDrive (now, dt);
     updateImageChoice (now);
@@ -1853,7 +2026,10 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         f1 (*lasersProg, "uBeat", (float) std::fmod (drive.beats * rate, 1024.0));
         // Les figures changent à la phrase (16 temps) : extinction d'un demi-temps de part et d'autre
         const float inPhrase = (float) std::fmod (juce::jmax (0.0, drive.beats), 16.0);
-        const float env = juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
+        // (figure choisie : pas d'extinction, elle ne change pas)
+        const float env = juce::roundToInt (param ("laserfig")) >= 1
+                              ? 1.0f
+                              : juce::jlimit (0.0f, 1.0f, inPhrase / 0.5f) * juce::jlimit (0.0f, 1.0f, (16.0f - inPhrase) / 0.5f);
         f1 (*lasersProg, "uPattern", (float) laserPattern);
         f1 (*lasersProg, "uEnv", juce::jmax (env, drive.dropFx));
         f1 (*lasersProg, "uCalm", laserCalm);
@@ -2166,12 +2342,12 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
     // 3. Post-traitement vers l'écran (ou vers l'image exportée)
     if (target != nullptr)
         target->makeCurrentRenderingTarget();
-    glViewport (0, 0, w, h);
+    glViewport (0, 0, ow, oh); // (image agrandie en douceur si elle a été calculée plus petite)
     postProg->use();
     glActiveTexture (GL_TEXTURE0);
     glBindTexture (GL_TEXTURE_2D, fbo[(size_t) current].getTextureID());
     juce::OpenGLShaderProgram::Uniform (*postProg, "uTex").set (0);
-    juce::OpenGLShaderProgram::Uniform (*postProg, "uRes").set ((float) w, (float) h);
+    juce::OpenGLShaderProgram::Uniform (*postProg, "uRes").set ((float) ow, (float) oh); // grain, lignes d'écran : à la taille de l'écran
     // LASERS : image « propre » (pas de franges de couleur ni de lignes d'écran sur des faisceaux d'un pixel,
     // pas d'arc-en-ciel MULTI en travers des faisceaux, flash du kick discret)
     const bool clean = scene == lasers;
@@ -2221,14 +2397,14 @@ void VisualView::renderFrame (int w, int h, double now, float dt, juce::OpenGLFr
         const juce::ScopedLock sl (captureLock);
         if (captureFile != juce::File())
         {
-            juce::HeapBlock<uint8_t> pixels ((size_t) (w * h * 4));
-            glReadPixels (0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
-            juce::Image img (juce::Image::RGB, w, h, false);
+            juce::HeapBlock<uint8_t> pixels ((size_t) (ow * oh * 4));
+            glReadPixels (0, 0, ow, oh, GL_RGBA, GL_UNSIGNED_BYTE, pixels.get());
+            juce::Image img (juce::Image::RGB, ow, oh, false);
             juce::Image::BitmapData bd (img, juce::Image::BitmapData::writeOnly);
-            for (int y = 0; y < h; ++y)
-                for (int x = 0; x < w; ++x)
+            for (int y = 0; y < oh; ++y)
+                for (int x = 0; x < ow; ++x)
                 {
-                    const uint8_t* px = pixels.get() + ((h - 1 - y) * w + x) * 4;
+                    const uint8_t* px = pixels.get() + ((oh - 1 - y) * ow + x) * 4;
                     bd.setPixelColour (x, y, juce::Colour (px[0], px[1], px[2]));
                 }
             captureFile.deleteFile();

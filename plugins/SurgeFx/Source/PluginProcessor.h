@@ -54,6 +54,7 @@ public:
     static double gapBeats (int index) noexcept;
 
     juce::AudioProcessorValueTreeState apvts;
+    float resoS = -1.0f, washS = 0.0f, chopS = 0.0f; // -1 = à initialiser au premier bloc
     std::atomic<int> presetIndex { -1 };
 
     // --- Affichage ---

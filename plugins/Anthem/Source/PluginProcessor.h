@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ravie/dsp/SafetyLimiter.h>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
@@ -16,7 +18,7 @@ class AnthemAudioProcessor : public juce::AudioProcessor, private juce::AsyncUpd
 {
 public:
     AnthemAudioProcessor();
-    ~AnthemAudioProcessor() override = default;
+    ~AnthemAudioProcessor() override;
 
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override {}
@@ -30,7 +32,7 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return true; }
     bool isMidiEffect() const override { return false; }
-    double getTailLengthSeconds() const override { return 4.0; }
+    double getTailLengthSeconds() const override { return 60.0; } // delay + réverbe : à fond, ~1 dB/s de décroissance
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram (int) override {}
@@ -45,6 +47,7 @@ public:
     std::atomic<int> presetIndex { -1 };
 
     juce::AudioProcessorValueTreeState apvts;
+    ravie::dsp::SafetyLimiter limiter;
 
     // Grille CUSTOM (8 degrés modifiables dans l'interface)
     std::array<std::atomic<int>, 8> customDegrees {};
@@ -67,6 +70,7 @@ public:
     juce::File exportMidiClip();
 
 private:
+    juce::MidiBuffer midiOut;
     struct ActiveNote
     {
         int note;

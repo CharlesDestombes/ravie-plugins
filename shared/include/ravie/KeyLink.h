@@ -61,7 +61,10 @@ struct Key
 /** Publie la tonalité (appelable depuis le thread audio : une seule écriture atomique). */
 void publish (int root, int scale) noexcept;
 
-/** Dernière tonalité publiée par un plugin (valid = false si personne n'a rien publié). */
+/** Efface la tonalité publiée (Anthem retiré). */
+void clear() noexcept;
+
+/** Dernière tonalité publiée par un plugin (valid = false si personne n'a rien publié depuis 3 s). */
 Key current() noexcept;
 
 /** Ramène une note MIDI sur la note de la gamme la plus proche (égalité : vers le bas). */

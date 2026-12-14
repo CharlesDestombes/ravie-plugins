@@ -6,8 +6,11 @@
 #include <ravie/ui/FactoryPresets.h>
 
 #include "VideoDecoder.h"
+#include "ImageLoading.h"
 
 #include <cstring>
+
+using ravie::ui::operator""_fr;
 
 juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createParameterLayout()
 {
@@ -20,7 +23,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
                                                            AudioParameterFloatAttributes().withStringFromValueFunction (pct)));
     };
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "scene", 1 }, "Scene", StringArray { "TUNNEL", "PARTICLES", "KALEIDO", "SCOPE", "TERRAIN", "LASERS", "GLITCH", "IMAGE", "RETRO", "TEXT", "FRACTAL", "BOUNCE", "RUBANS", "FAISCEAUX", "AUTO" }, autoScene));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 BARS", "8 BARS", "16 BARS", "32 BARS", "ON DROP" }, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "autobars", 1 }, "Auto Every", StringArray { "4 MESURES", "8 MESURES", "16 MESURES", "32 MESURES", "AU DROP" }, 1));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "palette", 1 }, "Palette",
                                                         StringArray { "RAVIE", "ACID", "ICE", "FIRE", "TOXIC", "MONO", "MULTI" }, 0));
     number ("sens", "Sensitivity", 0.5f);
@@ -33,8 +36,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfx", 1 }, "Image FX",
                                                         StringArray { "PULSE", "LIQUID", "KALEIDO", "GLITCH", "HALFTONE", "MIX", "MOSAIC" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgchange", 1 }, "Image Change",
-                                                        StringArray { "4 BARS", "8 BARS", "16 BARS", "ON DROP" }, 1));
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfit", 1 }, "Image Fit", StringArray { "COVER", "FIT" }, 0));
+                                                        StringArray { "4 MESURES", "8 MESURES", "16 MESURES", "AU DROP" }, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfit", 1 }, "Image Fit", StringArray { "REMPLIR", "ENTIER" }, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "overlay", 1 }, "Overlay", false));
     number ("ovsize", "Overlay Size", 0.35f);
     number ("ovopacity", "Overlay Opacity", 0.85f);
@@ -59,34 +62,37 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     number ("bands", "Band FX", 0.4f);
     // v7 : MOSAIC (effet d'image n° 6) : l'image répétée en grille de vignettes
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mosgrid", 1 }, "Mosaic Grid",
-                                                        StringArray { "BEAT", "2x2", "3x3", "4x4", "6x6", "8x8" }, 0));
+                                                        StringArray { "TEMPS", "2x2", "3x3", "4x4", "6x6", "8x8" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mosmove", 1 }, "Mosaic Move",
-                                                        StringArray { "STILL", "SCROLL", "SPIN", "WAVE" }, 1));
+                                                        StringArray { "FIXE", "DÉFILE"_fr, "TOURNE", "VAGUE" }, 1));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "mosmirror", 1 }, "Mosaic Mirror", false));
     // v8 : clips vidéo du dossier (vitesse, coupes au rythme), teinte de la palette, mélange du calque
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "clipspeed", 1 }, "Clip Speed",
-                                                        StringArray { "TEMPO", "1X", "1/2X", "2X", "BOUNCE" }, 0));
+                                                        StringArray { "TEMPO", "1X", "1/2X", "2X", "REBOND" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "clipcut", 1 }, "Clip Cut",
-                                                        StringArray { "OFF", "KICK", "BEAT", "BAR", "4 BARS" }, 0));
+                                                        StringArray { "OFF", "KICK", "TEMPS", "MESURE", "4 MESURES" }, 0));
     number ("tint", "Palette Tint", 0.0f);
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "camera", 1 }, "Live Camera", false));
     // BOUNCE : ce qui rebondit (le logo, le texte en cours, l'image en cours)
-    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bouncesrc", 1 }, "Bounce Source", StringArray { "LOGO", "TEXT", "IMAGE" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bouncesrc", 1 }, "Bounce Source", StringArray { "LOGO", "TEXTE", "IMAGE" }, 0));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ovblend", 1 }, "Overlay Blend",
-                                                        StringArray { "BOX", "SCREEN", "MASK" }, 0));
+                                                        StringArray { "CADRE", "ÉCRAN"_fr, "MASQUE" }, 0));
     // v9 : COULEUR des images et clips (saturation, contraste, effet)
     number ("csat", "Colour Saturation", 0.5f);
     number ("ccontrast", "Colour Contrast", 0.5f);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "cfx", 1 }, "Colour FX",
-                                                        StringArray { "OFF", "N&B", "SEPIA", "NEGATIF", "DUOTONE" }, 0));
+                                                        StringArray { "OFF", "N&B", "SÉPIA"_fr, "NÉGATIF"_fr, "DUOTONE" }, 0));
     number ("blur", "Blur", 0.0f);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "blurmode", 1 }, "Blur Mode",
-                                                        StringArray { "MOTION", "KICK", "BASS" }, 0));
+                                                        StringArray { "MOUVEMENT", "KICK", "BASSE" }, 0));
     // 16 looks en 2 banques (LOOK garde OFF + 1..8 : les automations faites avec 8 looks restent bonnes)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "lookbank", 1 }, "Look Bank", StringArray { "A (1-8)", "B (9-16)" }, 0));
     // Passage d'un look / d'une scène à l'autre : coupe nette, fondus calés sur le tempo, volet, iris, éclair blanc
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "transition", 1 }, "Transition",
-                                                        StringArray { "CUT", "FADE BEAT", "FADE BAR", "WIPE", "IRIS", "FLASH" }, 1));
+                                                        StringArray { "COUPE", "FONDU TEMPS", "FONDU MESURE", "VOLET", "IRIS", "FLASH" }, 1));
+    // Scène LASERS : figure choisie (AUTO = change à chaque phrase de 16 temps et au drop)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "laserfig", 1 }, "Laser Figure",
+                                                        StringArray { "AUTO", "ÉVENTAIL"_fr, "4 TÊTES"_fr, "CROISEMENT", "NAPPE", "TUNNEL" }, 0));
     return layout;
 }
 
@@ -95,7 +101,7 @@ const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProc
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
     "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc",
-    "transition"
+    "transition", "laserfig"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -134,6 +140,10 @@ void PrismAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     analyzer.prepare (sampleRate);
     tempoDetector.prepare (sampleRate);
+    tempoFollower.reset();
+    analysisFollower.reset();
+    analysisPpq = 0.0;
+    analysisBpm = 120.0;
     currentSampleRate.store (sampleRate);
 }
 
@@ -189,7 +199,14 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const int n = buffer.getNumSamples();
     const float* left = buffer.getReadPointer (0);
     const float* right = buffer.getNumChannels() > 1 ? buffer.getReadPointer (1) : nullptr;
+    // Grille des temps pour reconnaître le kick : position prévue à la fin du bloc précédent (hôte en
+    // lecture, Link, ou tempo détecté calé ; en MANUEL / TAP, grille d'analyse sur le tempo détecté)
+    analyzer.setBeatGrid (gridNextPpq, gridNextBpm, gridNextValid);
+    const auto kicksBefore = features.kickCount.load (std::memory_order_relaxed);
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
+    // Les kicks reconnus aident la détection du tempo à savoir où tombe le temps
+    for (auto k = kicksBefore; k != features.kickCount.load (std::memory_order_relaxed); ++k)
+        tempoDetector.noteKick();
 
     int w = ringWrite.load (std::memory_order_relaxed);
     for (int i = 0; i < n; ++i)
@@ -210,8 +227,39 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         if (peak > inputPeak.load (std::memory_order_relaxed))
             inputPeak.store (peak, std::memory_order_relaxed);
 
+        // Enregistrement de l'entrée (RÉGLAGES > SON > ENREGISTRER 30 S) : copie dans un tampon déjà prêt
+        if (captureState.load (std::memory_order_acquire) == captureRecording)
+        {
+            const int done = captureWritten.load (std::memory_order_relaxed);
+            const bool stop = captureStop.load (std::memory_order_relaxed);
+            const int m = stop ? 0 : juce::jmin (n, captureLength - done);
+            for (int i = 0; i < m; ++i)
+            {
+                captureL[(size_t) (done + i)] = left[i];
+                captureR[(size_t) (done + i)] = right != nullptr ? right[i] : left[i];
+            }
+            captureWritten.store (done + m, std::memory_order_release);
+            if (stop || done + m >= captureLength)
+                captureState.store (captureFinished, std::memory_order_release);
+        }
+
         double ppq = 0.0, bpm = 120.0;
         runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        // Filet de sécurité : la musique joue à plein mais aucun kick n'est reconnu. Plutôt que des
+        // lumières figées, chaque temps de l'horloge compte comme un kick (si l'horloge est sûre :
+        // tempo à la main, Link, ou tempo détecté calé).
+        {
+            const int src = liveSource.load (std::memory_order_relaxed);
+            const bool clockSure = src != sourceAudio || linkActive.load (std::memory_order_relaxed) || detectedLocked.load (std::memory_order_relaxed);
+            const bool fallback = clockSure && analyzer.kicksMissing();
+            beatFallback.store (fallback, std::memory_order_relaxed);
+            if (fallback && std::floor (ppq + n / currentSampleRate.load() * bpm / 60.0) > std::floor (ppq))
+            {
+                features.kickStrength.store (0.7f, std::memory_order_relaxed);
+                features.kickCount.fetch_add (1, std::memory_order_release);
+            }
+        }
+        lastBlockMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
         host.playing = true;
         host.bpm = bpm;
         host.ppq = ppq;
@@ -222,6 +270,17 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     hostBpm.store (host.bpm);
     hostPlaying.store (host.playing);
     hostPpqEnd.store (host.playing ? host.ppq + n / currentSampleRate.load() * host.bpm / 60.0 : host.ppq);
+    gridNextPpq = hostPpqEnd.load (std::memory_order_relaxed);
+    gridNextBpm = host.bpm;
+    gridNextValid = host.playing
+                    && (! isLive() || linkActive.load (std::memory_order_relaxed)
+                        || (liveSource.load (std::memory_order_relaxed) == sourceAudio && detectedLocked.load (std::memory_order_relaxed)));
+    if (isLive() && ! gridNextValid && analysisFollower.locked)
+    {
+        gridNextPpq = analysisPpq;
+        gridNextBpm = analysisBpm;
+        gridNextValid = true;
+    }
     if (! fixedClock)
         hostStampMs.store (juce::Time::getMillisecondCounterHiRes());
 
@@ -271,7 +330,9 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
     const bool detected = dropDetector.process (ppq, features.kickCount.load (std::memory_order_acquire), features.level.load());
     dropState.store ((int) dropDetector.state, std::memory_order_relaxed);
     const bool manual = dropRequest.exchange (false);
-    if (manual || (detected && dropEnabled.load()))
+    const bool dropped = manual || (detected && dropEnabled.load());
+    bool dropLookStarted = false;
+    if (dropped)
     {
         // Le drop est le temps 1 (Link donne déjà les mesures)
         if (dropRealign.load() && liveSource.load() != sourceLink)
@@ -288,19 +349,130 @@ void PrismAudioProcessor::runDropCues (double ppq, int numSamples) noexcept
             const int current = selectedSlot();
             if (current != look)
                 lookBeforeDrop = current;
-            selectLook (look);
+            selectLookInternal (look);
             dropLookShown = look;
             dropLookEnd = ppq + 4.0 * juce::jlimit (1, 64, dropBars.load());
+            dropLookStarted = true;
         }
     }
-    // Fin du look du drop : retour au look d'avant, sauf si on en a choisi un autre entre-temps
-    if (dropLookEnd >= 0.0 && ppq >= dropLookEnd)
+    // Fin du look du drop : retour au look d'avant (avec LOOKS AUTO : le look qui suit celui d'avant),
+    // sauf si on en a choisi un autre entre-temps
+    if (! dropLookStarted && dropLookEnd >= 0.0 && ppq >= dropLookEnd)
     {
         if (selectedSlot() == dropLookShown && lookBeforeDrop >= 0)
-            selectLook (lookBeforeDrop);
+        {
+            if (autoLooks.load() && autoLooksRunning)
+                autoLooksAdvance (lookBeforeDrop, ppq);
+            else
+                selectLookInternal (lookBeforeDrop);
+        }
         dropLookEnd = -1.0;
         lookBeforeDrop = -1;
     }
+    runAutoLooks (ppq, dropped && ! dropLookStarted);
+}
+
+//==============================================================================
+// LOOKS AUTO : look rempli suivant toutes les N mesures (calé sur les mesures) et au drop
+int PrismAudioProcessor::nextFilledLook (int from) const noexcept
+{
+    from = juce::jlimit (0, numLooks, from);
+    for (int i = 1; i <= numLooks; ++i)
+    {
+        const int slot = ((from - 1 + i + numLooks) % numLooks) + 1;
+        if (hasLook (slot))
+            return slot;
+    }
+    return 0;
+}
+
+void PrismAudioProcessor::autoLooksAdvance (int from, double ppq) noexcept
+{
+    const int next = nextFilledLook (from);
+    if (next > 0 && next != selectedSlot())
+        selectLookInternal (next);
+    autoLooksExpected = selectedSlot();
+    autoLooksDue.store (autoLooksGrid (ppq, true));
+}
+
+double PrismAudioProcessor::autoLooksGrid (double ppq, bool justChanged) const noexcept
+{
+    // Même grille que AUTO des scènes (blocs de N mesures comptés depuis le début) : looks et scènes changent
+    // sur les mêmes mesures. Juste après un changement (drop, mise en marche), un look reste au moins N/2 mesures.
+    const int bars = autoLooksBars.load();
+    if (bars <= 0)
+        return -1.0;
+    const double len = 4.0 * bars;
+    double due = (std::floor (ppq / len + 1.0e-6) + 1.0) * len;
+    if (justChanged && due - ppq < len * 0.5)
+        due += len;
+    return due;
+}
+
+void PrismAudioProcessor::runAutoLooks (double ppq, bool dropped) noexcept
+{
+    if (! autoLooks.load())
+    {
+        autoLooksRunning = false;
+        autoLooksDue.store (-1.0);
+        return;
+    }
+    const bool dropLookPlaying = dropLookEnd >= 0.0;
+    if (autoLooksRestart.exchange (false))
+        autoLooksRunning = false; // session rechargée : on repart du look chargé
+    if (! autoLooksRunning)
+    {
+        // Mise en marche : sans look actif, on part tout de suite sur le premier look rempli
+        autoLooksRunning = true;
+        if (dropLookPlaying)
+        {
+            autoLooksExpected = selectedSlot();
+            autoLooksDue.store (-1.0);
+        }
+        else if (activeLook() == 0)
+            autoLooksAdvance (selectedSlot(), ppq);
+        else
+        {
+            autoLooksExpected = selectedSlot();
+            autoLooksDue.store (autoLooksGrid (ppq, false));
+        }
+        return;
+    }
+    // Look changé par autre chose que LOOKS AUTO ou le drop (sécurité : les gestes passent déjà par selectLook)
+    if (! dropLookPlaying && selectedSlot() != autoLooksExpected)
+    {
+        if (autoLooks.exchange (false))
+            autoLooksStops.fetch_add (1);
+        autoLooksRunning = false;
+        autoLooksDue.store (-1.0);
+        return;
+    }
+    if (dropLookPlaying)
+    {
+        autoLooksExpected = selectedSlot();
+        autoLooksDue.store (-1.0); // en pause pendant le look du drop
+        return;
+    }
+    if (dropped)
+    {
+        autoLooksAdvance (selectedSlot(), ppq);
+        return;
+    }
+    const int bars = autoLooksBars.load();
+    double due = autoLooksDue.load();
+    if (bars > 0)
+    {
+        // Durée changée, mesures recalées (TEMPS 1, drop, Link) : on reprend la grille
+        if (due < 0.0 || due - ppq > 8.0 * bars + 0.5)
+        {
+            due = autoLooksGrid (ppq, false);
+            autoLooksDue.store (due);
+        }
+        if (ppq >= due - 1.0e-6)
+            autoLooksAdvance (selectedSlot(), ppq);
+    }
+    else
+        autoLooksDue.store (-1.0);
 }
 
 //==============================================================================
@@ -349,46 +521,71 @@ void PrismAudioProcessor::runLiveClock (const float* left, const float* right, i
     if (midiTapOffset >= 0)
         tapAt (liveSamples + midiTapOffset, ppq, bpm);
 
-    // Tempo détecté dans le son : l'horloge le suit (tempo lissé, temps recalés en douceur)
-    bool locked = false;
-    if (source == sourceAudio && fresh && est.confidence > 0.12)
+    // Tempo détecté dans le son : l'horloge le suit (calage rapide, puis tempo tenu ; pendant un
+    // break sans kick, la cadence est gardée telle quelle). Voir TempoFollower dans TempoDetector.h.
+    if (source == sourceAudio)
     {
-        const double d = est.bpm;
-        if (std::abs (d - bpm) / bpm < 0.03)
-        {
-            bpm += 0.35 * (d - bpm);
-            jumpVotes = 0;
-            locked = true;
-        }
-        else
-        {
-            // Nouveau tempo (enchaînement, autre morceau) : il faut 3 estimations d'accord (1,5 s)
-            jumpVotes = std::abs (d - jumpCandidate) / d < 0.02 ? jumpVotes + 1 : 1;
-            jumpCandidate = d;
-            if (jumpVotes >= 3)
-            {
-                bpm = d;
-                jumpVotes = 0;
-                locked = true;
-            }
-        }
-        if (locked)
-        {
-            // Phase : le temps détecté doit tomber sur un temps de l'horloge (fin du bloc)
-            const double ppqEnd = ppq + n / sr * bpm / 60.0;
-            double err = est.phase - (ppqEnd - std::floor (ppqEnd));
-            err -= std::round (err);
-            ppq += juce::jlimit (-0.15, 0.15, 0.5 * err);
-        }
-        detectedLocked.store (locked, std::memory_order_relaxed);
+        const bool kicksPresent = analyzer.samplesSinceKick() < (long long) (8.0 * 60.0 / bpm * sr);
+        tempoFollower.follow (est, fresh, n, sr, ppq, bpm, kicksPresent);
+        detectedLocked.store (tempoFollower.locked, std::memory_order_relaxed);
+        analysisFollower.reset();
     }
-    else if (source != sourceAudio)
+    else
+    {
+        tempoFollower.reset();
         detectedLocked.store (false, std::memory_order_relaxed);
+        // MANUEL / TAP : l'horloge des lumières suit le tempo choisi, mais la reconnaissance du kick
+        // garde sa propre grille, calée sur le tempo détecté dans le son (le tempo à la main peut être
+        // approximatif : sans cette grille, le kick n'était plus jamais reconnu).
+        const bool kicksPresent = analyzer.samplesSinceKick() < (long long) (8.0 * 60.0 / analysisBpm * sr);
+        analysisFollower.follow (est, fresh, n, sr, analysisPpq, analysisBpm, kicksPresent);
+        analysisBpm = juce::jlimit (40.0, 250.0, analysisBpm);
+        analysisPpq += n / sr * analysisBpm / 60.0;
+    }
 
     bpm = juce::jlimit (40.0, 250.0, bpm);
     liveBpm.store (bpm, std::memory_order_relaxed);
     livePpq.store (ppq + n / sr * bpm / 60.0, std::memory_order_relaxed);
     liveSamples += n;
+}
+
+void PrismAudioProcessor::runClockWithoutAudio() noexcept
+{
+    if (! isLive() || fixedClock)
+        return;
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    // Le son arrive (moins de 150 ms sans bloc) : c'est lui qui fait avancer l'horloge
+    if (now - lastBlockMs.load (std::memory_order_relaxed) < 150.0)
+    {
+        fallbackStampMs = 0.0;
+        return;
+    }
+    const double previous = fallbackStampMs > 0.0 ? fallbackStampMs : now;
+    fallbackStampMs = now;
+    const double seconds = juce::jlimit (0.0, 0.5, (now - previous) / 1000.0);
+
+    double ppq = livePpq.load (std::memory_order_relaxed);
+    double bpm = juce::jlimit (40.0, 250.0, liveBpm.load (std::memory_order_relaxed));
+    auto* ext = externalClock.load (std::memory_order_acquire);
+    double linkBeat = 0.0, linkBpm = 0.0;
+    if (liveSource.load() == sourceLink && ext != nullptr && ext->readOffAudioThread (linkBeat, linkBpm))
+    {
+        ppq = linkBeat;
+        bpm = juce::jlimit (20.0, 400.0, linkBpm);
+        liveBpm.store (bpm, std::memory_order_relaxed);
+    }
+    else
+    {
+        ppq += seconds * bpm / 60.0;
+        if (liveDownbeat.exchange (false))
+            ppq = std::round (ppq / 4.0) * 4.0; // TEMPS 1 marche aussi sans son
+    }
+    livePpq.store (ppq, std::memory_order_relaxed);
+    hostPpq.store (ppq);
+    hostBpm.store (bpm);
+    hostPlaying.store (true);
+    hostPpqEnd.store (ppq);
+    hostStampMs.store (now);
 }
 
 void PrismAudioProcessor::tapAt (long long sample, double& ppq, double& bpm) noexcept
@@ -437,17 +634,25 @@ juce::String PrismAudioProcessor::midiActionName (int action)
         return "LOOK " + juce::String (look);
     switch (action)
     {
-        case midiFog: return "FUMEE (MAINTENU)";
+        case midiFog: return "FUMÉE (MAINTENU)"_fr;
         case midiBankToggle: return "BANQUE A / B";
+        case midiAimAll: return "LYRES SUR LA BOULE (MAINTENU)";
+        case midiLaserKill: return "LASER COUPÉ / RELANCÉ"_fr;
+        case midiFlashGroup1: return "FLASH GAUCHE (MAINTENU)";
+        case midiFlashGroup1 + 1: return "FLASH DROITE (MAINTENU)";
+        case midiFlashGroup1 + 2: return "FLASH CENTRE (MAINTENU)";
+        case midiFlashGroup1 + 3: return "FLASH FOND (MAINTENU)";
+        case midiLaserCountdown: return "LASER 4-3-2-1";
         case midiLookOff: return "LOOK OFF";
         case midiLookNext: return "LOOK SUIVANT";
-        case midiLookPrev: return "LOOK PRECEDENT";
+        case midiLookPrev: return "LOOK PRÉCÉDENT"_fr;
         case midiStrobe: return "STROBE (MAINTENU)";
         case midiBlackout: return "BLACKOUT";
         case midiDownbeat: return "TEMPS 1";
-        case midiDrop: return "DROP (A LA MAIN)";
-        case midiSetNext: return "SETLIST SUIVANT";
-        case midiSetPrev: return "SETLIST PRECEDENT";
+        case midiDrop: return "DROP (À LA MAIN)"_fr;
+        case midiSetNext: return "SETLIST SUIVANT (SANS SETLIST : LOOK)";
+        case midiSetPrev: return "SETLIST PRÉCÉDENT (SANS SETLIST : LOOK)"_fr;
+        case midiLooksAuto: return "LOOKS AUTO (MARCHE / ARRÊT)"_fr;
         default: return "?";
     }
 }
@@ -527,6 +732,26 @@ bool PrismAudioProcessor::handleLiveMidi (const juce::MidiMessage& m, int sample
 
 void PrismAudioProcessor::runMidiAction (int action, bool pressed)
 {
+    // Lumières à la main tenues : actives tant que le pad est enfoncé
+    if (action == midiAimAll || (action >= midiFlashGroup1 && action < midiFlashGroup1 + 4))
+    {
+        if (action == midiAimAll)
+            aimHeld.store (pressed);
+        else
+        {
+            const int bit = 1 << (action - midiFlashGroup1);
+            if (pressed)
+                groupFlashHeld.fetch_or (bit);
+            else
+                groupFlashHeld.fetch_and (~bit);
+        }
+        if (pressed)
+        {
+            lastMidiAction.store (action);
+            midiActionCount.fetch_add (1);
+        }
+        return;
+    }
     if (action == midiFog)
     {
         fogHeld.store (pressed); // tant que le pad est tenu
@@ -560,30 +785,34 @@ void PrismAudioProcessor::runMidiAction (int action, bool pressed)
     switch (action)
     {
         case midiLookOff: selectLook (0); break;
-        case midiLookNext:
-        case midiLookPrev:
-        {
-            // Looks mémorisés seulement, en boucle
-            const int dir = action == midiLookNext ? 1 : -1;
-            int slot = selectedSlot();
-            for (int i = 0; i < numLooks; ++i)
-            {
-                slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
-                if (hasLook (slot))
-                {
-                    selectLook (slot);
-                    break;
-                }
-            }
-            break;
-        }
+        case midiLookNext: lookStep (1); break;
+        case midiLookPrev: lookStep (-1); break;
         case midiBlackout: lightsBlackout.store (! lightsBlackout.load()); break;
+        case midiLaserKill: lightsLaserKill.store (! lightsLaserKill.load()); break;
+        case midiLaserCountdown: lightsLaserCountdown.fetch_add (1); break;
         case midiDownbeat: liveDownbeat.store (true); break;
         case midiDrop: triggerDrop(); break;
         case midiSetNext: setlistStep (1); break;
         case midiSetPrev: setlistStep (-1); break;
         case midiBankToggle: selectBank (1 - currentBank()); break;
+        case midiLooksAuto: setAutoLooks (! autoLooks.load()); break;
         default: break;
+    }
+}
+
+void PrismAudioProcessor::lookStep (int direction)
+{
+    // Looks mémorisés seulement, en boucle
+    const int dir = direction >= 0 ? 1 : -1;
+    int slot = selectedSlot();
+    for (int i = 0; i < numLooks; ++i)
+    {
+        slot = ((slot - 1 + dir + numLooks) % numLooks) + 1;
+        if (hasLook (slot))
+        {
+            selectLook (slot);
+            break;
+        }
     }
 }
 
@@ -591,7 +820,10 @@ void PrismAudioProcessor::setlistStep (int direction)
 {
     const int length = setlistLength.load();
     if (length <= 0)
+    {
+        lookStep (direction); // pas de setlist : PRÉC / SUIVANT passent d'un look mémorisé à l'autre
         return;
+    }
     setlistGo (juce::jlimit (0, length - 1, setlistPos.load() + (direction >= 0 ? 1 : -1)));
 }
 
@@ -600,6 +832,7 @@ void PrismAudioProcessor::setlistGo (int index)
     const int length = setlistLength.load();
     if (index < 0 || index >= length)
         return;
+    stopAutoLooksByHand(); // une étape de setlist reprend la main, même sur le look déjà affiché
     setlistPos.store (index);
     const int look = setlist[(size_t) index].load();
     if (hasLook (look))
@@ -660,6 +893,11 @@ int PrismAudioProcessor::activeLook() const noexcept
 
 int PrismAudioProcessor::nextLook() const noexcept
 {
+    if (autoLooks.load())
+    {
+        const int next = nextFilledLook (activeLook());
+        return next != activeLook() ? next : 0;
+    }
     const int length = setlistLength.load(), pos = setlistPos.load();
     if (length > 0 && pos + 1 < length)
         return setlist[(size_t) pos + 1].load();
@@ -693,6 +931,25 @@ void PrismAudioProcessor::clearLook (int slot)
 
 void PrismAudioProcessor::selectLook (int slot)
 {
+    stopAutoLooksByHand();
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
+    selectLookUnlocked (slot);
+}
+
+void PrismAudioProcessor::selectLookInternal (int slot)
+{
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
+    selectLookUnlocked (slot);
+}
+
+void PrismAudioProcessor::stopAutoLooksByHand() noexcept
+{
+    if (autoLooks.exchange (false))
+        autoLooksStops.fetch_add (1);
+}
+
+void PrismAudioProcessor::selectLookUnlocked (int slot)
+{
     midiScene.store (-1); // un look choisi reprend la main sur la scène imposée par une note MIDI
     slot = juce::jlimit (0, numLooks, slot);
     auto set = [this] (const char* id, int index)
@@ -722,11 +979,13 @@ void PrismAudioProcessor::selectLook (int slot)
 
 void PrismAudioProcessor::selectBank (int bank)
 {
+    stopAutoLooksByHand();
+    const juce::SpinLock::ScopedLockType sl (lookChangeLock);
     bank = juce::jlimit (0, 1, bank);
     const int slot = juce::roundToInt (lookParam->load());
     if (slot > 0)
     {
-        selectLook (bank * looksPerBank + slot);
+        selectLookUnlocked (bank * looksPerBank + slot);
         return;
     }
     auto* p = apvts.getParameter ("lookbank");
@@ -864,7 +1123,7 @@ void PrismAudioProcessor::updateCamera()
     if (camera == nullptr)
     {
         cameraStatus.store (cameraError);
-        setMessage (error.isNotEmpty() ? error.toUpperCase() : juce::String ("CAMERA INACCESSIBLE"));
+        setMessage (error.isNotEmpty() ? error.toUpperCase() : "CAMÉRA INACCESSIBLE"_fr);
         cameraRetryMs = now + 3000.0; // on réessaie dans 3 s (caméra prise par une autre appli...)
         return;
     }
@@ -984,27 +1243,36 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
     return entry;
 }
 
-std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f)
+std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f, size_t& budget)
 {
-    auto img = juce::ImageFileFormat::loadFrom (f);
+    juce::MemoryBlock data;
+    if (! f.loadFileAsData (data) || data.isEmpty())
+        return nullptr;
+    auto img = juce::ImageFileFormat::loadFrom (data.getData(), data.getSize());
     if (! img.isValid())
         return nullptr;
-    img = img.convertedToFormat (juce::Image::ARGB);
-    // On réduit les grandes photos : la mémoire et la carte graphique restent tranquilles
-    const int longest = juce::jmax (img.getWidth(), img.getHeight());
-    if (longest > maxImageSide)
+    // Photo de téléphone : l'appareil enregistre l'image couchée et note dans l'EXIF comment la redresser
+    const int orientation = prism::imageload::readOrientation (data.getData(), data.getSize());
+    data.reset();
+    const bool swap = orientation >= 5;
+    const int w = swap ? img.getHeight() : img.getWidth(), h = swap ? img.getWidth() : img.getHeight();
+    // Assez de pixels pour remplir un écran 1080p sans agrandir ; au-delà du budget mémoire, l'ancienne taille réduite
+    auto size = prism::imageload::fitForScreen (w, h, photoScreenW, photoScreenH, maxPhotoSide);
+    if ((size_t) size.x * (size_t) size.y * 4 > budget)
     {
-        const double k = (double) maxImageSide / longest;
-        img = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * k)), juce::jmax (1, juce::roundToInt (img.getHeight() * k)),
-                            juce::Graphics::highResamplingQuality);
+        const double k = juce::jmin (1.0, (double) maxImageSide / juce::jmax (w, h));
+        size = { juce::jmax (1, juce::roundToInt (w * k)), juce::jmax (1, juce::roundToInt (h * k)) };
     }
+    // On réduit avant de tourner (moins de pixels à déplacer)
+    img = prism::imageload::downscale (img, swap ? size.y : size.x, swap ? size.x : size.y);
+    img = prism::imageload::applyOrientation (img, orientation);
+    budget -= juce::jmin (budget, (size_t) img.getWidth() * (size_t) img.getHeight() * 4);
     auto entry = std::make_shared<PrismImage>();
     entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
     entry->name = f.getFileNameWithoutExtension();
     entry->image = img;
     const double tk = 160.0 / juce::jmax (img.getWidth(), img.getHeight());
-    entry->thumbnail = img.rescaled (juce::jmax (1, juce::roundToInt (img.getWidth() * tk)), juce::jmax (1, juce::roundToInt (img.getHeight() * tk)),
-                                     juce::Graphics::mediumResamplingQuality);
+    entry->thumbnail = prism::imageload::downscale (img, juce::roundToInt (img.getWidth() * tk), juce::roundToInt (img.getHeight() * tk));
     return entry;
 }
 
@@ -1064,7 +1332,7 @@ void PrismAudioProcessor::run()
         const juce::ScopedLock sl (imageLock);
         cache = imageCache;
     }
-    size_t clipBudget = maxClipMemory;
+    size_t clipBudget = maxClipMemory, photoBudget = maxPhotoMemory;
     loadingCount.store (juce::jmin (maxImages, files.size()));
     for (const auto& f : files)
     {
@@ -1079,6 +1347,8 @@ void PrismAudioProcessor::run()
         {
             if (it->second->clip != nullptr)
                 clipBudget -= juce::jmin (clipBudget, it->second->clip->bytes());
+            else
+                photoBudget -= juce::jmin (photoBudget, (size_t) it->second->image.getWidth() * (size_t) it->second->image.getHeight() * 4);
             loaded.push_back (it->second);
             continue;
         }
@@ -1093,7 +1363,7 @@ void PrismAudioProcessor::run()
                 imageVersion.fetch_add (1);
             }
         }
-        else if (auto entry = loadImageFile (f))
+        else if (auto entry = loadImageFile (f, photoBudget))
             loaded.push_back (entry);
     }
     const juce::ScopedLock sl (imageLock);
@@ -1187,6 +1457,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             steps.add (juce::String (setlist[(size_t) i].load()) + ":" + setlistNames[i].replace (",", " ").replace (":", " "));
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
+        state.setProperty ("autolooks", juce::String ((int) autoLooks.load()) + "," + juce::String (autoLooksBars.load()), nullptr);
         state.setProperty ("remote", remoteEnabled.load(), nullptr);
         state.setProperty ("spout", spoutOut.load(), nullptr);
         state.setProperty ("remoteport", remotePort.load(), nullptr);
@@ -1204,6 +1475,8 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             corners.add (juce::String (c.load(), 5));
         state.setProperty ("mapping", corners.joinIntoString (","), nullptr);
     }
+    state.setProperty ("stagequality", stageQuality.load(), nullptr);
+    state.setProperty ("stagewindowed", stageWindowed.load(), nullptr);
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -1252,6 +1525,14 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             dropRealign.store (at (5, 1) != 0);
         }
         {
+            // LOOKS AUTO : marche / arrêt, N mesures (0 = au drop)
+            const auto a = juce::StringArray::fromTokens (state.getProperty ("autolooks", "0,8").toString(), ",", "");
+            autoLooks.store (a[0].getIntValue() != 0);
+            autoLooksRestart.store (true);
+            const int bars = a.size() > 1 ? a[1].getIntValue() : 8;
+            autoLooksBars.store (bars == 0 || bars == 4 || bars == 8 || bars == 16 || bars == 32 ? bars : 8);
+        }
+        {
             const auto steps = juce::StringArray::fromTokens (state.getProperty ("setlist").toString(), ",", "");
             juce::StringArray names;
             int n = 0;
@@ -1272,9 +1553,14 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
             if (const int code = (int) state.getProperty ("remotecode", 0); code >= 1000 && code <= 9999)
                 remoteCode.store (code);
         }
-        for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
+        for (auto id : { "livebpm", "livesource", "tapmidi", "notescenes", "tempomin", "midimap", "dropcue", "autolooks", "setlist", "setlistpos", "remote", "remoteport", "remotecode", "spout" })
             state.removeProperty (id, nullptr);
     }
+    // Plein écran : qualité et fenêtre (absents des anciennes sessions : AUTO, fenêtré)
+    stageQuality.store (juce::jlimit (0, 3, (int) state.getProperty ("stagequality", 0)));
+    stageWindowed.store ((bool) state.getProperty ("stagewindowed", true));
+    state.removeProperty ("stagequality", nullptr);
+    state.removeProperty ("stagewindowed", nullptr);
     // Mapping vidéo du plein écran
     resetMapping();
     if (state.hasProperty ("mapping"))
@@ -1349,5 +1635,63 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         reloadImages();
 }
 
-juce::AudioProcessorEditor* PrismAudioProcessor::createEditor() { return new ravie::ui::EditorShell<PrismAudioProcessorEditor> (*this); }
+juce::AudioProcessorEditor* PrismAudioProcessor::createEditor()
+{
+    prismUseEmbeddedFont(); // avant tout composant : même police dans Ableton, sous Windows et sur Mac
+    return new ravie::ui::EditorShell<PrismAudioProcessorEditor> (*this);
+}
 juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new PrismAudioProcessor(); }
+
+//==============================================================================
+bool PrismAudioProcessor::startInputCapture (double seconds)
+{
+    if (captureState.load (std::memory_order_acquire) == captureRecording)
+        return false;
+    // Le fil audio ne touche pas au tampon tant que l'enregistrement n'est pas lancé
+    const int length = juce::jmax (1, (int) (seconds * currentSampleRate.load()));
+    if ((int) captureL.size() < length)
+    {
+        captureL.assign ((size_t) length, 0.0f);
+        captureR.assign ((size_t) length, 0.0f);
+    }
+    captureLength = length;
+    captureRate = currentSampleRate.load();
+    captureWritten.store (0, std::memory_order_relaxed);
+    captureStop.store (false, std::memory_order_relaxed);
+    captureState.store (captureRecording, std::memory_order_release);
+    return true;
+}
+
+float PrismAudioProcessor::inputCaptureProgress() const noexcept
+{
+    const int state = captureState.load (std::memory_order_acquire);
+    if (state == captureIdle)
+        return -1.0f;
+    return captureLength > 0 ? (float) captureWritten.load (std::memory_order_acquire) / (float) captureLength : 0.0f;
+}
+
+juce::File PrismAudioProcessor::saveInputCapture()
+{
+    if (captureState.load (std::memory_order_acquire) != captureFinished)
+        return {};
+    const int frames = captureWritten.load (std::memory_order_acquire);
+    captureState.store (captureIdle, std::memory_order_release);
+    if (frames <= 0)
+        return {};
+    auto dir = juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE Prism Live").getChildFile ("Enregistrements");
+    dir.createDirectory();
+    auto file = dir.getChildFile ("Prism entree " + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H-%M-%S") + ".wav");
+    std::unique_ptr<juce::OutputStream> stream (new juce::FileOutputStream (file));
+    if (static_cast<juce::FileOutputStream*> (stream.get())->failedToOpen())
+        return {};
+    auto writer = juce::WavAudioFormat().createWriterFor (stream, juce::AudioFormatWriterOptions()
+                                                                     .withSampleRate (captureRate)
+                                                                     .withNumChannels (2)
+                                                                     .withBitsPerSample (24));
+    if (writer == nullptr)
+        return {};
+    const float* chans[] = { captureL.data(), captureR.data() };
+    writer->writeFromFloatArrays (chans, 2, frames);
+    writer.reset();
+    return file;
+}

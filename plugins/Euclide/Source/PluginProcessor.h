@@ -1,5 +1,7 @@
 #pragma once
 
+#include <ravie/ParamCache.h>
+
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
 #include <ravie/dsp/Random.h>
@@ -168,6 +170,11 @@ private:
     juce::SpinLock sampleLock;
     mutable juce::CriticalSection sampleInfoLock;
     std::array<euclide::SampleData::Ptr, euclide::numTracks> blockSamples;
+    // Lecture des réglages sans allocation sur le fil audio
+    static constexpr int numTrackFields = 15;
+    std::array<std::array<std::atomic<float>*, numTrackFields>, euclide::numTracks> trackRaw {};
+    ravie::ParamCache params { apvts };
+    juce::MidiBuffer midiOut; // réservé dans prepareToPlay
     std::array<int, euclide::numTracks> trackDest {};
     std::array<std::unique_ptr<juce::dsp::Oversampling<float>>, euclide::numTracks> auxOversampling;
     std::array<ravie::dsp::SafetyLimiter, euclide::numTracks> auxLimiters;

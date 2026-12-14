@@ -2,6 +2,9 @@ name: Build
 
 # - À chaque push sur main : compile les VST3 Windows, les valide avec pluginval
 #   et publie un zip téléchargeable dans l'onglet "Actions" (section Artifacts).
+# - Les artifacts ne sont gardés que 3 jours (stockage Actions limité à 0,5 Go) :
+#   la version à garder est copiée dans la Release « Dernière version » par
+#   publish-latest.yml quand une PR est fusionnée sur main.
 # - Sur un tag "v*" (ex. v0.1.0) : en plus, compile la version Mac et crée une
 #   Release GitHub avec les zips à envoyer aux potes.
 #
@@ -122,6 +125,7 @@ jobs:
           path: |
             dist/RAVIE-plugins-Windows.zip
             dist/RAVIE-plugins-Setup.exe
+          retention-days: 3
 
   # Non-régression du son : compile les outils tools/render-* sous Linux, lance leurs
   # auto-tests et compare chaque rendu WAV à son empreinte de référence
@@ -163,6 +167,7 @@ jobs:
         with:
           name: audio-nouvelles-references
           path: build/audio-regression/new-references/
+          retention-days: 3
 
       - name: Rendus WAV et journaux (pour écouter la différence)
         if: failure()
@@ -170,7 +175,7 @@ jobs:
         with:
           name: audio-rendus
           path: build/audio-regression/runs/
-          retention-days: 7
+          retention-days: 3
 
   macos:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.macos
@@ -202,6 +207,7 @@ jobs:
         with:
           name: RAVIE-plugins-macOS
           path: dist/RAVIE-plugins-macOS.zip
+          retention-days: 3
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')

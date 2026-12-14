@@ -64,7 +64,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HammerAudioProcessor::create
     // Amplitude
     floatParam ("attack", "Attack", skewed (0.0f, 20.0f, 3.0f), 0.5f, ms);
     floatParam ("hold", "Hold", skewed (0.0f, 400.0f, 80.0f), 60.0f, ms);
-    floatParam ("tail", "Tail", skewed (20.0f, 2500.0f, 400.0f), 450.0f, ms);
+    floatParam ("tail", "Tail", skewed (20.0f, 2500.0f, 400.0f), 300.0f, ms); // 60 + 300 ms : le kick laisse un creux avant le suivant jusqu'à 160 BPM
     floatParam ("tshape", "Tail Shape", { 0.0f, 1.0f }, 0.5f, [] (float v) {
         return v < 0.1f ? String ("FAT") : (v > 0.9f ? String ("PUNCH") : String (roundToInt (v * 100.0f)) + " %");
     });
@@ -99,7 +99,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout HammerAudioProcessor::create
     floatParam ("rsize", "Rumble Size", { 0.0f, 1.0f }, 0.7f, percent);
     floatParam ("rtone", "Rumble Tone", skewed (50.0f, 600.0f, 160.0f), 160.0f, hz);
     floatParam ("rdrive", "Rumble Drive", { 0.0f, 1.0f }, 0.5f, percent);
-    floatParam ("rduck", "Rumble Duck", { 0.0f, 1.0f }, 0.6f, percent);
+    floatParam ("rduck", "Rumble Duck", { 0.0f, 1.0f }, 1.0f, percent); // creusement du rumble sous le kick et la basse
 
     // Basse calée sur le tempo, KEY LINK
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "bass", 1 }, "Bass Pattern", bassChoices, 0));
@@ -210,6 +210,9 @@ void HammerAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     }
     auto params = readParams();
     params.bendSt = bendSt;
+    const bool linkOn = pLink->load() > 0.5f && ravie::keylink::current().valid;
+    if (linkOn)
+        params.keyTrack = true; // KEY LINK impose la note : elle doit être suivie même si KEY TRACK est sur OFF
     params.amount += (1.0f - params.amount) * modWheel;
     engine.setParams (params);
     float* out = buffer.getWritePointer (0);
@@ -309,7 +312,7 @@ void HammerAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         // Le sample de transitoire voyage avec la session et les presets (pratique pour les partager)
         const juce::ScopedLock sl (layerLock);
         state.setProperty ("layerName", layerName, nullptr);
-        state.setProperty ("layerData", layerFileData.getSize() > 0 ? layerFileData.toBase64Encoding() : juce::String(), nullptr);
+        state.setProperty ("layerData", layerBase64, nullptr);
     }
     if (auto xml = state.createXml())
         copyXmlToBinary (*xml, destData);
@@ -374,6 +377,7 @@ bool HammerAudioProcessor::loadLayerData (const juce::MemoryBlock& fileData, con
     engine.setTransientSample (std::move (mono), reader->sampleRate);
     const juce::ScopedLock sl (layerLock);
     layerFileData = fileData;
+    layerBase64 = fileData.toBase64Encoding(); // calculé une fois : l'état est relu souvent (undo, A/B)
     layerName = name;
     return true;
 }
@@ -383,6 +387,7 @@ void HammerAudioProcessor::clearLayer()
     engine.setTransientSample ({}, 44100.0);
     const juce::ScopedLock sl (layerLock);
     layerFileData.reset();
+    layerBase64 = {};
     layerName = {};
 }
 

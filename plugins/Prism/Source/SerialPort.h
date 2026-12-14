@@ -21,6 +21,10 @@ public:
 
     /** Ports série présents (COM3, COM4... sous Windows ; /dev/ttyUSB0... ailleurs). */
     static std::vector<std::string> list();
+    /** Le port choisi a disparu (boîtier rebranché sur une autre prise USB : Windows lui donne un autre
+        numéro de COM) et il ne reste qu'UN seul port du même genre (FTDI sous Windows, ttyUSB...
+        ailleurs) : son nom. Sinon, vide (rien à deviner, ou plusieurs candidats). */
+    static std::string findMovedPort (const std::string& missing);
 
     bool open (const std::string& name);
     void close();
