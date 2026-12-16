@@ -275,6 +275,15 @@ Le tableau **UNIVERS DMX (512 CANAUX)** montre en direct la valeur de chaque can
 - **STROBE DROP** suit les drops de la page DROPS (section 8) : si DETECTION AUTO ou ECLAIR + RAFALE est coupé, les lumières ne font pas de rafale toutes seules.
 - Les couleurs suivent la **palette** et le **HUE** des visuels.
 
+### 6.4 bis RÉACTION par appareil (moins fatiguer une zone)
+
+Dans la fiche de l'appareil, à droite de TILT REPOS : **RÉACTION**.
+- **SUIT TOUT** (par défaut) : comme avant.
+- **SANS FLASHS** : garde les couleurs de l'ambiance (en fondu lent) et les mouvements, mais une lumière stable qui suit doucement l'énergie : ni pulsation, ni chenillard, ni strobe (même au drop et au pad STROBE).
+- **AMBIANCE SEULE** : couleurs seulement. La lyre reste sur sa position de repos, sans changer de gobo ni faire tourner ses faisceaux.
+Le réglage DANS LE LOOK (FIXE SUR LA CIBLE, ÉTEINT) et le flash d'un groupe tenu à la main restent prioritaires. COPIER AU GROUPE recopie aussi la réaction. Dans la liste, l'appareil affiche « SANS FLASHS - » ou « AMBIANCE SEULE - » devant son profil.
+À vérifier : un PAR près du bar en SANS FLASHS reste allumé dans les couleurs, sans clignoter, pendant que les autres flashent au drop.
+
 ### 6.5 Trajectoires des lyres (ligne LYRES)
 
 1. Choisis **GENERAL** ou un **LOOK** : un look garde la trajectoire générale (« = GENERAL ») tant que tu ne changes rien. Si tu es sur un look, la ligne suit le look actif.

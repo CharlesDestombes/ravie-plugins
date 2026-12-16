@@ -1433,6 +1433,15 @@ public:
         copyGroupButton.setTooltip ("Recopie DANS LE LOOK (rôle, cible, couleur, niveau) et la SÉCURITÉ de cet appareil aux autres appareils de "
                                     "son groupe (les positions des cibles restent propres à chaque lyre)"_fr);
         copyGroupButton.onClick = [this] { copyToGroup(); };
+        // Réaction : pour ne pas fatiguer une zone (bar, canapés...) tout en gardant les couleurs de l'ambiance
+        for (int k = 0; k < numReactions; ++k)
+            reactionBox.addItem ("RÉACTION : "_fr + juce::String (juce::CharPointer_UTF8 (reactionName (k))), k + 1);
+        reactionBox.setTooltip ("SUIT TOUT : flashs, strobes et mouvements de l'ambiance. SANS FLASHS : garde les couleurs et les "
+                                "mouvements, mais une lumière stable (ni pulsation, ni chenillard, ni strobe, même au pad STROBE). "
+                                "AMBIANCE SEULE : couleurs seulement, lumière stable, la lyre reste sur sa position de repos. "
+                                "Pour moins fatiguer une zone (bar, canapés...). Le réglage DANS LE LOOK (cible, éteint) et les "
+                                "flashs de groupe tenus à la main restent prioritaires."_fr);
+        reactionBox.onChange = [this] { if (auto* f = selected()) { f->reaction = juce::jlimit (0, numReactions - 1, reactionBox.getSelectedId() - 1); commit(); list.repaint(); } };
         // Sécurité public
         tiltMinSlider.textFromValueFunction = [] (double v) { return "MIN " + juce::String (v, 1) + " %"; };
         tiltMaxSlider.textFromValueFunction = [] (double v) { return "MAX " + juce::String (v, 1) + " %"; };
@@ -1459,7 +1468,8 @@ public:
         for (auto* b : { &aimTestButton, &copyGroupButton })
             styleButton (*b);
         for (juce::Component* c : { (juce::Component*) &roleBox, (juce::Component*) &targetBox, (juce::Component*) &colourBox,
-                                    (juce::Component*) &aimTestButton, (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton })
+                                    (juce::Component*) &aimTestButton, (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton,
+                                    (juce::Component*) &reactionBox })
             addAndMakeVisible (c);
 
         addAndMakeVisible (visualizer);
@@ -1635,6 +1645,8 @@ public:
         auto l5 = line();
         tiltLabel.setBounds (l5.removeFromLeft (100));
         tiltSlider.setBounds (half (l5));
+        l5.removeFromLeft (6);
+        reactionBox.setBounds (l5);
         auto lg = line();
         groupLabel.setBounds (lg.removeFromLeft (100));
         groupBox.setBounds (half (lg));
@@ -1966,6 +1978,7 @@ private:
                 other.look = source.look;
                 other.tiltMin = source.tiltMin;
                 other.tiltMax = source.tiltMax;
+                other.reaction = source.reaction;
             }
         commit();
     }
@@ -1987,7 +2000,7 @@ private:
                                     (juce::Component*) &targetBox, (juce::Component*) &colourBox, (juce::Component*) &levelSlider,
                                     (juce::Component*) &targetPanSlider, (juce::Component*) &targetTiltSlider, (juce::Component*) &aimTestButton,
                                     (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton, (juce::Component*) &tiltMinSlider,
-                                    (juce::Component*) &tiltMaxSlider })
+                                    (juce::Component*) &tiltMaxSlider, (juce::Component*) &reactionBox })
             c->setEnabled (f != nullptr);
         if (f == nullptr)
             return;
@@ -2042,6 +2055,8 @@ private:
         safetyLabel.setText (laser ? "SÉCURITÉ Y"_fr : juce::String ("SÉCURITÉ TILT"_fr), juce::dontSendNotification);
         tiltMinSlider.setEnabled (moving || laser);
         tiltMaxSlider.setEnabled (moving || laser);
+        reactionBox.setSelectedId (f->reaction + 1, juce::dontSendNotification);
+        reactionBox.setEnabled (p != nullptr && p->kind != Kind::laser && p->kind != Kind::fog);
     }
 
     void addFixture()
@@ -2219,7 +2234,9 @@ private:
         g.setColour (colours::text);
         g.drawText (f.name, 46, 0, 110, height, juce::Justification::centredLeft, true);
         g.setColour (p != nullptr ? colours::textDim : juce::Colour (0xffff3b5c));
-        g.drawText (p != nullptr ? f.profile : "PROFIL INTROUVABLE", 160, 0, width - 164, height, juce::Justification::centredLeft, true);
+        const juce::String calm = f.reaction != reactAll ? juce::String (juce::CharPointer_UTF8 (reactionName (f.reaction))) + " - " : juce::String();
+        g.drawText (calm + (p != nullptr ? f.profile : juce::String ("PROFIL INTROUVABLE")), 160, 0, width - 164, height,
+                    juce::Justification::centredLeft, true);
     }
     void selectedRowsChanged (int row) override
     {
@@ -2314,7 +2331,7 @@ private:
     std::vector<FixtureView> lastViews;
 
     juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox, laserPatternBox, laserColourBox, roleBox,
-        targetBox, colourBox, groupBox;
+        targetBox, colourBox, groupBox, reactionBox;
     juce::TextButton laserStillButton { "FIGÉ"_fr }, aimTestButton { "VISER" }, copyGroupButton { "COPIER AU GROUPE" };
     juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         levelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, tiltMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },

@@ -144,6 +144,16 @@ const char* aimColourName (int c)
     return c >= 0 && c < numAimColours ? names[c] : "?";
 }
 
+const char* reactionName (int reaction)
+{
+    switch (reaction)
+    {
+        case reactNoFlash: return "SANS FLASHS";
+        case reactAmbient: return "AMBIANCE SEULE";
+        default: return "SUIT TOUT";
+    }
+}
+
 const char* groupName (int group)
 {
     static const char* names[] = { "AUCUN", "GAUCHE", "DROITE", "CENTRE", "FOND" };
@@ -637,6 +647,8 @@ juce::ValueTree Rig::toTree() const
         ft.setProperty ("group", f.group, nullptr);
         ft.setProperty ("tiltmin", f.tiltMin, nullptr);
         ft.setProperty ("tiltmax", f.tiltMax, nullptr);
+        if (f.reaction != reactAll)
+            ft.setProperty ("reaction", f.reaction, nullptr);
         t.appendChild (ft, nullptr);
     }
     return t;
@@ -774,6 +786,7 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             const float hi = juce::jlimit (0.0f, 1.0f, (float) child.getProperty ("tiltmax", 1.0f));
             f.tiltMin = juce::jmin (lo, hi);
             f.tiltMax = juce::jmax (lo, hi);
+            f.reaction = juce::jlimit (0, numReactions - 1, (int) child.getProperty ("reaction", 0));
             r.fixtures.push_back (f);
         }
     }
@@ -1021,8 +1034,9 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             const bool held = in.aimAll && isHeadProfile (*p);
             if (partOf (f).role != roleFollow || held)
                 continue;
-            ++numLit;
             numHeads += isHeadProfile (*p) ? 1 : 0;
+            if (f.reaction == reactAll) // SANS FLASHS / AMBIANCE SEULE : hors du chenillard
+                ++numLit;
         }
 
     // Fondu entre looks : au changement de look, chaque appareil part de ce qu'il montrait (sauf au drop :
@@ -1060,7 +1074,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     const float moveSize = motion.own ? motion.size : rig.movement;
 
     views.assign (rig.fixtures.size(), {});
-    int litIndex = 0, headIndex = 0;
+    int litIndex = 0, steadyIndex = 0, headIndex = 0;
     for (size_t fi = 0; fi < rig.fixtures.size(); ++fi)
     {
         const auto& fx = rig.fixtures[fi];
@@ -1096,7 +1110,9 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             role = roleAim;
         }
         target = juce::jlimit (0, numTargets - 1, target);
-        const int index = profile->kind == Kind::laser || profile->kind == Kind::fog || role != roleFollow ? 0 : litIndex++;
+        const int index = profile->kind == Kind::laser || profile->kind == Kind::fog || role != roleFollow ? 0
+                          : fx.reaction != reactAll ? numLit + steadyIndex++
+                                                    : litIndex++;
         const bool mirror = fx.invert != (index % 2 == 1);
 
         // Couleur et niveau selon l'ambiance
@@ -1161,8 +1177,18 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             const float lo = juce::jlimit (0.0f, 1.0f, rig.flashMin), hi = juce::jlimit (lo, 1.0f, rig.flashMax);
             level = juce::jlimit (lo, hi, level);
         }
+        // RÉACTION SANS FLASHS / AMBIANCE SEULE : couleurs de l'ambiance en fondu lent, lumière stable qui suit
+        // doucement l'énergie (comme en CALME) ; ni pulsation, ni chenillard, ni strobe (pas même au pad STROBE)
+        const bool steadyLight = fx.reaction != reactAll && profile->kind != Kind::laser && profile->kind != Kind::fog;
+        if (steadyLight)
+        {
+            const float t = (float) (0.5 + 0.5 * std::sin (in.beats / 32.0 * juce::MathConstants<double>::twoPi + index));
+            colour = cols[0].interpolatedWith (cols[1], t);
+            level = calmLevel;
+            strobing = false;
+        }
         // STROBE à la main (pad MIDI maintenu) : tous les appareils, mêmes règles que les drops
-        if (in.strobe)
+        if (in.strobe && ! steadyLight)
         {
             colour = cols[2];
             strobing = ! in.flashSafe && profile->has (Role::strobe);
@@ -1227,11 +1253,18 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
             case Style::numStyles:
                 break;
         }
+        const bool stillHead = steadyLight && fx.reaction == reactAmbient;
+        if (stillHead)
+        {
+            // AMBIANCE SEULE : la lyre reste sur sa position de repos (décalage VISÉE du look compris)
+            pan = fx.panCentre + motion.pan;
+            tilt = fx.tiltCentre + motion.tilt;
+        }
         if (mirror)
             pan = 2.0f * fx.panCentre - pan;
         pan = juce::jlimit (0.0f, 1.0f, pan);
         tilt = juce::jlimit (0.0f, 1.0f, tilt);
-        int gobo = (int) ((bar / 8 + dropCount) % 8);
+        int gobo = stillHead ? 0 : (int) ((bar / 8 + dropCount) % 8);
         bool openWhite = false; // roue de couleurs sur blanc (position 0)
 
         // Lasers : allumés quand ça joue (jamais en CALME, ni pendant un blackout), sauf un motif choisi
@@ -1780,7 +1813,7 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
 
         // Fondu depuis le look d'avant. Les pads tenus à la main (STROBE, LYRES SUR LA BOULE, FLASH d'un groupe)
         // passent tout de suite à fond : ils ne sont pas pris dans le fondu.
-        const bool manualHold = in.strobe || (in.aimAll && isHead)
+        const bool manualHold = (in.strobe && ! steadyLight) || (in.aimAll && isHead)
                                 || (fx.group > 0 && ((in.groupFlash >> (fx.group - 1)) & 1) != 0 && profile->kind != Kind::laser
                                     && profile->kind != Kind::fog);
         if (fadeK < 1.0f && fi < fadeFrom.size() && ! manualHold)
@@ -1933,8 +1966,9 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 case Role::beamRotate:
                 {
                     // Rotation des faisceaux : arrêt au calme, sur une cible, en test ; lente en groove ; rapide au drop
-                    const float spin = testing || role != roleFollow || level <= 0.0f || style == Style::calm ? 0.0f
-                                       : style == Style::drop ? 0.85f
+                    const float spin = testing || role != roleFollow || level <= 0.0f || style == Style::calm
+                                               || fx.reaction == reactAmbient ? 0.0f
+                                       : style == Style::drop && fx.reaction == reactAll ? 0.85f
                                                               : 0.2f;
                     v = spin > 0.0f ? def.scaled (spin) : (uint8_t) def.rest;
                     break;

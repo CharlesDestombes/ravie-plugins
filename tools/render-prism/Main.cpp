@@ -2480,6 +2480,72 @@ int main (int argc, char* argv[])
                        + ", macros et RESET a 0");
         }
 
+        {
+            // RÉACTION par appareil : PAR 1 (1) suit tout, PAR 2 (4) SANS FLASHS, LYRE 15 CH (41) AMBIANCE SEULE,
+            // LYRE 10 CH (61) SANS FLASHS : lumière stable, pas de strobe (ni au drop ni au pad), la lyre AMBIANCE ne bouge pas
+            Rig s;
+            s.fixtures.push_back ({ "PAR 1", "PAR LED RGB 3 CH", 1 });
+            s.fixtures.push_back ({ "PAR 2", "PAR LED RGB 3 CH", 4 });
+            s.fixtures.push_back ({ "LYRE 1", "LYRE SHEHDS BEE EYE 6X15W 15 CH", 41 });
+            s.fixtures.push_back ({ "LYRE 2", "LYRE SHEHDS BEE EYE 6X15W 10 CH", 61 });
+            s.fixtures[1].reaction = reactNoFlash;
+            s.fixtures[2].reaction = reactAmbient;
+            s.fixtures[3].reaction = reactNoFlash;
+            s.style = Style::pulse;
+            s.movement = 1.0f;
+            s.motion.move = Move::circle;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            in.flashSafe = false;
+            const auto sum = [] (const std::array<uint8_t, 512>& u, int a) { return (int) u[(size_t) a] + u[(size_t) a + 1] + u[(size_t) a + 2]; };
+            int jump1 = 0, jump2 = 0, prev1 = -1, prev2 = -1, pan1Lo = 255, pan1Hi = 0, pan2Lo = 255, pan2Hi = 0, strobes = 0, rot = 0, lit2 = 0;
+            int dim3Lo = 255, dim3Hi = 0;
+            const auto watch = [&] (const std::array<uint8_t, 512>& u, bool measure)
+            {
+                const int a = sum (u, 0), b = sum (u, 3);
+                if (measure && prev1 >= 0)
+                {
+                    jump1 = std::max (jump1, std::abs (a - prev1));
+                    jump2 = std::max (jump2, std::abs (b - prev2));
+                }
+                prev1 = a;
+                prev2 = b;
+                if (! measure)
+                    return;
+                lit2 = std::max (lit2, b);
+                pan1Lo = std::min (pan1Lo, (int) u[40]);
+                pan1Hi = std::max (pan1Hi, (int) u[40]);
+                pan2Lo = std::min (pan2Lo, (int) u[60]);
+                pan2Hi = std::max (pan2Hi, (int) u[60]);
+                dim3Lo = std::min (dim3Lo, (int) u[63]);
+                dim3Hi = std::max (dim3Hi, (int) u[63]);
+                strobes = std::max ({ strobes, (int) u[47], (int) u[64] });
+                rot = std::max (rot, (int) u[45]);
+            };
+            {
+                Engine e;
+                play (e, s, in, 3.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double) { watch (u, false); });
+                play (e, s, in, 4.0, 140.0 / 60.0, 13.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                ++in.dropCount; // drop : strobe des autres, pas des appareils calmes
+                play (e, s, in, 2.0, 140.0 / 60.0, 17.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                in.strobe = true; // pad STROBE tenu
+                play (e, s, in, 1.0, 140.0 / 60.0, 19.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                in.strobe = false;
+            }
+            in.flashSafe = true;
+            const Rig back = Rig::fromTree (s.toTree());
+            const bool saved = back.fixtures.size() == 4 && back.fixtures[0].reaction == reactAll && back.fixtures[1].reaction == reactNoFlash
+                               && back.fixtures[2].reaction == reactAmbient;
+            const bool oldFormat = ! s.toTree().getChildWithName ("FIXTURE").hasProperty ("reaction"); // SUIT TOUT : rien d'écrit
+            check (jump1 > 150 && jump2 <= 12 && lit2 > 60 && pan1Hi == pan1Lo && pan2Hi - pan2Lo > 20 && strobes == 0 && rot == 0
+                       && dim3Hi - dim3Lo <= 40 && saved && oldFormat,
+                   "REACTION par appareil : PAR qui suit tout saute de " + juce::String (jump1) + ", PAR SANS FLASHS de " + juce::String (jump2)
+                       + " max (allume " + juce::String (lit2) + "), lyre AMBIANCE pan " + juce::String (pan1Lo) + "-" + juce::String (pan1Hi)
+                       + " rotation " + juce::String (rot) + ", lyre SANS FLASHS pan " + juce::String (pan2Lo) + "-" + juce::String (pan2Hi)
+                       + " dimmer " + juce::String (dim3Lo) + "-" + juce::String (dim3Hi) + ", strobe " + juce::String (strobes)
+                       + (oldFormat ? "" : " (ecrit pour SUIT TOUT)"));
+        }
+
         // Scène LASERS : la FIGURE fait partie des looks
         check (PrismAudioProcessor::lookIndex ("laserfig") >= 0, "FIGURE de la scene LASERS memorisee dans les looks");
 

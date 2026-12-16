@@ -152,7 +152,14 @@ struct Fixture
     /** SÉCURITÉ PUBLIC : le tilt (lyres) ou la position haut / bas (lasers) reste entre ces bornes (0..1),
         pour qu'un faisceau ne descende jamais à hauteur des yeux de la piste. */
     float tiltMin = 0.0f, tiltMax = 1.0f;
+    /** RÉACTION : SUIT TOUT, SANS FLASHS (couleurs et mouvements, lumière stable : ni pulsation, ni chenillard, ni
+        strobe) ou AMBIANCE SEULE (couleurs seulement : ni flash, ni mouvement, ni changement de gobo ou de rotation).
+        Pour ne pas fatiguer une zone (bar, coin canapés...) tout en gardant l'ambiance de la pièce. */
+    int reaction = 0;
 };
+
+enum FixtureReaction { reactAll = 0, reactNoFlash, reactAmbient, numReactions };
+const char* reactionName (int reaction);
 
 /** Ambiance des lumières. */
 enum class Style { autoStyle = 0, pulse, chase, drop, calm, leftRight, numStyles };
