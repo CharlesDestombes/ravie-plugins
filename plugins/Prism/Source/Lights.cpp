@@ -29,6 +29,7 @@ const RoleInfo roleInfos[] = {
     { Role::fog, "FUMEE" },          { Role::fan, "VENTILATEUR" },
     { Role::laserFamily, "LASER FAMILLE" }, { Role::laser3dPan, "LASER 3D GD" }, { Role::laser3dTilt, "LASER 3D HB" },
     { Role::laserDraw, "LASER DESSIN" }, { Role::laserDots, "LASER POINTS" }, { Role::laserGlitch, "LASER GLITCH" },
+    { Role::beamRotate, "ROTATION FAISCEAUX" },
 };
 } // namespace
 
@@ -203,6 +204,73 @@ const char* moveName (Move m)
     return "?";
 }
 
+const char* gestureName (int kind)
+{
+    static const char* names[] = { "TAILLE", "ROTATION", "BASCULE G-D", "BASCULE H-B", "POSITION X", "POSITION Y", "DESSIN", "POINTILLÉS", "COULEUR" };
+    return kind >= 0 && kind < numGestures ? names[kind] : "?";
+}
+
+const char* triggerName (int trigger)
+{
+    static const char* names[] = { "KICK", "BASSES", "CHARLEYS", "TEMPS 1" };
+    return trigger >= 0 && trigger < Gesture::numTriggers ? names[trigger] : "?";
+}
+
+const char* figureColourName (int c)
+{
+    static const char* names[] = { "THÈME DU LOOK", "BLANC", "ROUGE", "JAUNE", "VERT", "BLEU CLAIR", "BLEU FONCÉ", "ROSE", "MULTICOLORE", "CONTOUR QUI COURT" };
+    return c >= 0 && c < numFigureColours ? names[c] : "?";
+}
+
+float gestureDefault (int kind) noexcept
+{
+    switch (kind)
+    {
+        case gestureSize: return 100.0f;
+        case gestureX:
+        case gestureY: return 0.5f;
+        default: return 0.0f;
+    }
+}
+
+float gestureMin (int kind) noexcept { return kind == gestureSize ? 30.0f : 0.0f; }
+
+float gestureMax (int kind) noexcept
+{
+    return kind == gestureSize ? 200.0f : kind == gestureColour ? (float) (numFigureColours - 1) : 1.0f;
+}
+
+double gesturePeriod (int speed) noexcept
+{
+    static const double beats[] = { 16.0, 8.0, 4.0, 2.0, 1.0 };
+    return beats[juce::jlimit (0, 4, speed)];
+}
+
+CustomFigure::CustomFigure()
+{
+    for (int k = 0; k < numGestures; ++k)
+        gestures[(size_t) k].value = gestureDefault (k);
+}
+
+const char* choreCaseName (int c)
+{
+    static const char* names[] = { "CALME", "GROOVE", "MONTÉE", "DROP", "BREAK" };
+    return c >= 0 && c < numChoreCases ? names[c] : "?";
+}
+
+const char* choreColourName (int c)
+{
+    static const char* names[] = { "COULEUR DES FIGURES", "BLANC", "ROUGE", "JAUNE", "VERT", "BLEU CLAIR", "BLEU FONCÉ", "ROSE",
+                                   "MULTICOLORE", "CHANGE À CHAQUE TEMPS", "CHANGE À CHAQUE MESURE" };
+    return c >= 0 && c < ChoreMoment::numColourChoices ? names[c] : "?";
+}
+
+const char* choreKickName (int k)
+{
+    static const char* names[] = { "KICK : RIEN", "KICK : GROSSIT", "KICK : TOURNE D'UN CRAN", "KICK : FIGURE SUIVANTE", "KICK : SCINTILLE" };
+    return k >= 0 && k < ChoreMoment::numKicks ? names[k] : "?";
+}
+
 namespace
 {
 juce::ValueTree motionTree (const Motion& m, int look)
@@ -264,6 +332,17 @@ std::vector<Profile> builtInProfiles()
         make ("PAR LED RGBWA+UV 10 CH", Kind::par, { { R::dimmer }, { R::red }, { R::green }, { R::blue }, { R::white }, { R::amber }, { R::uv }, { R::strobe, 10 }, { R::fixed, 0 }, { R::fixed, 0 } }),
         make ("LYRE SPOT 11 CH", Kind::movingHead, { { R::pan }, { R::panFine }, { R::tilt }, { R::tiltFine }, { R::moveSpeed, 0 }, { R::dimmer }, { R::strobe, 10 }, { R::colorWheel }, { R::gobo }, { R::fixed, 0 }, { R::fixed, 0 } }),
         make ("LYRE WASH RGBW 14 CH", Kind::movingHead, { { R::pan }, { R::panFine }, { R::tilt }, { R::tiltFine }, { R::moveSpeed, 0 }, { R::dimmer }, { R::strobe, 10 }, { R::red }, { R::green }, { R::blue }, { R::white }, { R::fixed, 0 }, { R::fixed, 0 }, { R::fixed, 0 } }),
+        // SHEHDS LED Beam+Wash 6x15W RGBW 4in1 « Bee Eye » (mode d'emploi du fabricant : menu 1 = adresse, menu 2 « Aisle » = 10 ou
+        // 15 canaux). Pan 540°, tilt 180°. Rotation des faisceaux : 0-127 position, 128-190 sens horaire (lent vers 190),
+        // 191-255 l'autre sens ; strobe 0 = aucun, 1-255 rapide -> lent ; 15 CH : CH13 macros couleurs, CH14 leur vitesse,
+        // dernier canal RESET (245-255) : toujours à 0.
+        make ("LYRE SHEHDS BEE EYE 6X15W 15 CH", Kind::movingHead,
+              { { R::pan }, { R::panFine }, { R::tilt }, { R::tiltFine }, { R::moveSpeed, 0 }, { R::beamRotate, 0, 128, 190, 0, 0, -1, -1, true },
+                { R::dimmer }, { R::strobe, 0, 1, 40, 0 }, { R::red }, { R::green }, { R::blue }, { R::white }, { R::fixed, 0 }, { R::fixed, 0 },
+                { R::fixed, 0 } }),
+        make ("LYRE SHEHDS BEE EYE 6X15W 10 CH", Kind::movingHead,
+              { { R::pan }, { R::tilt }, { R::beamRotate, 0, 128, 190, 0, 0, -1, -1, true }, { R::dimmer }, { R::strobe, 0, 1, 40, 0 },
+                { R::red }, { R::green }, { R::blue }, { R::white }, { R::fixed, 0 } }),
         make ("LASER DMX 7 CH", Kind::laser, { { R::laserMode, 200 }, { R::laserPattern }, { R::laserSize }, { R::laserX }, { R::laserY }, { R::laserRotate }, { R::laserColor } }),
         // BoomToneDJ KUB 1500 RGB, mode DMX 12 canaux (manuel p. 9-10) : CH1 mode (42-83 = DMX), CH2 motifs groupe A,
         // CH3 groupe B, CH4 rotation (0-127 angle, au-delà rotation auto), CH5-6 rotations G/D H/B (0 = aucune),
@@ -309,6 +388,153 @@ std::vector<Profile> Rig::allProfiles() const
     return all;
 }
 
+const CustomFigure* Rig::findFigure (int id) const noexcept
+{
+    for (const auto& f : laserFigures)
+        if (f.id == id)
+            return &f;
+    return nullptr;
+}
+
+const CustomChore* Rig::findChore (int id) const noexcept
+{
+    for (const auto& c : laserChores)
+        if (c.id == id)
+            return &c;
+    return nullptr;
+}
+
+int Rig::newFigureId() const noexcept
+{
+    int id = 1;
+    for (const auto& f : laserFigures)
+        id = juce::jmax (id, f.id + 1);
+    return juce::jmin (id, LaserLook::maxCustomId);
+}
+
+int Rig::newChoreId() const noexcept
+{
+    int id = 1;
+    for (const auto& c : laserChores)
+        id = juce::jmax (id, c.id + 1);
+    return juce::jmin (id, LaserLook::maxCustomId);
+}
+
+void Rig::forgetFigure (int id)
+{
+    const int ref = LaserLook::customFigureBase + id;
+    auto fix = [ref] (LaserLook& l)
+    {
+        if (l.figure == ref)
+            l.figure = -1; // CHORÉ ÉQUILIBRÉE
+    };
+    fix (laser);
+    for (auto& l : lookLaser)
+        fix (l);
+    for (auto& c : laserChores)
+        for (auto& m : c.moments)
+            m.figures.erase (std::remove (m.figures.begin(), m.figures.end(), ref), m.figures.end());
+    laserFigures.erase (std::remove_if (laserFigures.begin(), laserFigures.end(), [id] (const CustomFigure& f) { return f.id == id; }),
+                        laserFigures.end());
+}
+
+void Rig::forgetChore (int id)
+{
+    const int ref = -(LaserLook::customChoreBase + id);
+    if (laser.figure == ref)
+        laser.figure = -1;
+    for (auto& l : lookLaser)
+        if (l.figure == ref)
+            l.figure = -1;
+    laserChores.erase (std::remove_if (laserChores.begin(), laserChores.end(), [id] (const CustomChore& c) { return c.id == id; }),
+                       laserChores.end());
+}
+
+juce::ValueTree figureToTree (const CustomFigure& f)
+{
+    juce::ValueTree t ("LASERFIG");
+    t.setProperty ("id", f.id, nullptr);
+    t.setProperty ("name", f.name, nullptr);
+    t.setProperty ("motif", f.motif, nullptr);
+    juce::StringArray g;
+    for (const auto& x : f.gestures)
+        g.add (juce::String (x.mode) + ":" + juce::String (x.value, 4) + ":" + juce::String (x.speed) + ":" + juce::String (x.trigger) + ":"
+               + juce::String ((int) x.strong) + ":" + juce::String ((int) x.reverse));
+    t.setProperty ("gestures", g.joinIntoString (";"), nullptr);
+    return t;
+}
+
+bool figureFromTree (const juce::ValueTree& t, CustomFigure& f)
+{
+    if (! t.hasType ("LASERFIG"))
+        return false;
+    f = CustomFigure();
+    f.id = juce::jlimit (0, LaserLook::maxCustomId, (int) t.getProperty ("id", 0));
+    f.name = t.getProperty ("name").toString().substring (0, 40);
+    f.motif = juce::jlimit (0, 127, (int) t.getProperty ("motif", 0));
+    const auto g = juce::StringArray::fromTokens (t.getProperty ("gestures").toString(), ";", "");
+    for (int k = 0; k < numGestures && k < g.size(); ++k)
+    {
+        const auto v = juce::StringArray::fromTokens (g[k], ":", "");
+        if (v.size() < 6)
+            continue;
+        auto& x = f.gestures[(size_t) k];
+        x.mode = juce::jlimit (0, (int) Gesture::numModes - 1, v[0].getIntValue());
+        x.value = juce::jlimit (gestureMin (k), gestureMax (k), v[1].getFloatValue());
+        x.speed = juce::jlimit (0, 4, v[2].getIntValue());
+        x.trigger = juce::jlimit (0, (int) Gesture::numTriggers - 1, v[3].getIntValue());
+        x.strong = v[4].getIntValue() != 0;
+        x.reverse = v[5].getIntValue() != 0;
+    }
+    return true;
+}
+
+namespace
+{
+juce::ValueTree choreToTree (const CustomChore& c)
+{
+    juce::ValueTree t ("LASERCHORE");
+    t.setProperty ("id", c.id, nullptr);
+    t.setProperty ("name", c.name, nullptr);
+    for (int k = 0; k < numChoreCases; ++k)
+    {
+        const auto& m = c.moments[(size_t) k];
+        juce::StringArray figs;
+        for (int f : m.figures)
+            figs.add (juce::String (f));
+        t.setProperty ("case" + juce::String (k),
+                       figs.joinIntoString (",") + "|" + juce::String (m.every) + "|" + juce::String ((int) m.speedUp) + "|" + juce::String (m.colour)
+                           + "|" + juce::String (m.kick),
+                       nullptr);
+    }
+    return t;
+}
+
+CustomChore choreFromTree (const juce::ValueTree& t)
+{
+    CustomChore c;
+    c.id = juce::jlimit (0, LaserLook::maxCustomId, (int) t.getProperty ("id", 0));
+    c.name = t.getProperty ("name").toString().substring (0, 40);
+    for (int k = 0; k < numChoreCases; ++k)
+    {
+        const auto parts = juce::StringArray::fromTokens (t.getProperty ("case" + juce::String (k)).toString(), "|", "");
+        if (parts.size() < 5)
+            continue;
+        auto& m = c.moments[(size_t) k];
+        for (const auto& f : juce::StringArray::fromTokens (parts[0], ",", ""))
+            if (f.trim().isNotEmpty())
+                if (const int ref = f.getIntValue();
+                    (ref >= 1 && ref <= numLaserFigures) || (ref > LaserLook::customFigureBase && ref <= LaserLook::customFigureBase + LaserLook::maxCustomId))
+                    m.figures.push_back (ref);
+        m.every = juce::jlimit (1, 32, parts[1].getIntValue());
+        m.speedUp = parts[2].getIntValue() != 0;
+        m.colour = juce::jlimit (0, (int) ChoreMoment::numColourChoices - 1, parts[3].getIntValue());
+        m.kick = juce::jlimit (0, (int) ChoreMoment::numKicks - 1, parts[4].getIntValue());
+    }
+    return c;
+}
+} // namespace
+
 juce::ValueTree Rig::toTree() const
 {
     juce::ValueTree t (treeType);
@@ -353,6 +579,10 @@ juce::ValueTree Rig::toTree() const
     for (int i = 0; i < (int) lookMotion.size(); ++i)
         if (lookMotion[(size_t) i].own)
             t.appendChild (motionTree (lookMotion[(size_t) i], i + 1), nullptr);
+    for (const auto& f : laserFigures)
+        t.appendChild (figureToTree (f), nullptr);
+    for (const auto& c : laserChores)
+        t.appendChild (choreToTree (c), nullptr);
     for (const auto& p : customProfiles)
     {
         juce::ValueTree pt ("PROFILE");
@@ -478,7 +708,10 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             l.colour = juce::jlimit (0, LaserLook::numColours, (int) child.getProperty ("colour", 0));
             l.still = (bool) child.getProperty ("still", false);
             l.program = juce::jlimit (0, (int) LaserLook::numPrograms - 1, (int) child.getProperty ("program", 0));
-            l.figure = juce::jlimit (-LaserLook::numChores, numLaserFigures, (int) child.getProperty ("figure", 0));
+            const int fig = (int) child.getProperty ("figure", 0);
+            l.figure = LaserLook::isCustomFigure (fig) || LaserLook::isCustomChore (fig)
+                           ? juce::jlimit (-(LaserLook::customChoreBase + LaserLook::maxCustomId), LaserLook::customFigureBase + LaserLook::maxCustomId, fig)
+                           : juce::jlimit (-LaserLook::numChores, numLaserFigures, fig);
             l.size = juce::jlimit (30, 200, (int) child.getProperty ("size", 100));
             l.theme = juce::jlimit (0, numLaserThemes - 1, (int) child.getProperty ("theme", 0));
             l.fun = juce::jlimit (0, (int) LaserLook::numFun - 1, (int) child.getProperty ("fun", (int) LaserLook::funRare));
@@ -490,6 +723,18 @@ Rig Rig::fromTree (const juce::ValueTree& t)
             }
             else if (look >= 1 && look <= (int) r.lookLaser.size())
                 r.lookLaser[(size_t) look - 1] = l;
+        }
+        else if (child.hasType ("LASERFIG"))
+        {
+            CustomFigure f;
+            if (figureFromTree (child, f) && f.id > 0 && r.findFigure (f.id) == nullptr)
+                r.laserFigures.push_back (f);
+        }
+        else if (child.hasType ("LASERCHORE"))
+        {
+            const auto c = choreFromTree (child);
+            if (c.id > 0 && r.findChore (c.id) == nullptr)
+                r.laserChores.push_back (c);
         }
         else if (child.hasType ("FIXTURE"))
         {
@@ -696,7 +941,16 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     }
     if (newKick)
         ++kickSteps;
+    if (newHat)
+        ++hatSteps;
     lowLevel += (0.5f * (in.bands[0] + in.bands[1]) - lowLevel) * (float) std::min (1.0, dt / 0.15);
+    if (! bassHigh && lowLevel > 0.45f)
+    {
+        bassHigh = true; // un coup de basse (gestes SUR LA MUSIQUE : BASSES)
+        ++bassSteps;
+    }
+    else if (bassHigh && lowLevel < 0.3f)
+        bassHigh = false;
     if (in.laserCountdown != seenCountdown)
     {
         // Compte à rebours : les 4 temps qui suivent l'appui (un chiffre par temps : 4, 3, 2, 1)
@@ -705,13 +959,59 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
     }
     figureShown = -1;
 
+    // Aperçu des éditeurs FIGURES / CHORÉS : début, TESTER SUR UN DROP (4 temps de montée puis le drop), et la musique
+    // que Prism joue quand rien n'est entendu (un kick par temps, des charleys entre, des doubles-croches en montée)
+    const bool previewOn = preview.kind != LaserPreview::none;
+    if (previewOn && ! previewWasOn)
+    {
+        previewStartBeat = in.beats;
+        seenDropTest = preview.dropTest;
+        previewDropBeat = -1.0e9;
+    }
+    previewWasOn = previewOn;
+    if (previewOn && preview.dropTest != seenDropTest)
+    {
+        seenDropTest = preview.dropTest;
+        previewDropBeat = std::ceil (in.beats - 0.05) + 4.0;
+    }
+    synthKick *= (float) std::exp (-dt / 0.16);
+    synthHat *= (float) std::exp (-dt / 0.08);
+    synthLow *= (float) std::exp (-dt / 0.35);
+    const bool synth = previewOn && noKick;
+    if (synth)
+    {
+        const double sixteenth = std::floor (in.beats * 4.0) / 4.0;
+        if (std::abs (sixteenth - synthBeat) > 0.01)
+        {
+            const auto inBeat = (int) std::llround ((sixteenth - std::floor (sixteenth)) * 4.0); // 0..3 : double-croche dans le temps
+            const bool rise = in.beats >= previewDropBeat - 4.0 && in.beats < previewDropBeat;
+            if (inBeat == 0 && ! rise)
+            {
+                synthKick = synthLow = 1.0f;
+                ++synthKicks;
+            }
+            if (rise || inBeat == 2)
+            {
+                synthHat = 1.0f;
+                ++synthHats;
+            }
+            synthBeat = sixteenth;
+        }
+    }
+
     // Appareils éclairants (pour le chenillard) : PAR, lyres, autres.
     // Réglage de chaque appareil dans le LOOK actif : ceux qui sont sur une cible ou éteints sortent du chenillard
     const bool lookOn = in.look >= 1 && in.look <= Rig::numLooks;
     static const LookPart followPart {};
     auto partOf = [&] (const Fixture& f) -> const LookPart& { return lookOn ? f.look[(size_t) in.look - 1] : followPart; };
     auto isHeadProfile = [] (const Profile& p) { return p.has (Role::pan) || p.has (Role::tilt); };
-    const LaserLook& laserLook = rig.laserFor (in.look);
+    const LaserLook& lookLaser = rig.laserFor (in.look);
+    // Aperçu : le laser est piloté par Prism, sans motif ni couleur imposés par le look (son thème et sa TAILLE restent)
+    LaserLook previewLook = lookLaser;
+    previewLook.program = LaserLook::prismProgram;
+    previewLook.pattern = LaserLook::autoPattern;
+    previewLook.colour = 0;
+    previewLook.still = false;
     int numLit = 0, numHeads = 0;
     bool anySides = false; // des appareils dans les groupes GAUCHE / DROITE (ambiance GAUCHE-DROITE)
     for (const auto& f : rig.fixtures)
@@ -772,9 +1072,12 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         view.kind = profile->kind;
         view.numChannels = (int) profile->channels.size();
         const bool testing = testFixture == (int) fi;
+        const LaserLook& laserLook = previewOn && profile->kind == Kind::laser ? previewLook : lookLaser;
         const bool isHead = isHeadProfile (*profile);
         const LookPart& part = profile->kind == Kind::fog ? followPart : partOf (fx);
         int role = part.role, target = part.target, aimColour = part.colour, aimLevel = part.level;
+        if (previewOn && profile->kind == Kind::laser)
+            role = roleFollow; // aperçu : même un laser fixe ou éteint dans le look le joue
         if (in.aimAll && isHead)
         {
             // À la main : toutes les lyres sur la 1re cible (BOULE), en blanc plein
@@ -1006,40 +1309,102 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
         }
         // FIGURE (motif + mouvement + rotation) ou CHORÉ : Prism choisit la figure selon la musique ; compte à rebours au pad.
         // Les motifs sont égalisés (laserMotifExtent) et réagissent au son selon la figure et la choré.
+        // Figures et chorés perso (éditeurs FIGURES / CHORÉS) ; aperçu des éditeurs sur tous les lasers.
         const LaserFigure* figure = nullptr;
+        const CustomFigure* custom = nullptr;
         int rawRot = -1, rawX = -1, rawSize = -1, raw3dPan = 0, raw3dTilt = 0, rawDraw = 0, rawDots = 0, rawGlitch = 0;
         int figureColourRaw = -1, figureColourPos = -1;
+        bool laserDark = false; // choré perso : aucune figure cochée dans ce moment -> laser éteint
         if (profile->kind == Kind::laser && role != roleAim && role != roleOff && laserLook.program == LaserLook::prismProgram)
         {
             const bool safety = fx.tiltMin > 0.001f || fx.tiltMax < 0.999f;
+            const bool usePreview = previewOn;
+            const bool fake = usePreview && synth; // aperçu sans musique : Prism joue un kick par temps et des charleys
+            // Ce que le laser entend (la vraie musique, ou celle de l'aperçu)
+            const float kp = fake ? synthKick : kickPulse, hp = fake ? synthHat : hatPulse, lowv = fake ? 0.6f * synthLow : lowLevel;
+            const int ks = fake ? synthKicks : kickSteps, hs = fake ? synthHats : hatSteps, bs = fake ? synthKicks : bassSteps;
+            // Moment de la musique pour le laser (l'aperçu impose le sien)
+            int lm = choreMoment;
+            bool lmBreak = noKick;
+            double lmStart = momentStartBeat, lmDrop = dropCueBeat;
+            if (usePreview)
+            {
+                lmBreak = false;
+                lmStart = previewStartBeat;
+                if (in.beats >= previewDropBeat - 4.0 && in.beats < previewDropBeat)
+                {
+                    lm = momentRise;
+                    lmStart = previewDropBeat - 4.0;
+                }
+                else if (in.beats >= previewDropBeat && in.beats < previewDropBeat + 32.0)
+                    lm = momentDrop, lmStart = lmDrop = previewDropBeat;
+                else if (preview.kind == LaserPreview::choreKind)
+                {
+                    static const int moments[] = { momentCalm, momentGroove, momentRise, momentDrop, momentCalm };
+                    const int c = juce::jlimit (0, numChoreCases - 1, preview.choreCase);
+                    lm = moments[c];
+                    lmBreak = c == caseBreak;
+                    // la case tourne en boucle : la montée recommence toutes les 8 mesures, le drop aussi (couleurs du début du drop)
+                    const double loop = std::floor (juce::jmax (0.0, in.beats - previewStartBeat) / 32.0) * 32.0;
+                    lmStart = previewStartBeat + loop;
+                    if (lm == momentDrop)
+                        lmDrop = lmStart;
+                }
+                else
+                    lm = momentGroove;
+            }
             auto mix = [] (long long v)
             {
                 auto x = (uint64_t) v * 0x9E3779B97F4A7C15ull;
                 x ^= x >> 29;
                 return (int) (x % 1000003ull);
             };
-            const int choreIdx = LaserLook::choreIndex (laserLook.figure);
+            const int choreIdx = usePreview ? -1 : LaserLook::choreIndex (laserLook.figure);
             const LaserChore* chore = choreIdx >= 0 && choreIdx < numLaserChores ? &laserChores[choreIdx] : nullptr;
+            const CustomChore* myChore = usePreview ? (preview.kind == LaserPreview::choreKind ? &preview.chore : nullptr)
+                                         : LaserLook::isCustomChore (laserLook.figure) ? rig.findChore (LaserLook::customId (laserLook.figure))
+                                                                                         : nullptr;
+            const ChoreMoment* cm = nullptr;
+            if (myChore != nullptr)
+            {
+                const int c = lm == momentCalm ? (lmBreak ? caseBreak : caseCalm) : lm == momentRise ? caseRise : lm == momentDrop ? caseDrop : caseGroove;
+                cm = &myChore->moments[(size_t) c];
+            }
             auto inChore = [&] (const LaserFigure& f) { return chore == nullptr || f.chores == 0 || (f.chores & chore->bit) != 0; };
             double figureStart = 0.0; // début de la figure (animations)
             static const LaserFigure countdownFigure { "4-3-2-1", momentFun,
                                                        { laserCountdownFrames[0], laserCountdownFrames[1], laserCountdownFrames[2], laserCountdownFrames[3] },
                                                        4, 0, 0, 0, fig::prism, fig::prism, 0, 0, 0, false, 4, 0, reactBeatFrames };
+            // Une référence de figure (LaserLook::figure > 0) -> intégrée ou perso
+            auto pick = [&] (int ref)
+            {
+                if (ref >= 1 && ref <= numLaserFigures)
+                    figure = &laserFigures[ref - 1];
+                else if (LaserLook::isCustomFigure (ref))
+                    custom = usePreview && preview.kind == LaserPreview::figureKind && preview.figure.id == LaserLook::customId (ref)
+                                 ? &preview.figure
+                                 : rig.findFigure (LaserLook::customId (ref));
+            };
             if (familyChannel != nullptr && in.beats >= countdownBeat && in.beats < countdownBeat + 4.0)
             {
                 figure = &countdownFigure;
                 figureStart = countdownBeat;
             }
-            else if (laserLook.figure > 0 && laserLook.figure <= numLaserFigures)
+            else if (usePreview && preview.kind == LaserPreview::figureKind)
             {
-                figure = &laserFigures[laserLook.figure - 1];
+                custom = &preview.figure;
+                figureStart = previewStartBeat;
+            }
+            else if (! usePreview && laserLook.figure > 0)
+            {
+                pick (laserLook.figure);
                 figureStart = 0.0;
             }
-            else if (chore != nullptr && ! (noKick && energy < 0.02f)) // CHORÉ : rien sans musique
+            else if ((chore != nullptr || myChore != nullptr) && (usePreview || ! (noKick && energy < 0.02f))) // CHORÉ : rien sans musique
             {
                 // Figure rigolote : pendant le groove, à la 7e mesure d'un bloc de 8 (SOUVENT : chaque bloc ; RARE : 1 sur 4)
-                const int fun = chore->fun >= 0 ? chore->fun : laserLook.fun;
-                if (choreMoment == momentGroove && fun != LaserLook::funNever)
+                const int fun = chore != nullptr && chore->fun >= 0 ? chore->fun : laserLook.fun;
+                if (lm == momentGroove && fun != LaserLook::funNever && ! usePreview)
                 {
                     const long long block = (long long) std::floor (in.beats / 32.0);
                     const double pos = in.beats - (double) block * 32.0;
@@ -1061,35 +1426,112 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 if (figure == nullptr)
                 {
                     // Une figure du moment, changée au rythme de la choré ; en montée de plus en plus vite
-                    const double progress = in.beats - momentStartBeat;
+                    const double progress = in.beats - lmStart;
+                    const double every = cm != nullptr ? (double) juce::jmax (1, cm->every) : 0.0;
+                    const bool accel = cm != nullptr ? cm->speedUp && lm == momentRise : lm == momentRise;
+                    const double r1 = cm != nullptr ? every : chore->rise1, r2 = cm != nullptr ? juce::jmax (0.5, every / 2.0) : chore->rise2,
+                                 r3 = cm != nullptr ? juce::jmax (0.25, every / 4.0) : chore->rise3;
                     long long segment = 0;
-                    if (choreMoment == momentRise)
+                    if (accel)
                     {
-                        const auto steps1 = (long long) std::floor (16.0 / chore->rise1), steps2 = (long long) std::floor (8.0 / chore->rise2);
-                        segment = progress < 16.0 ? (long long) (progress / chore->rise1)
-                                  : progress < 24.0 ? steps1 + (long long) ((progress - 16.0) / chore->rise2)
-                                                    : steps1 + steps2 + (long long) ((progress - 24.0) / chore->rise3);
+                        const auto steps1 = (long long) std::floor (16.0 / r1), steps2 = (long long) std::floor (8.0 / r2);
+                        segment = progress < 16.0 ? (long long) (progress / r1)
+                                  : progress < 24.0 ? steps1 + (long long) ((progress - 16.0) / r2)
+                                                    : steps1 + steps2 + (long long) ((progress - 24.0) / r3);
                         figureStart = in.beats; // pas d'animation en montée
                     }
                     else
                     {
-                        const double period = choreMoment == momentCalm ? chore->calm : choreMoment == momentDrop ? chore->drop : chore->groove;
+                        const double period = cm != nullptr ? every
+                                              : lm == momentCalm ? chore->calm : lm == momentDrop ? chore->drop : chore->groove;
                         segment = (long long) std::floor (in.beats / period);
                         figureStart = (double) segment * period;
                     }
-                    // HYPNOSE : en groove, les figures calmes aussi
-                    const bool calmToo = chore->bit == choreBitHypno && choreMoment == momentGroove;
-                    int list[numLaserFigures], n = 0;
-                    for (int k = 0; k < numLaserFigures; ++k)
+                    if (cm != nullptr && cm->kick == ChoreMoment::kickNext)
+                        segment = ks; // une figure par kick
+                    if (cm != nullptr)
                     {
-                        const auto& f = laserFigures[k];
-                        if ((f.moment == choreMoment || (calmToo && f.moment == momentCalm)) && inChore (f) && ! (f.unsafeY && safety))
-                            list[n++] = k;
+                        // Choré perso : les figures cochées dans la case (une figure disparue ou dangereuse avec la SÉCURITÉ est sautée)
+                        int list[64], n = 0;
+                        for (int ref : cm->figures)
+                        {
+                            if (n >= 64)
+                                break;
+                            if (ref >= 1 && ref <= numLaserFigures ? ! (laserFigures[ref - 1].unsafeY && safety)
+                                                                   : LaserLook::isCustomFigure (ref) && rig.findFigure (LaserLook::customId (ref)) != nullptr)
+                                list[n++] = ref;
+                        }
+                        if (n > 0)
+                            pick (list[(mix (choreEpisode) + (int) (segment % 1000000)) % n]);
+                        else
+                            laserDark = true;
                     }
-                    if (n > 0)
-                        figure = &laserFigures[list[(mix (choreEpisode) + (int) (segment % 1000000)) % n]];
+                    else
+                    {
+                        // HYPNOSE : en groove, les figures calmes aussi
+                        const bool calmToo = chore->bit == choreBitHypno && lm == momentGroove;
+                        int list[numLaserFigures], n = 0;
+                        for (int k = 0; k < numLaserFigures; ++k)
+                        {
+                            const auto& f = laserFigures[k];
+                            if ((f.moment == lm || (calmToo && f.moment == momentCalm)) && inChore (f) && ! (f.unsafeY && safety))
+                                list[n++] = k;
+                        }
+                        if (n > 0)
+                            figure = &laserFigures[list[(mix (choreEpisode) + (int) (segment % 1000000)) % n]];
+                    }
                 }
             }
+
+            // Couleur du thème selon le moment de la musique (figures intégrées, et gestes COULEUR = THÈME DU LOOK)
+            const auto& theme = laserThemes[juce::jlimit (0, numLaserThemes - 1, laserLook.theme)];
+            auto nearest = [] (juce::Colour c)
+            {
+                if (c.getSaturation() < 0.3f)
+                    return 0;
+                const float h = c.getHue();
+                return h < 0.08f || h >= 0.92f ? 1 : h < 0.2f ? 2 : h < 0.42f ? 3 : h < 0.58f ? 4 : h < 0.75f ? 5 : 6;
+            };
+            const bool follow = theme.calm < 0;
+            const long long beat = (long long) std::floor (in.beats);
+            auto themeColour = [&]
+            {
+                if (laserLook.colour > 0)
+                    figureColourPos = laserLook.colour - 1;
+                else if (lm == momentDrop && in.beats - lmDrop < 8.0 && in.beats >= lmDrop && theme.dropRaw >= 0)
+                    figureColourRaw = theme.dropRaw; // le drop arrive en multicolore, 2 mesures
+                else if (chore != nullptr && chore->colourEvery > 0 && lm != momentCalm)
+                {
+                    const long long step = beat / chore->colourEvery;
+                    if (follow)
+                        figureColourPos = chore->colourEvery == 1 ? (int) (step % numLaserColours) : nearest (colour);
+                    else
+                    {
+                        const int seq[4] = { theme.a, theme.b, theme.after, theme.calm };
+                        figureColourPos = seq[(size_t) (step % (chore->colourEvery == 1 ? 4 : 2))];
+                    }
+                }
+                else if (follow)
+                    figureColourPos = nearest (colour);
+                else if (lm == momentCalm)
+                    figureColourPos = theme.calm;
+                else if (lm == momentDrop)
+                    figureColourPos = theme.after;
+                else
+                    figureColourPos = ((lm == momentRise ? beat : beat / 8) % 2 == 0) ? theme.a : theme.b;
+            };
+            // Couleurs qui défilent (geste COULEUR en mouvement / sur la musique, choré perso) : celles du thème, ou les 7 du laser
+            auto cycleColour = [&] (long long step)
+            {
+                if (follow)
+                    figureColourPos = (int) (((step % numLaserColours) + numLaserColours) % numLaserColours);
+                else
+                {
+                    const int seq[4] = { theme.a, theme.b, theme.after, theme.calm };
+                    figureColourPos = seq[(size_t) (((step % 4) + 4) % 4)];
+                }
+            };
+
             if (figure != nullptr)
             {
                 const int react = figure->react | (chore != nullptr ? chore->react : 0);
@@ -1100,41 +1542,41 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                     if ((figure->react & reactBeatFrames) != 0)
                         frame = (int) (((long long) std::floor (in.beats - figureStart)) % figure->numFrames);
                     else if ((figure->react & reactKickFrames) != 0)
-                        frame = kickSteps % figure->numFrames;
+                        frame = ks % figure->numFrames;
                     else
                         frame = (int) std::floor (juce::jmax (0.0, in.beats - figureStart) * (chore != nullptr ? chore->framesPerBeat : 2.0))
                                 % figure->numFrames;
                 }
                 pattern = figure->frames[juce::jlimit (0, 9, frame)];
                 figureShown = figureShown >= 0 ? figureShown : (figure == &countdownFigure ? numLaserFigures : (int) (figure - laserFigures));
-                laserOn = rig.lasers && laserLook.pattern != LaserLook::offPattern;
-                const double progress = in.beats - momentStartBeat;
+                laserOn = usePreview ? ! in.laserKill : rig.lasers && laserLook.pattern != LaserLook::offPattern;
+                const double progress = in.beats - lmStart;
                 const long long barNow = (long long) std::floor (in.beats / 4.0);
 
                 // Rotation : celle de la figure ; d'un cran par kick (figure ou choré GROOVE) ; sens inversé à chaque mesure (FOLIE)
                 rawRot = figure->rot >= 0 ? figure->rot
                          : figure->rot == fig::rotAccel
-                             ? 128 + juce::roundToInt (63.0 * juce::jlimit (0.0, 1.0, choreMoment == momentRise ? progress / 32.0 : 0.5))
+                             ? 128 + juce::roundToInt (63.0 * juce::jlimit (0.0, 1.0, lm == momentRise ? progress / 32.0 : 0.5))
                          : figure->rot == fig::rotFlip ? ((barNow % 2) == 0 ? 150 : 214)
                                                        : -1;
                 if ((figure->react & reactKickRot) != 0 || (chore != nullptr && chore->rotOnKick && figure->rot != 0))
-                    rawRot = (kickSteps * 16) % 128; // angle fixe (0-127), 45° par kick
+                    rawRot = (ks * 16) % 128; // angle fixe (0-127), 45° par kick
                 else if (chore != nullptr && chore->flipRotation && rawRot >= 128 && barNow % 2 == 1)
                     rawRot = rawRot < 192 ? rawRot + 64 : rawRot - 64;
 
                 raw3dPan = figure->h3d;
                 if ((react & reactBass3d) != 0 && figure->h3d == 0)
-                    raw3dPan = juce::jlimit (0, 40, juce::roundToInt (48.0f * lowLevel)); // se penche avec les basses (angle fixe)
+                    raw3dPan = juce::jlimit (0, 40, juce::roundToInt (48.0f * lowv)); // se penche avec les basses (angle fixe)
                 raw3dTilt = safety ? 0 : figure->v3d; // SÉCURITÉ PUBLIC : aucune inclinaison 3D haut / bas (elle déplace tout le dessin)
                 rawX = figure->x;
                 rawDraw = figure->draw;
                 rawDots = figure->dots;
                 const bool dotsNow = (figure->react & reactHatDots) != 0
                                      || (chore != nullptr && (chore->react & reactHatDots) != 0
-                                         && (choreMoment == momentDrop || chore->bit == choreBitCrazy));
-                if (dotsNow && hatPulse > 0.5f)
+                                         && (lm == momentDrop || chore->bit == choreBitCrazy));
+                if (dotsNow && hp > 0.5f)
                     rawDots = 200; // scintille sur les charleys
-                if (chore != nullptr && chore->glitchOnDrop && choreMoment == momentDrop && in.beats - dropCueBeat < 1.0)
+                if (chore != nullptr && chore->glitchOnDrop && lm == momentDrop && in.beats - lmDrop < 1.0)
                     rawGlitch = 200;
 
                 // Position : centre, ou mouvements calés sur le tempo (Y toujours borné par la SÉCURITÉ PUBLIC, plus bas)
@@ -1165,46 +1607,174 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 {
                     const float extent = (float) juce::jmax ((uint8_t) 20, laserMotifExtent[(size_t) juce::jlimit (0, 127, pattern)]);
                     const float base = 0.5f * laserTargetExtent / extent * (float) laserLook.size / 100.0f;
-                    laserSize = juce::jlimit (0.06f, 1.0f, base * (1.0f + kickAmt * kickPulse));
+                    laserSize = juce::jlimit (0.06f, 1.0f, base * (1.0f + kickAmt * kp));
                     rawSize = -1;
                 }
 
                 // Couleur : choisie (COULEUR n), sinon le thème selon le moment de la musique (et la cadence de la choré)
-                const auto& theme = laserThemes[juce::jlimit (0, numLaserThemes - 1, laserLook.theme)];
-                auto nearest = [] (juce::Colour c)
+                themeColour();
+            }
+            else if (custom != nullptr)
+            {
+                // Figure perso : le motif, puis chaque geste (fixe / en mouvement calé sur le tempo / sur la musique)
+                pattern = juce::jlimit (0, 127, custom->motif);
+                figureShown = figureShown >= 0 ? figureShown : LaserLook::customFigureBase + custom->id;
+                laserOn = usePreview ? ! in.laserKill : rig.lasers && laserLook.pattern != LaserLook::offPattern;
+                const double barPos = in.beats - 4.0 * std::floor (in.beats / 4.0);
+                auto trigPulse = [&] (int t)
                 {
-                    if (c.getSaturation() < 0.3f)
-                        return 0;
-                    const float h = c.getHue();
-                    return h < 0.08f || h >= 0.92f ? 1 : h < 0.2f ? 2 : h < 0.42f ? 3 : h < 0.58f ? 4 : h < 0.75f ? 5 : 6;
-                };
-                const bool follow = theme.calm < 0;
-                const long long beat = (long long) std::floor (in.beats);
-                if (laserLook.colour > 0)
-                    figureColourPos = laserLook.colour - 1;
-                else if (choreMoment == momentDrop && in.beats - dropCueBeat < 8.0 && theme.dropRaw >= 0)
-                    figureColourRaw = theme.dropRaw; // le drop arrive en multicolore, 2 mesures
-                else if (chore != nullptr && chore->colourEvery > 0 && choreMoment != momentCalm)
-                {
-                    const long long step = beat / chore->colourEvery;
-                    if (follow)
-                        figureColourPos = chore->colourEvery == 1 ? (int) (step % numLaserColours) : nearest (colour);
-                    else
+                    switch (t)
                     {
-                        const int seq[4] = { theme.a, theme.b, theme.after, theme.calm };
-                        figureColourPos = seq[(size_t) (step % (chore->colourEvery == 1 ? 4 : 2))];
+                        case Gesture::bassTrigger: return juce::jlimit (0.0f, 1.0f, 1.6f * lowv);
+                        case Gesture::hatTrigger: return hp;
+                        case Gesture::barTrigger: return (float) std::exp (-barPos * beatLen / 0.18);
+                        default: return kp;
                     }
+                };
+                auto trigSteps = [&] (int t) -> long long
+                {
+                    switch (t)
+                    {
+                        case Gesture::bassTrigger: return bs;
+                        case Gesture::hatTrigger: return hs;
+                        case Gesture::barTrigger: return (long long) std::floor (in.beats / 4.0);
+                        default: return ks;
+                    }
+                };
+                auto wave = [&] (const Gesture& g) // -1..1, un aller-retour par période
+                {
+                    return (float) std::sin (std::fmod (juce::jmax (0.0, in.beats - figureStart) / gesturePeriod (g.speed), 1.0)
+                                             * juce::MathConstants<double>::twoPi);
+                };
+                auto autoRaw = [] (const Gesture& g) { return 128 + juce::jlimit (0, 127, juce::roundToInt ((float) g.speed / 4.0f * 120.0f) + 4); };
+                const auto& gs = custom->gestures;
+
+                // TAILLE (en %, égalisée comme les autres figures, × TAILLE du look) ; « respire » en mouvement
+                {
+                    const auto& g = gs[gestureSize];
+                    float pct = juce::jlimit (30.0f, 200.0f, g.value);
+                    if (g.mode == Gesture::movingMode)
+                        pct *= 0.6f + 0.2f * (1.0f + wave (g));
+                    else if (g.mode == Gesture::musicMode)
+                        pct *= 1.0f + (g.strong ? 0.6f : 0.2f) * trigPulse (g.trigger);
+                    const float extent = (float) juce::jmax ((uint8_t) 20, laserMotifExtent[(size_t) pattern]);
+                    laserSize = juce::jlimit (0.06f, 1.0f, 0.5f * laserTargetExtent / extent * pct / 100.0f * (float) laserLook.size / 100.0f);
+                    rawSize = -1;
                 }
-                else if (follow)
-                    figureColourPos = nearest (colour);
-                else if (choreMoment == momentCalm)
-                    figureColourPos = theme.calm;
-                else if (choreMoment == momentDrop)
-                    figureColourPos = theme.after;
-                else
-                    figureColourPos = ((choreMoment == momentRise ? beat : beat / 8) % 2 == 0) ? theme.a : theme.b;
+                // ROTATION à plat : angle (0-127 = un tour), calée sur le tempo par Prism (pas la rotation auto du laser)
+                {
+                    const auto& g = gs[gestureRotate];
+                    const float dir = g.reverse ? -1.0f : 1.0f;
+                    double turns = g.value;
+                    if (g.mode == Gesture::movingMode)
+                        turns += dir * juce::jmax (0.0, in.beats - figureStart) / gesturePeriod (g.speed);
+                    else if (g.mode == Gesture::musicMode)
+                        turns += dir * (double) trigSteps (g.trigger) * (g.strong ? 0.25 : 0.0625);
+                    const double frac = turns - std::floor (turns);
+                    rawRot = juce::jlimit (0, 127, (int) std::floor (frac * 128.0));
+                    laserRotate = (float) frac;
+                }
+                // BASCULES 3D : angle fixe (0-127), rotation auto du laser (128+, lent -> rapide), ou penche avec la musique
+                auto tilt3d = [&] (const Gesture& g)
+                {
+                    if (g.mode == Gesture::movingMode)
+                        return autoRaw (g);
+                    float v = g.value;
+                    if (g.mode == Gesture::musicMode)
+                        v += (g.strong ? 0.5f : 0.15f) * trigPulse (g.trigger);
+                    return juce::jlimit (0, 127, juce::roundToInt (v * 127.0f));
+                };
+                raw3dPan = tilt3d (gs[gestureTiltLR]);
+                raw3dTilt = safety ? 0 : tilt3d (gs[gestureTiltUD]); // SÉCURITÉ PUBLIC : pas de bascule haut / bas
+                // POSITION X / Y : va-et-vient calé sur le tempo, ou saut sur la musique (Y borné par la SÉCURITÉ, plus bas)
+                {
+                    const auto& g = gs[gestureX];
+                    float x = g.value;
+                    if (g.mode == Gesture::movingMode)
+                        x += 0.3f * wave (g);
+                    else if (g.mode == Gesture::musicMode)
+                        x += (g.strong ? 0.3f : 0.1f) * (trigSteps (g.trigger) % 2 == 0 ? -1.0f : 1.0f);
+                    laserX = juce::jlimit (0.0f, 1.0f, x);
+                    rawX = -1;
+                }
+                {
+                    const auto& g = gs[gestureY];
+                    float y = g.value;
+                    if (g.mode == Gesture::movingMode)
+                        y += 0.25f * wave (g);
+                    else if (g.mode == Gesture::musicMode)
+                        y += (g.strong ? 0.25f : 0.08f) * trigPulse (g.trigger);
+                    laserY = juce::jlimit (0.0f, 1.0f, y);
+                }
+                // DESSIN : 0 complet, 1-127 se construit ; en mouvement 128+ se dessine puis s'efface ; sur la musique, complet au coup
+                {
+                    const auto& g = gs[gestureDraw];
+                    const int built = juce::jlimit (0, 127, juce::roundToInt (g.value * 127.0f));
+                    rawDraw = g.mode == Gesture::movingMode ? autoRaw (g)
+                              : g.mode == Gesture::musicMode ? (trigPulse (g.trigger) > 0.5f ? 0 : juce::jmax (g.strong ? 90 : 30, built))
+                                                             : built;
+                }
+                // POINTILLÉS : traits -> nuage de points ; en mouvement, alterne traits / points ; sur la musique, scintille au coup
+                {
+                    const auto& g = gs[gestureDots];
+                    const int base = juce::jlimit (0, 255, juce::roundToInt (g.value * 255.0f));
+                    if (g.mode == Gesture::movingMode)
+                        rawDots = wave (g) > 0.0f ? juce::jmax (160, base) : base / 4;
+                    else if (g.mode == Gesture::musicMode)
+                        rawDots = trigPulse (g.trigger) > 0.4f ? (g.strong ? 220 : 150) : base;
+                    else
+                        rawDots = base;
+                }
+                // COULEUR : thème du look, une couleur, multicolore, contour ; en mouvement / sur la musique, elle change
+                {
+                    const auto& g = gs[gestureColour];
+                    const int c = juce::jlimit (0, numFigureColours - 1, juce::roundToInt (g.value));
+                    if (laserLook.colour > 0)
+                        figureColourPos = laserLook.colour - 1; // la couleur fixe du look gagne
+                    else if (g.mode == Gesture::movingMode)
+                        cycleColour ((long long) std::floor (juce::jmax (0.0, in.beats - figureStart) / gesturePeriod (g.speed)));
+                    else if (g.mode == Gesture::musicMode)
+                        cycleColour (trigSteps (g.trigger));
+                    else if (c >= 1 && c <= 7)
+                        figureColourPos = c - 1;
+                    else if (c == 8)
+                        figureColourRaw = 150; // arc-en-ciel animé
+                    else if (c == 9)
+                        figureColourRaw = 220; // couleur qui court sur le contour
+                    else
+                        themeColour();
+                }
+            }
+
+            // Choré perso : couleur et réaction au kick de la case (par-dessus la figure)
+            if (cm != nullptr && (figure != nullptr || custom != nullptr) && figure != &countdownFigure)
+            {
+                if (laserLook.colour == 0 && cm->colour != ChoreMoment::colourFigure)
+                {
+                    figureColourRaw = -1;
+                    if (cm->colour >= 1 && cm->colour <= 7)
+                        figureColourPos = cm->colour - 1;
+                    else if (cm->colour == ChoreMoment::colourMulti)
+                        figureColourRaw = 150;
+                    else if (cm->colour == ChoreMoment::colourEveryBeat)
+                        cycleColour (beat);
+                    else if (cm->colour == ChoreMoment::colourEveryBar)
+                        cycleColour (beat / 4);
+                }
+                if (cm->kick == ChoreMoment::kickGrow && rawSize < 0)
+                    laserSize = juce::jlimit (0.06f, 1.0f, laserSize * (1.0f + 0.5f * kp));
+                else if (cm->kick == ChoreMoment::kickTurn)
+                {
+                    rawRot = (ks * 16) % 128;
+                    laserRotate = (float) rawRot / 128.0f;
+                }
+                else if (cm->kick == ChoreMoment::kickSparkle && kp > 0.5f)
+                    rawDots = 200;
             }
         }
+        const bool figureMode = figure != nullptr || custom != nullptr;
+        if (laserDark)
+            laserOn = false;
         if (in.laserKill)
             laserOn = false;
 
@@ -1339,25 +1909,34 @@ void Engine::render (const Rig& rig, const Inputs& in, double now, double dt, st
                 case Role::laserMode: v = laserActive ? (uint8_t) (laserProgram ? programValue : def.value) : 0; break;
                 case Role::laserPattern: v = laserActive && ! laserProgram ? def.step (testing ? 0 : pattern % patSteps, 16) : 0; break;
                 case Role::laserFamily: v = laserActive && ! laserProgram ? def.step (testing ? 0 : pattern / patSteps, 8) : 0; break;
-                case Role::laserSize: v = laserProgram ? 0 : (figure != nullptr && rawSize >= 0 && ! testing ? (uint8_t) rawSize : def.scaled (laserSize)); break;
-                case Role::laserX: v = laserProgram ? 0 : (figure != nullptr && rawX >= 0 && ! testing ? (uint8_t) rawX : def.scaled (laserX)); break;
+                case Role::laserSize: v = laserProgram ? 0 : (figureMode && rawSize >= 0 && ! testing ? (uint8_t) rawSize : def.scaled (laserSize)); break;
+                case Role::laserX: v = laserProgram ? 0 : (figureMode && rawX >= 0 && ! testing ? (uint8_t) rawX : def.scaled (laserX)); break;
                 case Role::laserY: v = laserProgram ? 0 : def.scaled (laserY); break;
-                case Role::laserRotate: v = laserProgram ? 0 : (figure != nullptr && rawRot >= 0 && ! testing ? (uint8_t) rawRot : def.scaled (laserRotate)); break;
-                case Role::laser3dPan: v = laserActive && figure != nullptr && ! testing ? (uint8_t) raw3dPan : 0; break;
-                case Role::laser3dTilt: v = laserActive && figure != nullptr && ! testing ? (uint8_t) raw3dTilt : 0; break;
-                case Role::laserDraw: v = laserActive && figure != nullptr && ! testing ? (uint8_t) rawDraw : 0; break;
-                case Role::laserDots: v = laserActive && figure != nullptr && ! testing ? (uint8_t) rawDots : 0; break;
-                case Role::laserGlitch: v = laserActive && figure != nullptr && ! testing ? (uint8_t) rawGlitch : 0; break;
+                case Role::laserRotate: v = laserProgram ? 0 : (figureMode && rawRot >= 0 && ! testing ? (uint8_t) rawRot : def.scaled (laserRotate)); break;
+                case Role::laser3dPan: v = laserActive && figureMode && ! testing ? (uint8_t) raw3dPan : 0; break;
+                case Role::laser3dTilt: v = laserActive && figureMode && ! testing ? (uint8_t) raw3dTilt : 0; break;
+                case Role::laserDraw: v = laserActive && figureMode && ! testing ? (uint8_t) rawDraw : 0; break;
+                case Role::laserDots: v = laserActive && figureMode && ! testing ? (uint8_t) rawDots : 0; break;
+                case Role::laserGlitch: v = laserActive && figureMode && ! testing ? (uint8_t) rawGlitch : 0; break;
                 case Role::laserColor:
                 {
                     // FIGURE : couleur du thème (valeur brute pour le multicolore) ; sinon COULEUR choisie (général ou
                     // LOOK) : cette position ; sinon la teinte de la palette
                     const int n = def.numSteps (8);
-                    const int pos = figure != nullptr && figureColourPos >= 0 ? figureColourPos
+                    const int pos = figureMode && figureColourPos >= 0 ? figureColourPos
                                     : laserLook.colour > 0 ? laserLook.colour - 1 : (int) std::floor (colour.getHue() * (float) n);
                     v = laserProgram ? 0
-                        : figure != nullptr && figureColourRaw >= 0 && ! testing ? (uint8_t) figureColourRaw
+                        : figureMode && figureColourRaw >= 0 && ! testing ? (uint8_t) figureColourRaw
                         : (def.hasRange() || def.steps > 0 ? def.step (pos, 8) : wheelStep (pos, def.value));
+                    break;
+                }
+                case Role::beamRotate:
+                {
+                    // Rotation des faisceaux : arrêt au calme, sur une cible, en test ; lente en groove ; rapide au drop
+                    const float spin = testing || role != roleFollow || level <= 0.0f || style == Style::calm ? 0.0f
+                                       : style == Style::drop ? 0.85f
+                                                              : 0.2f;
+                    v = spin > 0.0f ? def.scaled (spin) : (uint8_t) def.rest;
                     break;
                 }
                 case Role::fog: v = byteOf (testing ? 0.5f : fogOut); break;

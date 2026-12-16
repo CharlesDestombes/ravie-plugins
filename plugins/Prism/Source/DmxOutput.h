@@ -35,6 +35,10 @@ public:
     bool hasManual() const noexcept { return manualCount.load() > 0; }
     int manualValue (int channel) const noexcept { return channel >= 1 && channel <= 512 ? manual[(size_t) channel - 1].load() : -1; }
 
+    /** Aperçu des éditeurs FIGURES / CHORÉS sur les lasers (kind = none : fini). */
+    void setLaserPreview (const Engine::LaserPreview& p);
+    void stopLaserPreview();
+
     enum class Status { simulator, connecting, sending, error };
     struct Snapshot
     {
@@ -47,6 +51,7 @@ public:
         float fog = 0.0f; // débit de fumée envoyé
         int fogPuffs = 0;
         int laserMoment = -1, laserFigure = -1; // CHORÉ : moment de la musique et figure du laser (LaserFigures.h)
+        bool laserPreview = false;              // aperçu de la fenêtre LASER en cours
     };
     /** Dernière trame (pour le visualiseur et le moniteur DMX). */
     Snapshot snapshot() const;
@@ -62,6 +67,7 @@ private:
     PrismAudioProcessor& processor;
     mutable juce::CriticalSection rigLock, snapLock;
     Rig rig;
+    Engine::LaserPreview laserPreview; // gardé par rigLock
     bool portChanged = true;
     Engine engine;
     SerialPort port;

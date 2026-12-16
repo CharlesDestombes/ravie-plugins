@@ -18,7 +18,9 @@ target_link_libraries(Prism PRIVATE juce::juce_opengl)
 # Police intégrée (JetBrains Mono, licence OFL : Resources/fonts/OFL-JetBrainsMono.txt) : même rendu sous
 # Windows et Mac, avec les accents et le Λ de RΛVIE (sinon : Courier New sous Windows, Menlo sur Mac)
 juce_add_binary_data(PrismFonts NAMESPACE PrismFonts SOURCES
-    Resources/fonts/JetBrainsMonoNL-Regular.ttf Resources/fonts/JetBrainsMonoNL-Bold.ttf)
+    Resources/fonts/JetBrainsMonoNL-Regular.ttf Resources/fonts/JetBrainsMonoNL-Bold.ttf
+    # Vignettes des 128 motifs du laser KUB 1500 RGB (16 × 8 cases de 120 × 64, tirées de la vidéo du catalogue de Charles)
+    Resources/laser-motifs.jpg)
 set_target_properties(PrismFonts PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_link_libraries(Prism PRIVATE PrismFonts)
 if(APPLE)
@@ -46,8 +48,9 @@ endif()
 # PRISM LIVE : l'appli autonome (DJ sets, VJing). Même code que le VST3, avec notre propre
 # fenêtre (Source/LiveApp.cpp) à la place de la fenêtre standalone de JUCE.
 target_sources(Prism_Standalone PRIVATE Source/LiveApp.cpp Source/LinkClock.cpp
-    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LiveStage.cpp Source/RemoteControl.cpp Source/LaunchpadS.cpp)
+    Source/Lights.cpp Source/SerialPort.cpp Source/DmxOutput.cpp Source/LightsWindow.cpp Source/LaserEditors.cpp Source/LiveStage.cpp Source/RemoteControl.cpp Source/LaunchpadS.cpp)
 target_compile_definitions(Prism_Standalone PRIVATE JUCE_USE_CUSTOM_PLUGIN_STANDALONE_APP=1)
+target_link_libraries(Prism_Standalone PRIVATE PrismFonts) # vignettes des motifs laser (éditeur FIGURES)
 # Page À PROPOS : numéro du commit compilé (aide à savoir quelle version tourne chez qui)
 execute_process(COMMAND git rev-parse --short HEAD WORKING_DIRECTORY ${CMAKE_SOURCE_DIR}
     OUTPUT_VARIABLE RAVIE_GIT_HASH OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)

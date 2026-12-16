@@ -358,6 +358,39 @@ Pour un appareil dont le manuel est faux ou incomplet (laser KUB 1500 RGB...) :
 6. **Sécurité public** (SÉCURITÉ Y du laser, min > 0 ou max < 100 %) : Prism garde tout le motif dans la bande, pas seulement son centre. Un motif qui tourne balaie un cercle : son centre reste à un rayon de la borne, et si la bande est trop étroite le motif rétrécit. Avec une sécurité, aucune inclinaison 3D haut / bas (la FLEUR 3D n'est jamais choisie) et pas de zoom automatique du laser. À vérifier : régle Y MIN, lance CHORÉ FOLIE à TAILLE 200 % : aucun motif ne doit descendre sous la limite, même en tournant. Si ça dépasse encore un peu, dis-le-moi (le rayon est une estimation prudente, réglable).
 7. À vérifier sur le vrai laser (et à me dire) : les vitesses des mouvements auto (rotation 140 lente ? 230 rapide ?), le sens de la nappe (elle doit descendre vers le public), les animations (autruche, kangourou) assez fluides à une image par demi-temps.
 
+### 6.9 Créer ses propres FIGURES et CHORÉS laser
+
+Sur la ligne LASER de LUMIÈRES, deux boutons : **FIGURES...** et **CHORÉS...**. Ils ouvrent la même fenêtre (onglets FIGURES / CHORÉS en haut). Tout est enregistré avec la session.
+
+**Aperçu sur le laser** (case APERÇU SUR LE LASER en haut, cochée par défaut) : tant que la fenêtre est ouverte, le laser joue ce que tu édites, même sans musique (Prism tape un kick et des charleys à son tempo). Fermer la fenêtre rend la main au look en cours. Le BLACKOUT (touche B) éteint aussi l'aperçu.
+**TESTER SUR UN DROP** : 1 mesure de montée qui accélère, puis le drop, comme en vrai. **UTILISER : <cible>** met la figure ou la choré sur le laser du look affiché dans LUMIÈRES (le général ou LOOK n).
+
+**Onglet FIGURES**
+1. NOUVELLE, puis tape un NOM. DUPLIQUER copie la figure, SUPPRIMER demande confirmation (un look qui l'utilisait repasse en CHORÉ ÉQUILIBRÉE). EXPORTER / IMPORTER : fichier .prismfig (pour garder ou partager ses figures).
+2. Clique un motif dans la grille des 128 vignettes (F1 à F8 = familles) : il s'affiche aussitôt sur le laser. Les vignettes viennent de ta vidéo du catalogue.
+3. Les 9 gestes : TAILLE, ROTATION, BASCULE G-D, BASCULE H-B, POSITION X, POSITION Y, DESSIN, POINTS, COULEUR. Chacun est :
+   - **FIXE** : la valeur du curseur ;
+   - **EN MOUVEMENT** : lent → rapide (le curseur VITESSE va de 16 temps à 1 temps), AUTRE SENS pour inverser ;
+   - **SUR LA MUSIQUE** : sur le KICK, les BASSES, les CHARLEYS ou le TEMPS 1, en PETIT CRAN ou GROS COUP.
+   Avec une SÉCURITÉ Y, BASCULE H-B reste à plat et POSITION Y reste dans la bande.
+4. Coche la figure dans la 1re liste de la ligne LASER (section MES FIGURES), ou dans une choré.
+
+**Onglet CHORÉS**
+1. NOUVELLE (part d'une choré proche d'ÉQUILIBRÉE), NOM, DUPLIQUER, SUPPRIMER.
+2. 5 colonnes = 5 moments : **CALME**, **GROOVE**, **MONTÉE**, **DROP**, **BREAK** (break = plus de kick). Dans chaque colonne : coche les figures (les tiennes en haut, puis celles de Prism), CHANGE (de 1 temps à 8 mesures ; MONTÉE peut ACCÉLÉRER), COULEUR (celle de la figure, une couleur fixe, multicolore, change à chaque temps / mesure), KICK (rien, grossit, tourne, figure suivante, scintille). Aucune figure cochée = laser éteint à ce moment.
+3. ESSAYER sous une colonne joue ce moment sur le laser.
+4. La choré apparaît dans la 1re liste de la ligne LASER (section MES CHORÉS), à côté de GROOVE, FOLIE...
+
+À vérifier : la grille tient sur ton portable, l'aperçu suit bien les clics, TESTER SUR UN DROP, et qu'une figure supprimée ne casse aucun look.
+
+### 6.10 Lyres SHEHDS Bee Eye 6×15 W RGBW
+
+Profils intégrés : **LYRE SHEHDS BEE EYE 6X15W 15 CH** (conseillé) et **... 10 CH**.
+1. Sur la lyre : menu 2 (« Aisle ») = **Ch15** ; menu 1 = adresse. Proposé : lyre 1 = **41**, lyre 2 = **61** (le laser occupe 1-16, les PAR 21 et 25).
+2. Dans Prism : ajoute chaque lyre avec ce profil et la même adresse.
+3. Vérifie avec CANAUX... (canal par canal) : CH1 pan, CH3 tilt, CH6 rotation des faisceaux (0-127 position, 128-190 tourne), CH7 dimmer, CH8 strobe (certains vendeurs mettent le strobe après les couleurs : dis-le-moi si CH8 change la couleur), CH9-12 rouge / vert / bleu / blanc, CH15 reset (laissé à 0). Si pan ou tilt part à l'envers, inverse-le dans le menu Motor Phase de la lyre.
+4. La rotation des faisceaux suit la musique : arrêtée en CALME, lente au groove, rapide au drop (rôle ROTATION FAISCEAUX).
+
 ## 7. Le contrôleur MIDI (pads)
 
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
