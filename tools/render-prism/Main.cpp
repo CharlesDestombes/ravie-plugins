@@ -2479,6 +2479,81 @@ int main (int argc, char* argv[])
                        + juce::String (rotDrop) + " / calme " + juce::String (rotCalm) + ", strobe " + juce::String (strobeVal)
                        + ", macros et RESET a 0");
         }
+        {
+            // Derby lightmaXX Triple Derby HP 4 CH à l'adresse 81 (u[80] couleurs, u[81] rotation, u[82] strobe, u[83] dimmer)
+            Rig s;
+            s.fixtures.push_back ({ "DERBY", "DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH", 81 });
+            s.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            const auto* p = s.findProfile ("DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH");
+            bool profileOk = p != nullptr && p->channels.size() == 4 && p->kind == Kind::other
+                             && channelText (p->channels[0]) == "ROUE COULEURS 0-255 /30"
+                             && channelText (p->channels[1]) == "ROTATION FAISCEAUX 1-200" && channelText (p->channels[2]) == "STROBE 1-255"
+                             && channelText (p->channels[3]) == "DIMMER";
+            for (const char* line : { "ROUE COULEURS 0-255 /30", "ROTATION FAISCEAUX 1-200", "STROBE 1-255", "DIMMER" })
+            {
+                Channel c;
+                profileOk = profileOk && parseChannel (line, c) && channelText (c) == line;
+            }
+            std::set<int> colours;
+            int dimLo = 255, dimHi = 0, rotGroove = -1, strobeGroove = 0;
+            {
+                Engine e;
+                in.flashSafe = false;
+                play (e, s, in, 16.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double)
+                {
+                    colours.insert ((int) u[80]);
+                    dimLo = std::min (dimLo, (int) u[83]);
+                    dimHi = std::max (dimHi, (int) u[83]);
+                    rotGroove = u[81];
+                    strobeGroove = std::max (strobeGroove, (int) u[82]);
+                });
+            }
+            // Drop : strobe (FLASH SAFE coupé), rotation rapide ; FLASH SAFE : jamais de strobe ; SANS FLASHS : rotation lente,
+            // pas de strobe ; CALME : rotation arrêtée ; BLACKOUT : tout à 0 sauf la couleur
+            int strobeDrop = 0, rotDrop = 0, strobeSafe = 0, strobeNoFlash = 0, rotNoFlash = 0, rotCalm = -1, dimBlack = -1, rotBlack = -1;
+            const auto drop = [&] (bool safe, int reaction, int& strobeOut, int& rotOut)
+            {
+                Engine e;
+                in.flashSafe = safe;
+                s.fixtures[0].reaction = (uint8_t) reaction;
+                play (e, s, in, 1.0, 140.0 / 60.0, 29.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                play (e, s, in, 1.0, 140.0 / 60.0, 30.0, [&] (const auto& u, const auto&, double)
+                {
+                    strobeOut = std::max (strobeOut, (int) u[82]);
+                    rotOut = std::max (rotOut, (int) u[81]);
+                });
+            };
+            int rotSafe = 0;
+            drop (false, reactAll, strobeDrop, rotDrop);
+            drop (true, reactAll, strobeSafe, rotSafe);
+            drop (false, reactNoFlash, strobeNoFlash, rotNoFlash);
+            s.fixtures[0].reaction = reactAll;
+            in.flashSafe = true;
+            {
+                Engine e;
+                s.style = Style::calm;
+                play (e, s, in, 2.0, 0.0, 40.0, [&] (const auto& u, const auto&, double) { rotCalm = u[81]; });
+                s.style = Style::pulse;
+                in.blackout = true;
+                play (e, s, in, 1.0, 140.0 / 60.0, 41.0, [&] (const auto& u, const auto&, double)
+                {
+                    dimBlack = u[83];
+                    rotBlack = u[81];
+                });
+                in.blackout = false;
+            }
+            check (profileOk && (int) colours.size() >= 2 && dimHi - dimLo > 100 && rotGroove >= 30 && rotGroove <= 60 && strobeGroove == 0
+                       && strobeDrop >= 150 && rotDrop >= 150 && rotDrop <= 200 && strobeSafe == 0 && strobeNoFlash == 0
+                       && rotNoFlash > 0 && rotNoFlash <= 60 && rotCalm == 0 && dimBlack == 0 && rotBlack == 0,
+                   "derby lightmaXX Triple HP 4 CH : " + juce::String ((int) colours.size()) + " couleurs, dimmer " + juce::String (dimLo) + "-"
+                       + juce::String (dimHi) + ", rotation groove " + juce::String (rotGroove) + " / drop " + juce::String (rotDrop)
+                       + " / sans flashs " + juce::String (rotNoFlash) + " / calme " + juce::String (rotCalm) + ", strobe drop "
+                       + juce::String (strobeDrop) + " / FLASH SAFE " + juce::String (strobeSafe) + " / sans flashs "
+                       + juce::String (strobeNoFlash) + ", blackout " + juce::String (dimBlack) + "/" + juce::String (rotBlack));
+        }
 
         {
             // RÉACTION par appareil : PAR 1 (1) suit tout, PAR 2 (4) SANS FLASHS, LYRE 15 CH (41) AMBIANCE SEULE,

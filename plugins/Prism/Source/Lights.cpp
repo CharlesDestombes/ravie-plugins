@@ -353,6 +353,12 @@ std::vector<Profile> builtInProfiles()
         make ("LYRE SHEHDS BEE EYE 6X15W 10 CH", Kind::movingHead,
               { { R::pan }, { R::tilt }, { R::beamRotate, 0, 128, 190, 0, 0, -1, -1, true }, { R::dimmer }, { R::strobe, 0, 1, 40, 0 },
                 { R::red }, { R::green }, { R::blue }, { R::white }, { R::fixed, 0 } }),
+        // lightmaXX Triple Derby HP 5x10W RGBAW (Music Store LIG0011008-000), mode DMX 4 canaux (mode d'emploi du fabricant,
+        // p. 3 et 5) : CH1 choix des couleurs 0-255 (30 combinaisons, table non publiée : 30 positions égales),
+        // CH2 0 = pas de rotation, 1-255 de lente à rapide (Prism s'arrête à 200 : assez vif sans donner le tournis),
+        // CH3 0 = pas de strobe, 1-255 de lent à rapide, CH4 dimmer 0-100 %. Adresse : touche MODE jusqu'à « A001 ».
+        make ("DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH", Kind::other,
+              { { R::colorWheel, 0, 0, 255, 30 }, { R::beamRotate, 0, 1, 200, 0 }, { R::strobe, 0, 1, 255, 0 }, { R::dimmer } }),
         make ("LASER DMX 7 CH", Kind::laser, { { R::laserMode, 200 }, { R::laserPattern }, { R::laserSize }, { R::laserX }, { R::laserY }, { R::laserRotate }, { R::laserColor } }),
         // BoomToneDJ KUB 1500 RGB, mode DMX 12 canaux (manuel p. 9-10) : CH1 mode (42-83 = DMX), CH2 motifs groupe A,
         // CH3 groupe B, CH4 rotation (0-127 angle, au-delà rotation auto), CH5-6 rotations G/D H/B (0 = aucune),

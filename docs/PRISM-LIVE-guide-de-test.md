@@ -402,6 +402,14 @@ Profils intégrés : **LYRE SHEHDS BEE EYE 6X15W 15 CH** (conseillé) et **... 1
 3. Vérifie avec CANAUX... (canal par canal) : CH1 pan, CH3 tilt, CH6 rotation des faisceaux (0-127 position, 128-190 tourne), CH7 dimmer, CH8 strobe (certains vendeurs mettent le strobe après les couleurs : dis-le-moi si CH8 change la couleur), CH9-12 rouge / vert / bleu / blanc, CH15 reset (laissé à 0). Si pan ou tilt part à l'envers, inverse-le dans le menu Motor Phase de la lyre.
 4. La rotation des faisceaux suit la musique : arrêtée en CALME, lente au groove, rapide au drop (rôle ROTATION FAISCEAUX).
 
+### 6.11 Derby lightmaXX Triple Derby HP 5×10 W RGBAW
+
+Profil intégré : **DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH** (mode d'emploi Music Store LIG0011008-000, mode DMX 4 canaux).
+1. Sur le derby : touche **MODE** jusqu'à « **A001** », puis UP / DOWN pour l'adresse, SET UP pour valider. Proposé : **81** (canaux 81 à 84 : le laser occupe 1-16, les PAR 21-28, les lyres 41-55 et 61-75). Mets-le où tu veux dans la chaîne, le laser reste en bout avec son bouchon.
+2. Dans Prism : ajoute-le avec ce profil et l'adresse 81 (le nom proposé est DERBY).
+3. Ce que fait Prism : CH1 couleurs (30 combinaisons sur 0-255, qui changent avec la palette et les mesures), CH2 rotation (0 = arrêt ; lente au groove ≈ 41, rapide au drop ≈ 170, arrêtée en CALME ; Prism ne dépasse pas 200), CH3 strobe au drop seulement (≈ 191, jamais avec FLASH SAFE, jamais en SANS FLASHS / AMBIANCE SEULE), CH4 dimmer qui pulse sur le kick.
+4. À vérifier avec CANAUX... : quelle couleur donne chaque valeur de CH1 (le mode d'emploi ne donne pas la table des 30 combinaisons). Si la rotation au drop est trop rapide, copie le profil et baisse « ROTATION FAISCEAUX 1-200 » (par ex. 1-150).
+
 ## 7. Le contrôleur MIDI (pads)
 
 1. Branche le contrôleur. Dans **RÉGLAGES... > SON**, bouton **AVANCÉ**, coche-le dans la liste des entrées MIDI (*Active MIDI inputs*).
