@@ -1952,7 +1952,7 @@ int main (int argc, char* argv[])
                 }
             });
             bool parse = true;
-            for (auto* text : { "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
+            for (auto* text : { "LASER TAILLE 63-0", "LASER X 0-127", "LASER MOTIF 0-255 /32", "LASER MODE 60", "FIXE 0", "ROUE COULEURS 0-127 /6 +2", "LASER TAILLE" })
             {
                 Channel c;
                 parse = parse && parseChannel (text, c) && channelText (c) == juce::String (text);
@@ -2124,6 +2124,426 @@ int main (int argc, char* argv[])
                        + juce::String ((int) iceColours) + juce::String ((int) dropOk) + juce::String ((int) rainbow) + juce::String ((int) after)
                        + juce::String ((int) breakOk) + juce::String ((int) funOk) + juce::String ((int) countdownOk) + juce::String ((int) runs)
                        + juce::String ((int) saved) + "]");
+        }
+
+        // Chorés laser (14/12) : tailles égalisées, GROOVE (change peu, tape sur le kick), FOLIE (un motif par temps, glitch), COMPTEUR
+        {
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 16 CH", 100 });
+            k.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = in.laserKill = in.aimAll = false;
+            in.breakNow = false;
+            auto figureNumber = [] (const char* name)
+            {
+                for (int f = 0; f < numLaserFigures; ++f)
+                    if (juce::String (juce::CharPointer_UTF8 (laserFigures[f].name)) == juce::String (juce::CharPointer_UTF8 (name)))
+                        return f + 1;
+                return 0;
+            };
+            // 1. Tailles égalisées : le petit cercle du PING-PONG sort plus grand (CH9) que la barre de l'ESSUIE-GLACE ;
+            //    le PING-PONG saute de gauche à droite (CH7) à chaque temps
+            int maxPing = 0, maxWiper = 0, xLo = 255, xHi = 0;
+            {
+                Engine e;
+                k.laser.figure = figureNumber ("PING-PONG");
+                play (e, k, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double)
+                {
+                    maxPing = std::max (maxPing, (int) u[107]);
+                    xLo = std::min (xLo, (int) u[105]);
+                    xHi = std::max (xHi, (int) u[105]);
+                });
+                k.laser.figure = figureNumber ("ESSUIE-GLACE");
+                play (e, k, in, 4.0, 140.0 / 60.0, 20.0, [&] (const auto& u, const auto&, double) { maxWiper = std::max (maxWiper, (int) u[107]); });
+            }
+            // KUB : CH9 à l'envers (0 = le plus grand) : le petit cercle agrandi a une valeur plus PETITE que la barre
+            const bool sizes = maxPing + 15 < maxWiper && maxWiper <= 63 && xLo < 40 && xHi > 88;
+
+            // 2. COMPTEUR 1-2-3-4 : le chiffre suit le temps de la mesure (famille 6, CH3 72 / 88 / 104 / 120)
+            std::set<int> digits;
+            {
+                Engine e;
+                k.laser.figure = figureNumber ("COMPTEUR 1-2-3-4");
+                play (e, k, in, 4.0, 140.0 / 60.0, 30.0, [&] (const auto& u, const auto&, double) { if (u[100] == 176) digits.insert (u[101]); });
+            }
+            const bool counter = digits == std::set<int> { 72, 88, 104, 120 };
+
+            // 3. Drop en GROOVE puis en FOLIE : nombre de figures, taille qui tape sur le kick, glitch à l'impact (FOLIE)
+            auto dropRun = [&] (int choreFigure, int& changes, int& sizeLo, int& sizeHi, bool& glitch, std::set<int>& colours)
+            {
+                Engine e;
+                k.laser.figure = choreFigure;
+                k.laser.fun = LaserLook::funNever;
+                play (e, k, in, 3.0, 140.0 / 60.0, 100.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                int last = -2;
+                changes = 0;
+                sizeLo = 255;
+                sizeHi = 0;
+                glitch = false;
+                play (e, k, in, 12.0, 140.0 / 60.0, 103.0, [&] (const auto& u, const auto&, double t)
+                {
+                    const int f = e.laserFigureShown();
+                    if (f != last && last != -2)
+                        ++changes;
+                    last = f;
+                    sizeLo = std::min (sizeLo, (int) u[107]);
+                    sizeHi = std::max (sizeHi, (int) u[107]);
+                    glitch = glitch || (t < 103.5 && u[112] == 200);
+                    if (t > 107.0)
+                        colours.insert (u[110]);
+                });
+            };
+            int gChanges = 0, gLo = 0, gHi = 0, cChanges = 0, cLo = 0, cHi = 0;
+            bool gGlitch = false, cGlitch = false;
+            std::set<int> gColours, cColours;
+            dropRun (-2, gChanges, gLo, gHi, gGlitch, gColours);
+            dropRun (-4, cChanges, cLo, cHi, cGlitch, cColours);
+            const bool grooveOk = gChanges <= 6 && ! gGlitch;
+            const bool crazyOk = cChanges >= 18 && cGlitch && cColours.size() >= 3;
+
+            // 5. SÉCURITÉ PUBLIC (Y MIN 0,4) : même un motif qui tourne, à 200 %, en FOLIE au drop, ne descend jamais
+            //    sous la borne (centre - rayon du motif), et aucune inclinaison 3D haut / bas
+            float worstLow = 1.0f;
+            int tilt3d = 0;
+            {
+                Engine e;
+                k.fixtures[0].tiltMin = 0.4f;
+                k.laser.figure = -4;
+                k.laser.size = 200;
+                play (e, k, in, 3.0, 140.0 / 60.0, 200.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                play (e, k, in, 16.0, 140.0 / 60.0, 203.0, [&] (const auto& u, const auto&, double)
+                {
+                    if (u[99] == 0)
+                        return;
+                    const int pat = juce::jlimit (0, 127, ((int) u[100] / 32) * 16 + (int) u[101] / 16);
+                    const float size = 1.0f - (float) u[107] / 63.0f;
+                    const float low = (float) u[106] / 127.0f - laserSafetyRadius * size * (float) laserMotifExtent[(size_t) pat];
+                    worstLow = std::min (worstLow, low);
+                    tilt3d = std::max (tilt3d, (int) u[104]);
+                });
+                k.fixtures[0].tiltMin = 0.0f;
+            }
+            const bool safe = worstLow >= 0.4f - 0.03f && tilt3d == 0;
+
+            // 4. Sauvegarde : choré et taille
+            k.laser.figure = -3;
+            k.laser.size = 140;
+            const auto kb = Rig::fromTree (k.toTree());
+            const bool saved = kb.laser.figure == -3 && kb.laser.size == 140;
+            k.laser = {};
+            check (sizes && counter && grooveOk && crazyOk && saved && safe,
+                   "chores laser : tailles egalisees (ping-pong " + juce::String (maxPing) + " / essuie-glace " + juce::String (maxWiper)
+                       + ", X " + juce::String (xLo) + "-" + juce::String (xHi) + "), compteur " + juce::String ((int) digits.size())
+                       + " chiffres, drop GROOVE " + juce::String (gChanges) + " changements (taille " + juce::String (gLo) + "-" + juce::String (gHi)
+                       + "), FOLIE " + juce::String (cChanges) + " changements, glitch " + juce::String ((int) cGlitch) + ", "
+                       + juce::String ((int) cColours.size()) + " couleurs ; securite Y MIN 0.4 : bas du motif " + juce::String (worstLow, 2)
+                       + ", 3D HB " + juce::String (tilt3d) + " ; sauvegarde " + juce::String ((int) saved));
+        }
+
+        // Éditeurs FIGURES / CHORÉS (16/12) : figure perso (motif + gestes), choré perso par moment, aperçu sur le laser,
+        // sauvegarde, suppression ; lyres SHEHDS Bee Eye 6x15W (profils 15 et 10 canaux)
+        {
+            // KUB à l'adresse 100 : u[99] = CH1 ... u[114] = CH16
+            Rig k;
+            k.fixtures.push_back ({ "KUB", "LASER BOOMTONE KUB 1500 RGB 16 CH", 100 });
+            k.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = in.laserKill = in.aimAll = false;
+            in.groupFlash = 0;
+            in.breakNow = false;
+            auto figureNumber = [] (const char* name)
+            {
+                for (int f = 0; f < numLaserFigures; ++f)
+                    if (juce::String (juce::CharPointer_UTF8 (laserFigures[f].name)) == juce::String (juce::CharPointer_UTF8 (name)))
+                        return f + 1;
+                return 0;
+            };
+            // 1. « HEXAGONE QUI COGNE » : hexagone (F3 M4 : CH2 80, CH3 56), grossit fort sur le kick, tourne (1 tour / 4 temps), rouge (CH12 20)
+            CustomFigure hex;
+            hex.id = 7;
+            hex.name = "HEXAGONE QUI COGNE";
+            hex.motif = fig::m (3, 4);
+            hex.gestures[gestureSize] = { Gesture::musicMode, 100.0f, 2, Gesture::kickTrigger, true, false };
+            hex.gestures[gestureRotate] = { Gesture::movingMode, 0.0f, 2, Gesture::kickTrigger, false, false };
+            hex.gestures[gestureColour].value = 2.0f; // ROUGE
+            k.laserFigures.push_back (hex);
+            k.laser.figure = LaserLook::customFigureBase + hex.id;
+            bool hexOk = true;
+            std::set<int> angles;
+            int sizeLo = 255, sizeHi = 0;
+            {
+                Engine e;
+                play (e, k, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double t)
+                {
+                    if (t < 10.5)
+                        return;
+                    hexOk = hexOk && u[99] == 60 && u[100] == 80 && u[101] == 56 && u[110] == 20 && e.laserFigureShown() == LaserLook::customFigureBase + 7;
+                    angles.insert (u[102]);
+                    sizeLo = std::min (sizeLo, (int) u[107]);
+                    sizeHi = std::max (sizeHi, (int) u[107]);
+                });
+            }
+            hexOk = hexOk && angles.size() >= 60 && sizeHi - sizeLo >= 5 && sizeHi <= 63;
+
+            // 2. Va-et-vient X (1 temps) ; SÉCURITÉ Y MIN 0,4 : Y en mouvement jamais sous la borne, bascule haut / bas coupée
+            CustomFigure moving = hex;
+            moving.id = 8;
+            moving.name = "BALAIE";
+            moving.gestures[gestureX] = { Gesture::movingMode, 0.5f, 4, 0, false, false };
+            moving.gestures[gestureY] = { Gesture::movingMode, 0.3f, 3, 0, false, false };
+            moving.gestures[gestureTiltUD] = { Gesture::fixedMode, 0.8f, 2, 0, false, false };
+            k.laserFigures.push_back (moving);
+            k.laser.figure = LaserLook::customFigureBase + 8;
+            k.fixtures[0].tiltMin = 0.4f;
+            int xLo = 255, xHi = 0, yLo = 255, tiltUD = 0;
+            {
+                Engine e;
+                play (e, k, in, 4.0, 140.0 / 60.0, 20.0, [&] (const auto& u, const auto&, double)
+                {
+                    xLo = std::min (xLo, (int) u[105]);
+                    xHi = std::max (xHi, (int) u[105]);
+                    yLo = std::min (yLo, (int) u[106]);
+                    tiltUD = std::max (tiltUD, (int) u[104]);
+                });
+            }
+            k.fixtures[0].tiltMin = 0.0f;
+            const bool moveOk = xHi - xLo >= 60 && yLo >= 50 && tiltUD == 0;
+
+            // 3. Choré perso : GROOVE = PING-PONG + HEXAGONE toutes les 4 temps, en VERT (CH12 36) ; DROP = HEXAGONE, d'un cran
+            //    par kick ; BREAK = rien (laser éteint)
+            CustomChore ch;
+            ch.id = 3;
+            ch.name = "MA CHORE";
+            const int ping = figureNumber ("PING-PONG");
+            ch.moments[caseGroove].figures = { ping, LaserLook::customFigureBase + 7 };
+            ch.moments[caseGroove].every = 4;
+            ch.moments[caseGroove].colour = 4; // VERT
+            ch.moments[caseDrop].figures = { LaserLook::customFigureBase + 7 };
+            ch.moments[caseDrop].kick = ChoreMoment::kickTurn;
+            ch.moments[caseCalm].figures = { figureNumber ("RIDEAU") };
+            k.laserChores.push_back (ch);
+            k.laser.figure = -(LaserLook::customChoreBase + 3);
+            k.laser.fun = LaserLook::funNever;
+            std::set<int> grooveFigs, dropAngles;
+            bool grooveOk = true, dropOk = true, breakOff = true;
+            {
+                Engine e;
+                in.dropCount = 0;
+                play (e, k, in, 20.0, 140.0 / 60.0, 100.0, [&] (const auto& u, const auto&, double t)
+                {
+                    if (t < 100.5)
+                        return;
+                    grooveOk = grooveOk && u[99] == 60 && u[110] == 36 && e.laserMoment() == momentGroove;
+                    grooveFigs.insert (e.laserFigureShown());
+                });
+                ++in.dropCount;
+                play (e, k, in, 8.0, 140.0 / 60.0, 121.0, [&] (const auto& u, const auto&, double t)
+                {
+                    if (t < 121.2)
+                        return;
+                    dropOk = dropOk && e.laserMoment() == momentDrop && e.laserFigureShown() == LaserLook::customFigureBase + 7 && u[102] % 16 == 0;
+                    dropAngles.insert (u[102]);
+                });
+                play (e, k, in, 6.0, 0.0, 130.0, [&] (const auto& u, const auto&, double t)
+                {
+                    if (t > 133.0 && t < 135.0) // break sans roulements : CALME (la MONTÉE vient après 16 temps)
+                        breakOff = breakOff && u[99] == 0 && e.laserMoment() == momentCalm;
+                });
+            }
+            grooveOk = grooveOk && grooveFigs == std::set<int> { ping - 1, LaserLook::customFigureBase + 7 };
+            dropOk = dropOk && dropAngles.size() >= 4;
+
+            // 4. Aperçu : laser ÉTEINT dans le réglage et LASERS coupé, sans musique ; la figure joue quand même, grossit sur les
+            //    kicks que Prism joue ; TESTER SUR UN DROP (thème GLACE) : arc-en-ciel (150) après 4 temps ; fin : éteint
+            k.laser = {};
+            k.laser.pattern = LaserLook::offPattern;
+            k.laser.theme = 1; // GLACE
+            k.lasers = false;
+            CustomFigure themed = hex;
+            themed.gestures[gestureColour].value = 0.0f; // THÈME DU LOOK
+            bool previewOn = true, previewSize = false, beforeDrop = true, rainbow = false, offAfter = true, blackoutOff = true;
+            {
+                Engine e;
+                e.preview.kind = Engine::LaserPreview::figureKind;
+                e.preview.figure = themed;
+                int lo = 255, hi = 0;
+                play (e, k, in, 4.0, 0.0, 300.0, [&] (const auto& u, const auto&, double t)
+                {
+                    if (t < 300.5)
+                        return;
+                    previewOn = previewOn && u[99] == 60 && u[100] == 80 && u[101] == 56;
+                    lo = std::min (lo, (int) u[107]);
+                    hi = std::max (hi, (int) u[107]);
+                });
+                previewSize = hi - lo >= 5;
+                ++e.preview.dropTest;
+                const double testAt = 304.0;
+                play (e, k, in, 6.0, 0.0, testAt, [&] (const auto& u, const auto&, double t)
+                {
+                    const double beats = (t - testAt) * 140.0 / 60.0;
+                    if (beats < 3.0)
+                        beforeDrop = beforeDrop && u[110] != 150;
+                    if (beats > 5.5 && beats < 10.0)
+                        rainbow = rainbow || u[110] == 150;
+                });
+                in.blackout = true;
+                play (e, k, in, 1.0, 0.0, 311.0, [&] (const auto& u, const auto&, double) { blackoutOff = blackoutOff && u[99] == 0; });
+                in.blackout = false;
+                e.preview = {};
+                play (e, k, in, 2.0, 0.0, 312.0, [&] (const auto& u, const auto&, double) { offAfter = offAfter && u[99] == 0; });
+            }
+            const bool previewOk = previewOn && previewSize && beforeDrop && rainbow && offAfter && blackoutOff;
+
+            // 5. Sauvegarde (figures, choré, look qui joue une figure perso) ; suppression : les looks et la choré la perdent
+            k.laser.figure = -(LaserLook::customChoreBase + 3);
+            k.lookLaser[1].own = true;
+            k.lookLaser[1].figure = LaserLook::customFigureBase + 7;
+            const auto back = Rig::fromTree (k.toTree());
+            const bool saved = back.laserFigures.size() == 2 && back.laserFigures[0] == k.laserFigures[0] && back.laserFigures[1] == k.laserFigures[1]
+                               && back.laserChores.size() == 1 && back.laserChores[0] == k.laserChores[0]
+                               && back.laser.figure == k.laser.figure && back.lookLaser[1].figure == k.lookLaser[1].figure
+                               && back.toTree().isEquivalentTo (k.toTree());
+            juce::ValueTree file ("PRISMFIGURES");
+            file.appendChild (figureToTree (hex), nullptr);
+            CustomFigure imported;
+            const bool exported = figureFromTree (juce::ValueTree::fromXml (*file.createXml()).getChild (0), imported) && imported == hex;
+            k.forgetFigure (7);
+            const bool forgotFig = k.findFigure (7) == nullptr && k.lookLaser[1].figure == -1
+                                   && k.laserChores[0].moments[caseGroove].figures == std::vector<int> { ping }
+                                   && k.laserChores[0].moments[caseDrop].figures.empty();
+            k.forgetChore (3);
+            const bool forgotChore = k.laserChores.empty() && k.laser.figure == -1;
+            check (hexOk && moveOk && grooveOk && dropOk && breakOff && previewOk && saved && exported && forgotFig && forgotChore,
+                   "laser FIGURES / CHOREES perso : hexagone (" + juce::String ((int) angles.size()) + " angles, taille " + juce::String (sizeLo) + "-"
+                       + juce::String (sizeHi) + "), va-et-vient X " + juce::String (xLo) + "-" + juce::String (xHi) + ", Y >= " + juce::String (yLo)
+                       + " (SECURITE), choree : groove " + juce::String ((int) grooveFigs.size()) + " figures en vert, drop "
+                       + juce::String ((int) dropAngles.size()) + " crans, break eteint, apercu sans musique / drop / blackout, sauvegarde, "
+                         "export, suppression ["
+                       + juce::String ((int) hexOk) + juce::String ((int) moveOk) + juce::String ((int) grooveOk) + juce::String ((int) dropOk)
+                       + juce::String ((int) breakOff) + juce::String ((int) previewOk) + juce::String ((int) saved) + juce::String ((int) exported)
+                       + juce::String ((int) forgotFig) + juce::String ((int) forgotChore) + "]");
+        }
+        {
+            // Lyres SHEHDS Bee Eye 6x15W : 15 CH à l'adresse 41 (u[40]..u[54]), 10 CH à 61 (u[60]..u[69])
+            Rig s;
+            s.fixtures.push_back ({ "LYRE 1", "LYRE SHEHDS BEE EYE 6X15W 15 CH", 41 });
+            s.fixtures.push_back ({ "LYRE 2", "LYRE SHEHDS BEE EYE 6X15W 10 CH", 61 });
+            s.style = Style::pulse;
+            s.movement = 1.0f;
+            s.motion.move = Move::circle;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            const auto* p15 = s.findProfile ("LYRE SHEHDS BEE EYE 6X15W 15 CH");
+            const auto* p10 = s.findProfile ("LYRE SHEHDS BEE EYE 6X15W 10 CH");
+            bool profiles = p15 != nullptr && p10 != nullptr && p15->channels.size() == 15 && p10->channels.size() == 10
+                            && p15->kind == Kind::movingHead;
+            Channel parsed;
+            profiles = profiles && parseChannel ("ROTATION FAISCEAUX 190-128", parsed) && parsed.role == Role::beamRotate && parsed.lo == 128
+                       && parsed.hi == 190 && parsed.reversed && channelText (p15->channels[5]) == "ROTATION FAISCEAUX 190-128";
+            int dimLo = 255, dimHi = 0, panLo = 255, panHi = 0, rotGroove = -1;
+            bool quiet = true;
+            {
+                Engine e;
+                play (e, s, in, 4.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double)
+                {
+                    dimLo = std::min (dimLo, (int) u[46]);
+                    dimHi = std::max (dimHi, (int) u[46]);
+                    panLo = std::min (panLo, (int) u[60]);
+                    panHi = std::max (panHi, (int) u[60]);
+                    rotGroove = u[45];
+                    quiet = quiet && u[47] == 0 && u[52] == 0 && u[53] == 0 && u[54] == 0 && u[69] == 0 && u[64] == 0;
+                });
+            }
+            // Drop avec FLASH SAFE coupé : strobe de la lyre (CH8 = 30), faisceaux qui tournent vite (CH6 près de 128) ; CALME : arrêt
+            int strobeVal = 0, rotDrop = 0, rotCalm = -1;
+            {
+                Engine e;
+                in.flashSafe = false;
+                play (e, s, in, 1.0, 140.0 / 60.0, 29.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                play (e, s, in, 1.0, 140.0 / 60.0, 30.0, [&] (const auto& u, const auto&, double)
+                {
+                    strobeVal = std::max (strobeVal, (int) u[47]);
+                    rotDrop = u[45];
+                });
+                in.flashSafe = true;
+                s.style = Style::calm;
+                play (e, s, in, 2.0, 0.0, 40.0, [&] (const auto& u, const auto&, double) { rotCalm = u[45]; });
+            }
+            check (profiles && dimHi - dimLo > 100 && panHi - panLo > 20 && quiet && rotGroove >= 170 && rotGroove <= 190 && strobeVal == 30
+                       && rotDrop >= 128 && rotDrop <= 140 && rotCalm == 0,
+                   "lyres SHEHDS Bee Eye 15 / 10 CH : dimmer " + juce::String (dimLo) + "-" + juce::String (dimHi) + ", pan " + juce::String (panLo)
+                       + "-" + juce::String (panHi) + ", rotation des faisceaux groove " + juce::String (rotGroove) + " / drop "
+                       + juce::String (rotDrop) + " / calme " + juce::String (rotCalm) + ", strobe " + juce::String (strobeVal)
+                       + ", macros et RESET a 0");
+        }
+
+        {
+            // RÉACTION par appareil : PAR 1 (1) suit tout, PAR 2 (4) SANS FLASHS, LYRE 15 CH (41) AMBIANCE SEULE,
+            // LYRE 10 CH (61) SANS FLASHS : lumière stable, pas de strobe (ni au drop ni au pad), la lyre AMBIANCE ne bouge pas
+            Rig s;
+            s.fixtures.push_back ({ "PAR 1", "PAR LED RGB 3 CH", 1 });
+            s.fixtures.push_back ({ "PAR 2", "PAR LED RGB 3 CH", 4 });
+            s.fixtures.push_back ({ "LYRE 1", "LYRE SHEHDS BEE EYE 6X15W 15 CH", 41 });
+            s.fixtures.push_back ({ "LYRE 2", "LYRE SHEHDS BEE EYE 6X15W 10 CH", 61 });
+            s.fixtures[1].reaction = reactNoFlash;
+            s.fixtures[2].reaction = reactAmbient;
+            s.fixtures[3].reaction = reactNoFlash;
+            s.style = Style::pulse;
+            s.movement = 1.0f;
+            s.motion.move = Move::circle;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            in.flashSafe = false;
+            const auto sum = [] (const std::array<uint8_t, 512>& u, int a) { return (int) u[(size_t) a] + u[(size_t) a + 1] + u[(size_t) a + 2]; };
+            int jump1 = 0, jump2 = 0, prev1 = -1, prev2 = -1, pan1Lo = 255, pan1Hi = 0, pan2Lo = 255, pan2Hi = 0, strobes = 0, rot = 0, lit2 = 0;
+            int dim3Lo = 255, dim3Hi = 0;
+            const auto watch = [&] (const std::array<uint8_t, 512>& u, bool measure)
+            {
+                const int a = sum (u, 0), b = sum (u, 3);
+                if (measure && prev1 >= 0)
+                {
+                    jump1 = std::max (jump1, std::abs (a - prev1));
+                    jump2 = std::max (jump2, std::abs (b - prev2));
+                }
+                prev1 = a;
+                prev2 = b;
+                if (! measure)
+                    return;
+                lit2 = std::max (lit2, b);
+                pan1Lo = std::min (pan1Lo, (int) u[40]);
+                pan1Hi = std::max (pan1Hi, (int) u[40]);
+                pan2Lo = std::min (pan2Lo, (int) u[60]);
+                pan2Hi = std::max (pan2Hi, (int) u[60]);
+                dim3Lo = std::min (dim3Lo, (int) u[63]);
+                dim3Hi = std::max (dim3Hi, (int) u[63]);
+                strobes = std::max ({ strobes, (int) u[47], (int) u[64] });
+                rot = std::max (rot, (int) u[45]);
+            };
+            {
+                Engine e;
+                play (e, s, in, 3.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double) { watch (u, false); });
+                play (e, s, in, 4.0, 140.0 / 60.0, 13.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                ++in.dropCount; // drop : strobe des autres, pas des appareils calmes
+                play (e, s, in, 2.0, 140.0 / 60.0, 17.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                in.strobe = true; // pad STROBE tenu
+                play (e, s, in, 1.0, 140.0 / 60.0, 19.0, [&] (const auto& u, const auto&, double) { watch (u, true); });
+                in.strobe = false;
+            }
+            in.flashSafe = true;
+            const Rig back = Rig::fromTree (s.toTree());
+            const bool saved = back.fixtures.size() == 4 && back.fixtures[0].reaction == reactAll && back.fixtures[1].reaction == reactNoFlash
+                               && back.fixtures[2].reaction == reactAmbient;
+            const bool oldFormat = ! s.toTree().getChildWithName ("FIXTURE").hasProperty ("reaction"); // SUIT TOUT : rien d'écrit
+            check (jump1 > 150 && jump2 <= 12 && lit2 > 60 && pan1Hi == pan1Lo && pan2Hi - pan2Lo > 20 && strobes == 0 && rot == 0
+                       && dim3Hi - dim3Lo <= 40 && saved && oldFormat,
+                   "REACTION par appareil : PAR qui suit tout saute de " + juce::String (jump1) + ", PAR SANS FLASHS de " + juce::String (jump2)
+                       + " max (allume " + juce::String (lit2) + "), lyre AMBIANCE pan " + juce::String (pan1Lo) + "-" + juce::String (pan1Hi)
+                       + " rotation " + juce::String (rot) + ", lyre SANS FLASHS pan " + juce::String (pan2Lo) + "-" + juce::String (pan2Hi)
+                       + " dimmer " + juce::String (dim3Lo) + "-" + juce::String (dim3Hi) + ", strobe " + juce::String (strobes)
+                       + (oldFormat ? "" : " (ecrit pour SUIT TOUT)"));
         }
 
         // Scène LASERS : la FIGURE fait partie des looks

@@ -1605,5 +1605,13 @@ PrismRender captures/                        # son intact, détection, bandes, d
 
 ## Licences
 
-- Code JUCE utilisé sous la licence JUCE 8 *Starter* (gratuite sous un seuil de revenus).
-- SDK VST3 de Steinberg sous licence MIT (depuis la version 3.8).
+- Code de RAVIE (plug-ins, Prism, Prism Live, outils) : **GNU AGPL v3**, voir [LICENSE](LICENSE).
+  Chacun peut lire, modifier et redistribuer le code, à condition de garder la même licence et de
+  fournir le code source de ce qu'il distribue.
+- JUCE : utilisé sous AGPLv3 (licence libre de JUCE 8, compatible avec celle du projet).
+- Ableton Link (`libs/link`) : GPLv2 ou ultérieure, compatible avec l'AGPLv3.
+- SDK VST3 de Steinberg (fourni par JUCE) : licence MIT (depuis la version 3.8).
+- Spout (`libs/spout`) : BSD 2 clauses, voir `libs/spout/LICENSE`.
+- QR Code generator de Project Nayuki (`libs/qrcodegen`) : MIT.
+- Police JetBrains Mono : SIL Open Font License, voir `plugins/Prism/Resources/fonts/OFL-JetBrainsMono.txt`.
+- Vignettes des motifs laser (`plugins/Prism/Resources/laser-motifs.jpg`) : tirées d'une vidéo filmée par l'auteur.
