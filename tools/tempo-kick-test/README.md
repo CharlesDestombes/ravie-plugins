@@ -14,6 +14,7 @@ hard techno, kick sourd sous une basse acide, volume baissé par le DJ, dub tech
     ./build.sh /chemin/vers/anciens/en-tetes             # mesure une autre version (avant/après)
     ./tempo-kick-test --sans-grille  # pire cas : aucune grille des temps (ni hôte, ni tempo détecté)
     ./tempo-kick-test --sens 0.01    # bouton SENS de Prism (0 à 1, 0.5 par défaut)
+    ./tempo-kick-test --calibrer     # bouton CALIBRER (KickCalibration.h) : SENS choisi sur 10 s de chaque boucle, à 3 volumes
     ./tempo-kick-test --reel morceau.wav [--verite real/morceau-verite.txt]   # morceau réel (WAV ou f32 brut 48 kHz)
 
 Morceau réel : `real/fem6-verite.txt` donne les 272 vrais kicks de « FEM 6 » de Charles (141 BPM, relevés hors

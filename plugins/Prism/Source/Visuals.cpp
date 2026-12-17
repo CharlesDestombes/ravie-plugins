@@ -800,6 +800,39 @@ void VisualView::updateDrive (double now, float dt)
     if (drive.newHats > 0)
         drive.hat = juce::jmax (drive.hat, 0.6f + 0.4f * f.hatStrength.load());
 
+    // Sans son (appli autonome, rien depuis 4 s) : plutôt qu'une image figée, les visuels respirent sur
+    // l'horloge (un petit coup par temps, des charleys entre les temps, des basses qui pulsent), sans aucun
+    // éclair. Les lumières DMX ne sont pas concernées : elles lisent le vrai son.
+    float silentBands[numBands] {};
+    const bool silent = processor.isLive() && processor.inputSilent();
+    if (silent)
+    {
+        const double bpm = juce::jlimit (60.0, 200.0, processor.liveBpm.load());
+        const double before = silentBeats;
+        silentBeats += (double) dt * bpm / 60.0;
+        if (std::floor (silentBeats) > std::floor (before))
+        {
+            drive.newKicks = 1;
+            drive.kickStrength = 0.5f;
+            drive.move = juce::jmax (drive.move, 0.6f);
+        }
+        else if (std::floor (silentBeats * 2.0) > std::floor (before * 2.0))
+        {
+            drive.newHats = 1;
+            drive.hat = juce::jmax (drive.hat, 0.5f);
+        }
+        const float beat = (float) (silentBeats - std::floor (silentBeats));
+        const float half = (float) (silentBeats * 2.0 - std::floor (silentBeats * 2.0));
+        const float slow = 0.5f + 0.5f * (float) std::sin (silentBeats * juce::MathConstants<double>::pi / 8.0); // 4 mesures
+        silentBands[0] = 0.15f + 0.45f * std::exp (-beat * 5.0f);
+        silentBands[1] = 0.15f + 0.35f * std::exp (-beat * 3.0f);
+        silentBands[2] = 0.25f + 0.15f * slow;
+        silentBands[3] = 0.15f + 0.15f * slow;
+        silentBands[4] = 0.08f + 0.25f * std::exp (-half * 7.0f);
+    }
+    else
+        silentBeats = 0.0;
+
     drive.move *= std::exp (-dt / 0.12f);
     drive.flash *= std::exp (-dt / 0.09f);
     {
@@ -811,7 +844,7 @@ void VisualView::updateDrive (double now, float dt)
     drive.hat *= std::exp (-dt / 0.07f);
     for (int b = 0; b < numBands; ++b)
     {
-        const float target = f.bands[b].load (std::memory_order_relaxed);
+        const float target = silent ? silentBands[b] : f.bands[b].load (std::memory_order_relaxed);
         auto& v = drive.bands[(size_t) b];
         v += (target - v) * std::min (1.0f, dt / (target > v ? 0.04f : 0.25f));
     }

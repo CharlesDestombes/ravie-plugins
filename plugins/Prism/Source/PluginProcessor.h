@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 
 #include "Analyzer.h"
+#include "KickCalibration.h"
 #include "TempoDetector.h"
 #include "DropDetector.h"
 #include "TakeRecorder.h"
@@ -12,6 +13,7 @@
 #include <atomic>
 #include <map>
 #include <memory>
+#include <thread>
 #include <vector>
 
 /**
@@ -84,6 +86,12 @@ public:
     // --- Version live (Prisme en appli autonome) : pas d'Ableton, une horloge interne ---
     /** Vrai dans l'appli autonome : horloge interne et sortie audio coupée (on écoute seulement). */
     bool isLive() const noexcept { return wrapperType == wrapperType_Standalone; }
+    /** Appli autonome : aucun son n'arrive depuis 4 s (carte son muette, mauvaise entrée, micro refusé, ou
+        pas encore de musique). Les visuels respirent alors seuls sur l'horloge ; les lumières ne changent pas. */
+    bool inputSilent() const noexcept
+    {
+        return isLive() && juce::Time::getMillisecondCounterHiRes() - lastSoundMs.load (std::memory_order_relaxed) > 4000.0;
+    }
     /** Tempo de l'horloge interne (BPM). */
     std::atomic<double> liveBpm { 124.0 };
     /** Position de l'horloge interne (noires), avancée à chaque bloc audio. */
@@ -114,6 +122,7 @@ public:
     void runClockWithoutAudio() noexcept;
     /** Heure du dernier bloc de son reçu (ms). */
     std::atomic<double> lastBlockMs { 0.0 };
+    std::atomic<double> lastSoundMs { -1.0e9 }; // dernier bloc où le son dépassait environ -50 dB
     /** Vrai quand le tempo vient vraiment de Link (au moins une autre appli connectée). */
     std::atomic<bool> linkActive { false };
 
@@ -129,6 +138,14 @@ public:
     juce::ValueTree getLightsState() const;
     void setLightsState (const juce::ValueTree& tree);
     std::atomic<int> lightsVersion { 0 }; // change quand une session recharge les lumières
+
+    /** Fichier de show (appli autonome, RÉGLAGES > AFFICHAGE, INFOS) : toute la session en un fichier
+        .prismshow lisible (XML) : looks, setlist, pads MIDI, drops, lumières, figures et chorés laser.
+        Pas la carte son ni les réglages de l'ordinateur. */
+    bool saveShowFile (const juce::File& file, const juce::String& appVersion);
+    /** Relit un fichier de show. Garde le port DMX de cet ordinateur. Faux (rien changé) si le fichier
+        n'est pas un show de Prism. */
+    bool loadShowFile (const juce::File& file, juce::String& error);
     /** BLACKOUT des lumières (touche B, bouton de la page Lumières). */
     std::atomic<bool> lightsBlackout { false };
     /** Appli autonome : clavier verrouillé (bouton VERROU, Ctrl+L / Cmd+L). Seuls TAP (espace),
@@ -332,6 +349,14 @@ public:
     /** Écrit le WAV dans Documents/RAVIE Prism Live/Enregistrements (fichier vide si rien). */
     juce::File saveInputCapture();
 
+    /** CALIBRER (RÉGLAGES > SON) : écoute 10 s, puis règle SENS (voir KickCalibration.h). L'écoute passe par
+        le même tampon que ENREGISTRER 30 S ; le calcul tourne sur un fil à part. Faux si déjà occupé. */
+    bool startKickCalibration();
+    enum CalibrationState { calibrationIdle = 0, calibrationListening, calibrationComputing, calibrationDone };
+    int calibrationState() const noexcept { return calibState.load (std::memory_order_acquire); }
+    /** Résultat du dernier calcul (à lire quand l'état est calibrationDone). */
+    prism::KickCalibration lastCalibration() const noexcept { return calibResult; }
+
     /** Export vidéo : horloge figée, la position est celle de la fin du dernier bloc (rien n'est extrapolé). */
     bool fixedClock = false;
     double fallbackStampMs = 0.0; // horloge de secours (fil DMX seulement)
@@ -513,6 +538,10 @@ private:
     prism::TempoFollower tempoFollower;
     enum { captureIdle = 0, captureRecording = 1, captureFinished = 2 };
     std::vector<float> captureL, captureR;
+    std::atomic<int> calibState { calibrationIdle };
+    std::atomic<bool> calibQuit { false };
+    prism::KickCalibration calibResult;
+    std::thread calibThread;
     std::atomic<int> captureState { captureIdle }, captureWritten { 0 };
     std::atomic<bool> captureStop { false };
     int captureLength = 0;

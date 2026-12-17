@@ -12,6 +12,7 @@ DmxOutput::DmxOutput (PrismAudioProcessor& p) : juce::Thread ("Prism DMX"), proc
 {
     for (auto& m : manual)
         m.store (-1);
+    seenLightsVersion = processor.lightsVersion.load();
     reloadFromProcessor();
     startThread (juce::Thread::Priority::high);
 }
@@ -175,6 +176,11 @@ void DmxOutput::run()
     while (! threadShouldExit())
     {
         processor.runClockWithoutAudio(); // carte son perdue : le rythme continue quand même
+        if (const int v = processor.lightsVersion.load(); v != seenLightsVersion)
+        {
+            seenLightsVersion = v;
+            reloadFromProcessor();
+        }
         const double now = juce::Time::getMillisecondCounterHiRes();
         Rig current;
         bool reopen = false;
