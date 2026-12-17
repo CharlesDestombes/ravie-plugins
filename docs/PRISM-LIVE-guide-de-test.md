@@ -56,7 +56,9 @@ Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charley
 3. Le vu-mètre en haut à droite bouge, et l'indication **PAS DE SIGNAL** disparaît.
    - **Carte son débranchée pendant le set** (câble tiré, faux contact) : la barre affiche en rouge **CARTE SON PERDUE : nom (REBRANCHE-LA)**. Prism n'écoute pas le micro du PC à la place (il fausserait le tempo). Rebranche la carte : Prism la reprend tout seul en 3 secondes environ, sans relancer.
 4. Dans le panneau **LISTEN** de Prism, les voyants **KICK** et **HATS** clignotent avec la musique.
-   - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT).
+   - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT), ou laisse Prism le faire : **CALIBRER (10 S)** ci-dessous.
+5. **CALIBRER (10 S)** (RÉGLAGES... > SON, sous le texte KICKS / MIN) : en début de soirée, lance un morceau typique de ton set, avec un kick régulier, attends que le tempo soit sûr (« CALÉ » en AUTO, ou tempo réglé à la main / Link), puis clique. Prism écoute 10 s, rejoue ce passage avec chaque valeur de SENS et garde celle qui trouve le plus de kicks sur les temps sans en voir à côté. Il affiche par exemple « SENS réglé à 50 % (21 kicks sur 21 temps) ». Sur un break, un breakbeat ou sans son, il le dit et ne change rien.
+   - Bon à savoir : la détection s'adapte déjà au volume. Sur le banc d'essai (17 boucles, à 3 volumes), CALIBRER garde 50 % presque partout ; il descend à 35 % sur un mix très écrasé où le kick est noyé (faux kicks divisés par 2). C'est donc surtout une vérification rapide, qui corrige SENS quand il le faut.
 
 ---
 
@@ -524,6 +526,15 @@ Clique **DROPS...** dans la barre LIVE.
 
 ---
 
+### Fichier de show (sauvegarde avant une soirée, ou pour un autre ordinateur)
+
+**RÉGLAGES... > AFFICHAGE, INFOS > FICHIER DE SHOW** :
+- **SAUVEGARDER LE SHOW...** écrit un seul fichier `.prismshow` (dans Documents > RAVIE Prism Live > Shows par défaut) avec les looks, LOOKS AUTO, la setlist, les pads MIDI, les drops, le tempo, le mapping, et toute la page Lumières (appareils, profils, ambiances, figures et chorés laser). Pas la carte son ni la taille des fenêtres, qui dépendent de l'ordinateur.
+- **CHARGER UN SHOW...** demande confirmation, garde d'abord une copie de ce que tu as (« Avant chargement 2026-12-24 18h00.prismshow ») puis remplace tout. Le boîtier DMX choisi sur cet ordinateur est gardé (COM3 sur un PC, un autre nom sur Mac).
+- Pour le Mac : copie le fichier (clé USB, mail), puis CHARGER UN SHOW. Les dossiers d'images et de clips sont des chemins du PC : rechoisis-les sur le Mac. Le mapping du projecteur aussi est à refaire (touche M) si le projecteur n'est pas le même.
+
+- [ ] SAUVEGARDER LE SHOW, retirer un appareil dans Lumières, CHARGER LE SHOW : l'appareil revient, et le fichier « Avant chargement... » existe.
+
 ### Pendant le set : verrou, fermeture, plantage
 
 - **VERROU** (2e ligne de la barre LIVE, ou **Ctrl+L** ; Mac : **Cmd+L**) : seules **Espace** (TAP), **Entrée** (TEMPS 1) et **B** (BLACKOUT) agissent encore. Une touche effleurée ne change plus la scène, et Échap / F ne ferment plus le plein écran du projecteur. La souris, les pads MIDI et le téléphone marchent toujours. Le verrou est gardé d'un lancement à l'autre.
@@ -547,7 +558,8 @@ Clique **DROPS...** dans la barre LIVE.
 |---|---|
 | Une touche ne fait rien, « CLAVIER VERROUILLÉ » | Le VERROU est mis : Ctrl+L (Mac : Cmd+L) ou le bouton VERROUILLÉ pour le libérer. |
 | « Windows a protégé votre ordinateur » | Normal pour une appli non signée : *Informations complémentaires* > *Exécuter quand même* (voir section 1). Mac : section « Sur Mac ». |
-| Rien ne bouge avec la musique | RÉGLAGES... > SON : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS**. |
+| Rien ne bouge avec la musique | RÉGLAGES... > SON : bonne carte, bon canal coché ? Le vu-mètre bouge-t-il ? Monte **SENS** ou clique **CALIBRER (10 S)**. Sans aucun son (PAS DE SIGNAL depuis 4 s), les visuels respirent seuls sur le tempo, doucement et sans éclair : ce n'est pas la musique qui les fait bouger. Les lumières, elles, restent calmes. |
+| La fenêtre LUMIÈRES est plus grande que l'écran | Elle défile : barre à droite, ou molette de la souris sur une zone sans réglage. |
 | LINK : « PERSONNE » | Link est-il activé dans rekordbox (mode Performance) ? Les deux ordinateurs sont-ils sur le même réseau ? Le pare-feu autorise-t-il Prism Live (Paramètres Windows > Pare-feu > Autoriser une application) ? |
 | Tempo AUTO double ou moitié | Boutons **/2** ou **x2**. |
 | Le « 1 » est décalé | **TEMPS 1** (Entrée) sur le premier temps. Avec les drops, active DROP = TEMPS 1. |

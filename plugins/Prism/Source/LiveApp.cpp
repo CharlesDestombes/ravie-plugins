@@ -465,6 +465,14 @@ public:
                 saved.revealToUser();
         };
         addChildComponent (reveal);
+        calibrate.setTooltip ("Lance un morceau typique avec un kick régulier, puis clique : Prism écoute 10 s et règle SENS tout seul. "
+                              "Il compte les kicks sur les temps et ceux à côté, pour chaque réglage, et garde le meilleur."_fr);
+        calibrate.onClick = [this]
+        {
+            if (processor.startKickCalibration())
+                calibrationShown = false;
+        };
+        addAndMakeVisible (calibrate);
         startTimerHz (4);
         timerCallback();
     }
@@ -476,6 +484,8 @@ public:
         record.setBounds (buttons.removeFromLeft (220));
         buttons.removeFromLeft (8);
         reveal.setBounds (buttons.removeFromLeft (200));
+        r.removeFromBottom (6);
+        calibrate.setBounds (r.removeFromBottom (28).removeFromLeft (220));
         r.removeFromBottom (6);
         info.setBounds (r);
     }
@@ -509,9 +519,63 @@ private:
             t << "Entrée trop forte (saturée) : baisse le gain de la carte son."_fr;
         else
             t << "Kicks reconnus normalement. Le bouton SENS règle la sensibilité (50 % conseillé)."_fr;
+        // CALIBRER : écoute, calcul, puis le résultat (gardé jusqu'au prochain essai)
+        const int calib = processor.calibrationState();
+        bool calibProblem = false;
+        if (calib == PrismAudioProcessor::calibrationListening)
+        {
+            const float p = juce::jmax (0.0f, processor.inputCaptureProgress());
+            calibrate.setButtonText ("ÉCOUTE... ("_fr + juce::String (juce::roundToInt (10.0f * (1.0f - p))) + " S)");
+            calibrationText = "CALIBRER : laisse jouer un morceau avec un kick régulier."_fr;
+        }
+        else if (calib == PrismAudioProcessor::calibrationComputing)
+        {
+            calibrate.setButtonText ("CALCUL...");
+        }
+        else
+        {
+            calibrate.setButtonText ("CALIBRER (10 S)");
+            if (calib == PrismAudioProcessor::calibrationDone && ! calibrationShown)
+            {
+                calibrationShown = true;
+                const auto c = processor.lastCalibration();
+                const auto sensText = juce::String (juce::roundToInt (100.0f * c.sensitivity)) + " %";
+                switch (c.outcome)
+                {
+                    case prism::KickCalibration::calibrated:
+                        calibrationText = "CALIBRER : SENS réglé à "_fr + sensText + " ("
+                                          + juce::String (juce::jmin (c.onBeat, c.expected)) + " kicks sur " + juce::String (c.expected) + " temps"
+                                          + (c.offBeat > 0 ? ", " + juce::String (c.offBeat) + " à côté" : juce::String())
+                                          + ")."_fr;
+                        break;
+                    case prism::KickCalibration::noTempo:
+                        calibrationText = "CALIBRER : le tempo n'est pas encore sûr. Attends « CALÉ » (ou règle le tempo à la main), "
+                                          "puis recommence. SENS reste à "_fr + sensText + ".";
+                        break;
+                    case prism::KickCalibration::tooQuiet:
+                        calibrationText = "CALIBRER : pas de son pendant l'écoute. SENS reste à "_fr + sensText + ".";
+                        break;
+                    case prism::KickCalibration::irregular:
+                        calibrationText = "CALIBRER : pas un kick par temps sur ces 10 s (break, breakbeat ?). "
+                                          "Recommence sur un passage plus régulier. SENS reste à "_fr + sensText + ".";
+                        break;
+                }
+                calibrationOk = c.outcome == prism::KickCalibration::calibrated;
+            }
+        }
+        calibProblem = calibrationText.isNotEmpty() && ! calibrationOk && calib == PrismAudioProcessor::calibrationDone;
+        calibrate.setEnabled (calib != PrismAudioProcessor::calibrationListening && calib != PrismAudioProcessor::calibrationComputing
+                              && processor.inputCaptureProgress() < 0.0f);
+        if (calibrationText.isNotEmpty())
+            t << "\n" << calibrationText;
         info.setText (t, juce::dontSendNotification);
-        info.setColour (juce::Label::textColourId, fallback || db > -1.0f ? juce::Colour (0xffffb020) : colours::text);
+        info.setColour (juce::Label::textColourId, fallback || db > -1.0f || calibProblem ? juce::Colour (0xffffb020) : colours::text);
 
+        // Pendant CALIBRER, le tampon d'enregistrement est à lui : pas de WAV, bouton ENREGISTRER grisé
+        const bool calibrating = calib == PrismAudioProcessor::calibrationListening || calib == PrismAudioProcessor::calibrationComputing;
+        record.setEnabled (! calibrating);
+        if (calibrating)
+            return;
         const float progress = processor.inputCaptureProgress();
         if (processor.inputCaptureFinished())
         {
@@ -527,7 +591,9 @@ private:
 
     PrismAudioProcessor& processor;
     juce::Label info;
-    juce::TextButton record { "ENREGISTRER 30 S" }, reveal { "OUVRIR LE DOSSIER" };
+    juce::TextButton record { "ENREGISTRER 30 S" }, reveal { "OUVRIR LE DOSSIER" }, calibrate { "CALIBRER (10 S)" };
+    juce::String calibrationText;
+    bool calibrationShown = true, calibrationOk = true;
     std::deque<std::pair<double, uint32_t>> history;
     juce::File saved;
     float peak = 0.0f;
@@ -584,7 +650,7 @@ public:
     }
 
 private:
-    int extraHeight() const noexcept { return check != nullptr ? 96 : 0; }
+    int extraHeight() const noexcept { return check != nullptr ? 160 : 0; }
 
     juce::Label help;
     SoundCardPanel card;
@@ -1233,7 +1299,7 @@ static std::function<void()> uiLayoutChanged; // la fenêtre principale se remet
 class AboutPage : public juce::Component
 {
 public:
-    AboutPage()
+    explicit AboutPage (PrismAudioProcessor& p) : processor (p)
     {
         text.setText (versionText() + "\n\n"
                       "Prism Live écoute la table de mixage et fait danser le vidéoprojecteur et les lumières en rythme.\n\n"
@@ -1244,7 +1310,7 @@ public:
                       "  QR Code generator (Nayuki) - licence MIT\n"
                       "  Police JetBrains Mono - licence SIL Open Font\n\n"
                       "Réglages, looks et lumières sont sauvegardés toutes les 20 s dans le dossier ci-dessous. "
-                      "Pour tout reprendre sur un autre ordinateur, copie ce dossier :\n"_fr
+                      "Pour un autre ordinateur, utilise plutôt SAUVEGARDER LE SHOW (la carte son n'y est pas) :\n"_fr
                       + settingsFolder().getFullPathName(),
                       juce::dontSendNotification);
         text.setFont (monoFont (13.0f));
@@ -1253,6 +1319,23 @@ public:
         addAndMakeVisible (text);
         folderButton.onClick = [] { settingsFolder().revealToUser(); };
         addAndMakeVisible (folderButton);
+
+        // Fichier de show : tout le travail de préparation dans un seul fichier, à garder ou à envoyer
+        showLabel.setText ("FICHIER DE SHOW", juce::dontSendNotification);
+        showLabel.setFont (monoFont (13.0f, true));
+        showLabel.setColour (juce::Label::textColourId, colours::textDim);
+        addAndMakeVisible (showLabel);
+        showStatus.setText ("Looks, setlist, pads MIDI, drops, lumières, figures et chorés laser dans un seul fichier "
+                            "(pas la carte son). Pour garder une copie avant une soirée, ou pour tout envoyer sur un autre ordinateur."_fr,
+                            juce::dontSendNotification);
+        showStatus.setFont (monoFont (12.0f));
+        showStatus.setColour (juce::Label::textColourId, colours::textDim);
+        showStatus.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (showStatus);
+        saveShowButton.onClick = [this] { saveShow(); };
+        loadShowButton.onClick = [this] { chooseShow(); };
+        addAndMakeVisible (saveShowButton);
+        addAndMakeVisible (loadShowButton);
 
         layoutLabel.setText ("DISPOSITION DE L'INTERFACE"_fr, juce::dontSendNotification);
         layoutLabel.setFont (monoFont (13.0f, true));
@@ -1279,7 +1362,7 @@ public:
             addAndMakeVisible (b);
         }
         refreshLayoutButtons();
-        setSize (760, 500);
+        setSize (760, 600);
     }
 
     void refreshLayoutButtons()
@@ -1345,13 +1428,98 @@ public:
         r.removeFromTop (4);
         layoutHelp.setBounds (r.removeFromTop (36));
         r.removeFromTop (14);
+        showLabel.setBounds (r.removeFromTop (20));
+        {
+            auto row = r.removeFromTop (34);
+            saveShowButton.setBounds (row.removeFromLeft (260));
+            row.removeFromLeft (8);
+            loadShowButton.setBounds (row.removeFromLeft (260));
+        }
+        r.removeFromTop (4);
+        showStatus.setBounds (r.removeFromTop (36));
+        r.removeFromTop (14);
         folderButton.setBounds (r.removeFromBottom (30).removeFromLeft (300));
         r.removeFromBottom (10);
         text.setBounds (r);
     }
 
 private:
-    juce::Label text, layoutLabel, layoutHelp;
+    static juce::File showsFolder()
+    {
+        return juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE Prism Live").getChildFile ("Shows");
+    }
+    static juce::String stamp() { return juce::Time::getCurrentTime().formatted ("%Y-%m-%d %Hh%M"); }
+
+    void setStatus (const juce::String& message, bool problem)
+    {
+        showStatus.setText (message, juce::dontSendNotification);
+        showStatus.setColour (juce::Label::textColourId, problem ? juce::Colour (0xffffb020) : colours::accentBright);
+    }
+
+    void saveShow()
+    {
+        showsFolder().createDirectory();
+        chooser = std::make_unique<juce::FileChooser> ("Sauvegarder le show", showsFolder().getChildFile ("Show " + stamp() + ".prismshow"), "*.prismshow");
+        chooser->launchAsync (juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting,
+                              [safe = juce::Component::SafePointer<AboutPage> (this)] (const juce::FileChooser& fc)
+                              {
+                                  if (safe == nullptr || fc.getResult() == juce::File())
+                                      return;
+                                  const auto file = fc.getResult().withFileExtension ("prismshow");
+                                  if (safe->processor.saveShowFile (file, versionText()))
+                                      safe->setStatus ("Show sauvegardé : "_fr + file.getFullPathName(), false);
+                                  else
+                                      safe->setStatus ("Impossible d'écrire "_fr + file.getFullPathName() + " (dossier protégé ?)"_fr, true);
+                              });
+    }
+
+    void chooseShow()
+    {
+        showsFolder().createDirectory();
+        chooser = std::make_unique<juce::FileChooser> ("Charger un show", showsFolder(), "*.prismshow");
+        chooser->launchAsync (juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [safe = juce::Component::SafePointer<AboutPage> (this)] (const juce::FileChooser& fc)
+                              {
+                                  if (safe != nullptr && fc.getResult().existsAsFile())
+                                      safe->confirmLoad (fc.getResult());
+                              });
+    }
+
+    /** Charger remplace tout : on demande, et le show en cours est d'abord sauvegardé à côté. */
+    void confirmLoad (const juce::File& file)
+    {
+        auto options = juce::MessageBoxOptions()
+                           .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                           .withTitle ("Charger « "_fr + file.getFileNameWithoutExtension() + " » ?"_fr)
+                           .withMessage ("Tes looks, ta setlist, tes pads MIDI, tes lumières et tes figures / chorés laser actuels "
+                                         "seront remplacés. Une copie de ce que tu as maintenant est d'abord gardée dans "
+                                         "Documents > RAVIE Prism Live > Shows (« Avant chargement... »)."_fr)
+                           .withButton ("CHARGER")
+                           .withButton ("ANNULER")
+                           .withAssociatedComponent (this);
+        juce::AlertWindow::showAsync (options, [safe = juce::Component::SafePointer<AboutPage> (this), file] (int result)
+        {
+            if (safe == nullptr || result != 1)
+                return;
+            const auto backup = showsFolder().getChildFile ("Avant chargement " + stamp() + ".prismshow");
+            if (! safe->processor.saveShowFile (backup, versionText()))
+            {
+                safe->setStatus ("Copie de sécurité impossible : rien n'a été chargé."_fr, true);
+                return;
+            }
+            juce::String error;
+            if (safe->processor.loadShowFile (file, error))
+                safe->setStatus ("Show chargé : "_fr + file.getFileName() + ". L'ancien est gardé dans « "_fr + backup.getFileName() + " ».", false);
+            else
+                safe->setStatus (error, true);
+        });
+    }
+
+    PrismAudioProcessor& processor;
+    std::unique_ptr<juce::FileChooser> chooser;
+    juce::Label text, layoutLabel, layoutHelp, showLabel, showStatus;
+    juce::TextButton saveShowButton { "SAUVEGARDER LE SHOW..." }, loadShowButton { "CHARGER UN SHOW..." };
     juce::TextButton folderButton { "OUVRIR LE DOSSIER DES RÉGLAGES"_fr };
     std::array<juce::TextButton, 3> layoutButtons { juce::TextButton ("AUTO"), juce::TextButton ("PAYSAGE"), juce::TextButton ("CLASSIQUE") };
 };
@@ -1427,7 +1595,7 @@ public:
                     page = createRemotePage (processor, *remote);
                 break;
             case settingsLights: page = std::make_unique<LightsTab> (openLights); break;
-            default: page = std::make_unique<AboutPage>(); break;
+            default: page = std::make_unique<AboutPage> (processor); break;
         }
         viewport.setViewedComponent (page.release(), true);
         for (int i = 0; i < tabs.size(); ++i)
@@ -2248,7 +2416,7 @@ public:
         setUsingNativeTitleBar (true);
         setContentOwned (prism::lights::createLightsPage (dmx, p).release(), true);
         setResizable (true, false);
-        setResizeLimits (900, 640, 10000, 10000);
+        setResizeLimits (700, 480, 10000, 10000); // plus petit que la page : elle défile (portable 125 %)
         auto area = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay() != nullptr
                         ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt().reduced (20)
                         : juce::Rectangle<int> (0, 0, 1220, 800);

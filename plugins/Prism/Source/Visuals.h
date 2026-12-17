@@ -401,7 +401,7 @@ private:
     Drive drive;
     ParticleField field;
     ravie::dsp::FastRandom rng { 0x9A1A5u };
-    double lastFrame = 0.0, freeBeats = 0.0;
+    double lastFrame = 0.0, freeBeats = 0.0, silentBeats = 0.0; // silentBeats : horloge des visuels sans son
     // Plafond d'images par seconde quand la synchro écran ne marche pas (pilote qui l'ignore) : sinon le
     // rendu tourne à plusieurs centaines d'images par seconde et le PC chauffe pour rien
     double lastRenderStartMs = 0.0;

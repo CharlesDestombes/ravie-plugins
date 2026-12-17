@@ -2373,8 +2373,42 @@ private:
 };
 } // namespace
 
+namespace
+{
+/** La page Lumières est dessinée pour 1220 x 846. Sur un portable (1536 x 864 à 125 % = 691 points de haut), la
+    fenêtre est plus petite que ça : la page garde sa taille minimale et une barre de défilement apparaît, au lieu
+    de couper la liste des appareils. Plus grande, la page s'étire comme avant. */
+class ScrollingLightsPage : public juce::Component
+{
+public:
+    ScrollingLightsPage (DmxOutput& output, PrismAudioProcessor& processor)
+        : page (std::make_unique<LightsPage> (output, processor))
+    {
+        viewport.setViewedComponent (page.get(), false);
+        viewport.setScrollBarsShown (true, true, false, false); // seulement quand il en faut
+        viewport.setScrollBarThickness (12);
+        addAndMakeVisible (viewport);
+        setSize (page->getWidth(), page->getHeight());
+    }
+
+    void resized() override
+    {
+        viewport.setBounds (getLocalBounds());
+        // Deux passes : une barre verticale mange de la largeur (et inversement)
+        for (int pass = 0; pass < 2; ++pass)
+            page->setSize (juce::jmax (minWidth, viewport.getMaximumVisibleWidth()),
+                           juce::jmax (minHeight, viewport.getMaximumVisibleHeight()));
+    }
+
+private:
+    static constexpr int minWidth = 1100, minHeight = 846; // moins large : barre en bas
+    std::unique_ptr<LightsPage> page;
+    juce::Viewport viewport;
+};
+} // namespace
+
 std::unique_ptr<juce::Component> createLightsPage (DmxOutput& output, PrismAudioProcessor& processor)
 {
-    return std::make_unique<LightsPage> (output, processor);
+    return std::make_unique<ScrollingLightsPage> (output, processor);
 }
 } // namespace prism::lights

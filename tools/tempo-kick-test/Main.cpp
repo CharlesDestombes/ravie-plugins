@@ -7,6 +7,7 @@
 //   ./tempo-kick-test --check                  (code de sortie 1 si un seuil n'est pas tenu)
 //   ./tempo-kick-test --sans-grille                 (pire cas : aucune grille des temps, ni hôte, ni tempo détecté)
 //   ./tempo-kick-test --sens 0.01              (bouton SENS de Prism, 0 à 1)
+//   ./tempo-kick-test --calibrer               (bouton CALIBRER : SENS choisi sur 10 s de chaque boucle, à 3 volumes)
 //   ./tempo-kick-test --reel morceau.wav [--verite real/morceau-verite.txt]
 //                                              (morceau réel, par ex. un enregistrement ENREG. 30 S de Prism Live)
 
@@ -14,6 +15,9 @@
 #include "TempoDetector.h"
 #include "Scenarios.h"
 #include "RealFile.h"
+#include "KickCalibration.h"
+
+#include <chrono>
 
 #include <cstdio>
 #include <cstdlib>
@@ -261,8 +265,56 @@ static int runReal (const std::string& audioPath, const std::string& truthPath, 
     return check && ! ok ? 1 : 0;
 }
 
+// Bouton CALIBRER : 10 s prises à 14 s (après l'intro), au volume normal, très bas (-20 dB) et fort (+8 dB).
+// Puis la boucle entière est rejouée avec le SENS choisi pour comparer avec 50 %.
+static int runCalibration()
+{
+    std::printf ("%-36s %7s %6s %6s %6s %6s %7s | %10s %10s\n", "scenario", "volume", "issue", "SENS", "temps", "faux", "ms",
+                 "50%% f/m", "choisi f/m");
+    int bad = 0;
+    for (auto& rec : recipes())
+    {
+        Track tr = build (rec);
+        const double from = 14.0;
+        const int a = (int) (from * sr), len = (int) (10.0 * sr);
+        if (a + len > (int) tr.audio.size())
+            continue;
+        for (float gain : { 1.0f, 0.1f, 2.5f })
+        {
+            std::vector<float> chunk (tr.audio.begin() + a, tr.audio.begin() + a + len);
+            for (auto& v : chunk)
+                v *= gain;
+            const auto t0 = std::chrono::steady_clock::now();
+            const auto c = prism::calibrateKick (chunk.data(), nullptr, len, sr, tr.tempoAt (from), 0.5f);
+            const double ms = std::chrono::duration<double, std::milli> (std::chrono::steady_clock::now() - t0).count();
+            static const char* names[] = { "OK", "tempo?", "muet", "irreg" };
+            Track scaled = tr;
+            for (auto& v : scaled.audio)
+                v *= gain;
+            sensitivity = 0.5f;
+            const Result before = run (scaled);
+            sensitivity = c.sensitivity;
+            const Result after = run (scaled);
+            sensitivity = 0.5f;
+            std::printf ("%-36s %6.0fdB %6s %5.0f%% %3d/%-3d %5d %6.0f | %4d/%-5d %4d/%-5d%s\n", tr.name.c_str(), 20.0 * std::log10 (gain),
+                         names[c.outcome], 100.0f * c.sensitivity, c.onBeat, c.expected, c.offBeat, ms, before.falseKicks, before.missed,
+                         after.falseKicks, after.missed,
+                         ! tr.noBeat && after.falseKicks + after.missed > before.falseKicks + before.missed + 2 ? "  <- moins bien" : "");
+            if (! tr.noBeat && after.falseKicks + after.missed > before.falseKicks + before.missed + 2)
+                ++bad;
+            if (tr.noBeat && c.outcome == prism::KickCalibration::calibrated)
+                ++bad;
+        }
+    }
+    std::printf ("%s (%d cas où CALIBRER fait moins bien que 50 %%)\n", bad == 0 ? "OK" : "ECHEC", bad);
+    return bad == 0 ? 0 : 1;
+}
+
 int main (int argc, char** argv)
 {
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp (argv[i], "--calibrer") == 0)
+            return runCalibration();
     std::string wavDir, realPath, truthPath;
     bool check = false;
     for (int i = 1; i < argc; ++i)

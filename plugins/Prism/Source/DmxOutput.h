@@ -69,6 +69,7 @@ private:
     Rig rig;
     Engine::LaserPreview laserPreview; // gardé par rigLock
     bool portChanged = true;
+    int seenLightsVersion = 0; // fil DMX : un show rechargé (fichier .prismshow) est relu même sans la page Lumières
     Engine engine;
     SerialPort port;
     Snapshot snap;

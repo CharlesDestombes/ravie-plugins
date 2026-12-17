@@ -128,6 +128,9 @@ PrismAudioProcessor::~PrismAudioProcessor()
     cameraTimer.reset();
     camera.reset(); // plus d'image de la caméra après ce point
     stopThread (4000);
+    calibQuit.store (true);
+    if (calibThread.joinable())
+        calibThread.join();
 }
 
 bool PrismAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
@@ -226,6 +229,8 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             peak = juce::jmax (peak, buffer.getMagnitude (ch, 0, n));
         if (peak > inputPeak.load (std::memory_order_relaxed))
             inputPeak.store (peak, std::memory_order_relaxed);
+        if (peak > 0.003f) // environ -50 dB, comme le « PAS DE SIGNAL » du vu-mètre
+            lastSoundMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
 
         // Enregistrement de l'entrée (RÉGLAGES > SON > ENREGISTRER 30 S) : copie dans un tampon déjà prêt
         if (captureState.load (std::memory_order_acquire) == captureRecording)
@@ -1635,6 +1640,42 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         reloadImages();
 }
 
+bool PrismAudioProcessor::saveShowFile (const juce::File& file, const juce::String& appVersion)
+{
+    juce::MemoryBlock block;
+    getStateInformation (block);
+    auto state = getXmlFromBinary (block.getData(), (int) block.getSize());
+    if (state == nullptr)
+        return false;
+    juce::XmlElement show ("PRISMSHOW");
+    show.setAttribute ("format", 1);
+    show.setAttribute ("app", appVersion);
+    show.setAttribute ("saved", juce::Time::getCurrentTime().toISO8601 (true));
+    show.addChildElement (state.release());
+    file.getParentDirectory().createDirectory();
+    return show.writeTo (file);
+}
+
+bool PrismAudioProcessor::loadShowFile (const juce::File& file, juce::String& error)
+{
+    auto show = juce::XmlDocument::parse (file);
+    auto* state = show != nullptr && show->hasTagName ("PRISMSHOW") ? show->getChildByName (apvts.state.getType()) : nullptr;
+    if (state == nullptr)
+    {
+        error = "Ce fichier n'est pas un show de Prism Live."_fr;
+        return false;
+    }
+    // Le boîtier DMX dépend de l'ordinateur (COM3 sous Windows, /dev/cu.usbserial... sur Mac) : on garde celui d'ici
+    const auto localPort = getLightsState().getProperty ("port").toString();
+    if (localPort.isNotEmpty())
+        if (auto* lights = state->getChildByName ("LIGHTS"))
+            lights->setAttribute ("port", localPort);
+    juce::MemoryBlock block;
+    copyXmlToBinary (*state, block);
+    setStateInformation (block.getData(), (int) block.getSize());
+    return true;
+}
+
 juce::AudioProcessorEditor* PrismAudioProcessor::createEditor()
 {
     prismUseEmbeddedFont(); // avant tout composant : même police dans Ableton, sous Windows et sur Mac
@@ -1659,6 +1700,51 @@ bool PrismAudioProcessor::startInputCapture (double seconds)
     captureWritten.store (0, std::memory_order_relaxed);
     captureStop.store (false, std::memory_order_relaxed);
     captureState.store (captureRecording, std::memory_order_release);
+    return true;
+}
+
+bool PrismAudioProcessor::startKickCalibration()
+{
+    const int state = calibState.load (std::memory_order_acquire);
+    if (state == calibrationListening || state == calibrationComputing || ! startInputCapture (10.0))
+        return false;
+    if (calibThread.joinable())
+        calibThread.join(); // le calcul d'avant est fini (état « fini »)
+    calibState.store (calibrationListening, std::memory_order_release);
+    calibThread = std::thread ([this]
+    {
+        // 1. Attendre la fin des 10 s d'écoute (sans carte son, aucun bloc n'arrive : on abandonne après 13 s)
+        const auto started = std::chrono::steady_clock::now();
+        while (captureState.load (std::memory_order_acquire) == captureRecording)
+        {
+            if (calibQuit.load())
+                return;
+            if (std::chrono::steady_clock::now() - started > std::chrono::seconds (13))
+            {
+                captureStop.store (true);
+                if (juce::Time::getMillisecondCounterHiRes() - lastBlockMs.load() > 1000.0)
+                    captureState.store (captureFinished, std::memory_order_release); // le son ne tourne pas
+            }
+            std::this_thread::sleep_for (std::chrono::milliseconds (50));
+        }
+        const int frames = captureWritten.load (std::memory_order_acquire);
+        std::vector<float> left (captureL.begin(), captureL.begin() + frames), right (captureR.begin(), captureR.begin() + frames);
+        const double rate = captureRate;
+        captureState.store (captureIdle, std::memory_order_release); // le tampon est libre (pas de WAV écrit)
+        calibState.store (calibrationComputing, std::memory_order_release);
+
+        // 2. Le tempo de l'horloge (s'il est sûr), puis le calcul (moins d'une seconde)
+        const int src = liveSource.load();
+        const bool clockSure = src != sourceAudio || linkActive.load() || detectedLocked.load();
+        const double bpm = clockSure ? hostBpm.load() : 0.0;
+        auto* sens = apvts.getParameter ("sens");
+        const float before = sens->convertFrom0to1 (sens->getValue());
+        const auto result = prism::calibrateKick (left.data(), right.data(), (int) left.size(), rate, bpm, before);
+        if (result.outcome == prism::KickCalibration::calibrated && std::abs (result.sensitivity - before) > 0.001f)
+            sens->setValueNotifyingHost (sens->convertTo0to1 (result.sensitivity));
+        calibResult = result;
+        calibState.store (calibrationDone, std::memory_order_release);
+    });
     return true;
 }
 
