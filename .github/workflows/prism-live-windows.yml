@@ -1,0 +1,89 @@
+name: Prism Live seul (Windows)
+
+# Compile UNIQUEMENT l'appli Prism Live pour Windows (pas les 17 VST3, pas de Mac, pas de tests du son),
+# pour la tester vite et pour pas cher. Lancement à la main seulement :
+#   onglet Actions > « Prism Live seul (Windows) » > Run workflow > choisir la branche.
+# Résultat : artifact « RAVIE-Prism-Live-Windows » (installeur + zip), gardé 3 jours.
+#
+# Cache : sccache garde les fichiers compilés dans le cache GitHub, partagé avec build.yml
+# (mêmes clés). GitHub efface une entrée de cache restée 7 jours sans servir : après une
+# semaine sans compilation, tout est recompilé une fois.
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: prism-live-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCCACHE_GHA_ENABLED: "true"
+
+jobs:
+  prism-live:
+    runs-on: windows-latest
+    timeout-minutes: 90 # garde-fou : jamais une compilation bloquée facturée pendant 6 h
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - uses: mozilla-actions/sccache-action@v0.0.11
+
+      - name: Configure
+        shell: pwsh
+        run: >
+          cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl
+          -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
+          -DRAVIE_LTO=OFF
+
+      - name: Build Prism Live
+        shell: pwsh
+        run: cmake --build build --target Prism_Standalone
+
+      - name: Test demarrage Prism Live
+        shell: pwsh
+        run: |
+          $exe = "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 10
+          if ($p.HasExited) {
+            $crash = Join-Path $env:TEMP "RAVIE Prism Live crash.txt"
+            if (Test-Path $crash) { Get-Content $crash }
+            Write-Error "Prism Live s'est ferme tout seul (code $($p.ExitCode))"; exit 1
+          }
+          Stop-Process -Id $p.Id -Force
+
+      - name: Cache stats
+        shell: pwsh
+        run: sccache --show-stats
+
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist/RAVIE-Prism-Live
+          cp "build/plugins/Prism/Prism_artefacts/Release/Standalone/RAVIE Prism Live.exe" dist/RAVIE-Prism-Live/
+          cp docs/LISEZMOI-installation.txt dist/RAVIE-Prism-Live/
+          cd dist && 7z a -tzip RAVIE-Prism-Live-Windows.zip RAVIE-Prism-Live > /dev/null
+
+      - name: Installer (.exe)
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          $version = (Select-String -Path CMakeLists.txt -Pattern 'VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          & $iscc /Qp "/DAppVersion=$version" "/DPrismLiveOnly" "/DStageDir=$PWD\dist\RAVIE-Prism-Live" "/O$PWD\dist" installer\RAVIE.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RAVIE-Prism-Live-Windows
+          path: |
+            dist/RAVIE-Prism-Live-Windows.zip
+            dist/RAVIE-Prism-Live-Setup.exe
+          retention-days: 3
