@@ -36,6 +36,11 @@ enum class Role
     // Lasers à motifs combinés (KUB 1500 RGB) : FAMILLE × MOTIF, rotations 3D, dessin progressif, points.
     // Hors FIGURE / CHORÉ, Prism y envoie 0 (sauf FAMILLE : celle du motif choisi).
     laserFamily, laser3dPan, laser3dTilt, laserDraw, laserDots,
+    laserGlitch, // KUB CH14 : glitch chaotique (rafale de la choré FOLIE à l'impact du drop)
+    /** Lyres à faisceaux multiples (« Bee Eye ») : rotation de la lentille. Plage = rotation auto, de lente à rapide
+        (« ROTATION FAISCEAUX 190-128 » : 190 lent, 128 rapide) ; REPOS = valeur à l'arrêt. Arrêt au CALME et sur une cible,
+        lente en groove, rapide au drop. */
+    beamRotate,
     numRoles
 };
 
@@ -54,12 +59,15 @@ struct Channel
     /** STROBE : valeur hors strobe (« REPOS=255 » quand 0 ferme l'obturateur). LASER MODE : valeurs des programmes
         internes du laser (« AUTO=105 SON=190 », -1 = pas de programme). */
     int rest = 0, autoValue = -1, soundValue = -1;
+    /** Plage écrite à l'envers (« LASER TAILLE 63-0 ») : la plus grande valeur Prism va vers « lo » (KUB : 0 = le plus grand). */
+    bool reversed = false;
 
-    bool hasRange() const noexcept { return lo != 0 || hi != 255; }
+    bool hasRange() const noexcept { return lo != 0 || hi != 255 || reversed; }
     /** 0..1 -> lo..hi */
     uint8_t scaled (float v) const noexcept
     {
-        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt (juce::jlimit (0.0f, 1.0f, v) * (float) (hi - lo)));
+        const float x = juce::jlimit (0.0f, 1.0f, v);
+        return (uint8_t) juce::jlimit (0, 255, lo + juce::roundToInt ((reversed ? 1.0f - x : x) * (float) (hi - lo)));
     }
     /** Position n (0..steps-1) au milieu de sa part de la plage ; « offset » (value) décale le tout. */
     uint8_t step (int n, int defaultSteps) const noexcept
@@ -144,7 +152,14 @@ struct Fixture
     /** SÉCURITÉ PUBLIC : le tilt (lyres) ou la position haut / bas (lasers) reste entre ces bornes (0..1),
         pour qu'un faisceau ne descende jamais à hauteur des yeux de la piste. */
     float tiltMin = 0.0f, tiltMax = 1.0f;
+    /** RÉACTION : SUIT TOUT, SANS FLASHS (couleurs et mouvements, lumière stable : ni pulsation, ni chenillard, ni
+        strobe) ou AMBIANCE SEULE (couleurs seulement : ni flash, ni mouvement, ni changement de gobo ou de rotation).
+        Pour ne pas fatiguer une zone (bar, coin canapés...) tout en gardant l'ambiance de la pièce. */
+    int reaction = 0;
 };
+
+enum FixtureReaction { reactAll = 0, reactNoFlash, reactAmbient, numReactions };
+const char* reactionName (int reaction);
 
 /** Ambiance des lumières. */
 enum class Style { autoStyle = 0, pulse, chase, drop, calm, leftRight, numStyles };
@@ -171,6 +186,91 @@ struct Motion
     }
 };
 
+/** Un geste d'une figure perso (éditeur FIGURES) : fixe, en mouvement calé sur le tempo, ou sur la musique. */
+struct Gesture
+{
+    enum Mode { fixedMode = 0, movingMode, musicMode, numModes };
+    /** SUR LA MUSIQUE : ce qui déclenche le geste. */
+    enum Trigger { kickTrigger = 0, bassTrigger, hatTrigger, barTrigger, numTriggers };
+    int mode = fixedMode;
+    /** Réglage de base, dans l'unité du geste (voir GestureKind) : taille en %, angle en tours (0..1), position 0..1... */
+    float value = 0.0f;
+    /** EN MOUVEMENT : 0 = lent .. 4 = rapide (16, 8, 4, 2, 1 temps par aller-retour / par tour). */
+    int speed = 2;
+    int trigger = kickTrigger;
+    bool strong = false;  // SUR LA MUSIQUE : gros coup (sinon petit cran)
+    bool reverse = false; // ROTATION : dans l'autre sens
+
+    bool operator== (const Gesture& o) const noexcept
+    {
+        return mode == o.mode && juce::exactlyEqual (value, o.value) && speed == o.speed && trigger == o.trigger && strong == o.strong
+               && reverse == o.reverse;
+    }
+};
+/** Les gestes d'une figure perso, dans l'ordre de l'éditeur. Unités de Gesture::value :
+    TAILLE 30..200 (%) ; ROTATION 0..1 (tour) ; BASCULE G-D / H-B 0..1 (angle fixe du laser) ; X / Y 0..1 (0,5 = centre) ;
+    DESSIN 0..1 (0 = motif complet) ; POINTILLÉS 0..1 ; COULEUR 0 = thème du look, 1..7 couleurs du laser, 8 multicolore, 9 contour. */
+enum GestureKind { gestureSize = 0, gestureRotate, gestureTiltLR, gestureTiltUD, gestureX, gestureY, gestureDraw, gestureDots,
+                   gestureColour, numGestures };
+const char* gestureName (int kind);
+const char* triggerName (int trigger);
+constexpr int numFigureColours = 10; // THÈME, 7 couleurs, MULTICOLORE, CONTOUR
+const char* figureColourName (int c);
+/** Valeur par défaut et bornes de Gesture::value pour un geste. */
+float gestureDefault (int kind) noexcept;
+float gestureMin (int kind) noexcept;
+float gestureMax (int kind) noexcept;
+/** Temps par tour / aller-retour pour Gesture::speed (0..4). */
+double gesturePeriod (int speed) noexcept;
+
+/** Figure du laser faite dans l'éditeur FIGURES : un des 128 motifs + des gestes. */
+struct CustomFigure
+{
+    int id = 0;           // identifiant stable (les looks et les chorés y renvoient)
+    juce::String name;
+    int motif = 0;        // motif combiné 0..127 (famille × motif du KUB)
+    std::array<Gesture, numGestures> gestures {};
+
+    CustomFigure();
+    bool operator== (const CustomFigure& o) const noexcept { return id == o.id && name == o.name && motif == o.motif && gestures == o.gestures; }
+};
+
+/** Figure perso <-> arbre (sauvegarde, export / import d'un fichier .prismfig). */
+juce::ValueTree figureToTree (const CustomFigure& f);
+bool figureFromTree (const juce::ValueTree& t, CustomFigure& f);
+
+/** Cases de l'éditeur de chorés : CALME (ambiance calme, ça joue doucement), GROOVE, MONTÉE, DROP, BREAK (plus de kick). */
+enum ChoreCase { caseCalm = 0, caseGroove, caseRise, caseDrop, caseBreak, numChoreCases };
+const char* choreCaseName (int c);
+/** Réglage d'une case : figures cochées, cadence, couleur, réaction au kick. */
+struct ChoreMoment
+{
+    /** Figures cochées : mêmes numéros que LaserLook::figure (1..numLaserFigures intégrées, LaserLook::customFigureBase + id perso). */
+    std::vector<int> figures;
+    int every = 8;       // une figure toutes les ... temps (1, 2, 4, 8, 16, 32)
+    bool speedUp = false; // MONTÉE : de plus en plus vite (cadence / 2 après 4 mesures, / 4 après 6)
+    enum Colour { colourFigure = 0, colourMulti = 8, colourEveryBeat = 9, colourEveryBar = 10, numColourChoices = 11 }; // 1..7 : couleur fixe
+    int colour = colourFigure;
+    enum Kick { kickNone = 0, kickGrow, kickTurn, kickNext, kickSparkle, numKicks };
+    int kick = kickNone;
+
+    bool operator== (const ChoreMoment& o) const noexcept
+    {
+        return figures == o.figures && every == o.every && speedUp == o.speedUp && colour == o.colour && kick == o.kick;
+    }
+};
+const char* choreColourName (int c);
+const char* choreKickName (int k);
+/** Choré du laser faite dans l'éditeur CHORÉS. */
+struct CustomChore
+{
+    int id = 0;
+    juce::String name;
+    std::array<ChoreMoment, numChoreCases> moments {};
+
+    bool operator== (const CustomChore& o) const noexcept { return id == o.id && name == o.name && moments == o.moments; }
+};
+
 /** Laser DMX : général, ou propre à un LOOK. */
 struct LaserLook
 {
@@ -178,6 +278,14 @@ struct LaserLook
     /** FIGURE : 0 = motif classique (ci-dessus), -1 = CHORÉ (Prism choisit les figures selon la musique),
         1..numLaserFigures = toujours cette figure (LaserFigures.h). */
     static constexpr int figureNone = 0, figureChore = -1;
+    /** Chorés : figure = -1 ÉQUILIBRÉE, -2 GROOVE, -3 HYPNOSE, -4 FOLIE (laserChores dans LaserFigures.h). */
+    static constexpr int numChores = 4;
+    static int choreIndex (int fig) noexcept { return fig <= -1 && fig >= -numChores ? -fig - 1 : -1; }
+    /** Figures et chorés perso (éditeurs FIGURES / CHORÉS) : figure = customFigureBase + id, ou -(customChoreBase + id). */
+    static constexpr int customFigureBase = 10000, customChoreBase = 10000, maxCustomId = 99999;
+    static bool isCustomFigure (int fig) noexcept { return fig >= customFigureBase; }
+    static bool isCustomChore (int fig) noexcept { return fig <= -customChoreBase; }
+    static int customId (int fig) noexcept { return fig >= customFigureBase ? fig - customFigureBase : fig <= -customChoreBase ? -fig - customChoreBase : -1; }
     bool own = false;     // LOOK : false = comme le réglage général
     int pattern = 0;      // 0 = AUTO (change toutes les 4 mesures et au drop), -1 = ÉTEINT, 1..32 = ce motif
     int colour = 0;       // 0 = AUTO (palette), 1..8 = cette position de la couleur du laser
@@ -189,11 +297,12 @@ struct LaserLook
     int theme = 0;        // thème de couleur des figures (laserThemes) : 0 = SUIT LES LUMIÈRES
     enum Fun { funNever = 0, funRare, funOften, numFun };
     int fun = funRare;    // CHORÉ : figures rigolotes (cochon, autruche...) de temps en temps pendant le groove
+    int size = 100;       // FIGURES / CHORÉ : taille (%) ; les motifs sont égalisés, ceci règle la taille de tous
 
     bool operator== (const LaserLook& o) const noexcept
     {
         return own == o.own && pattern == o.pattern && colour == o.colour && still == o.still && program == o.program
-               && figure == o.figure && theme == o.theme && fun == o.fun;
+               && figure == o.figure && theme == o.theme && fun == o.fun && size == o.size;
     }
 };
 
@@ -238,6 +347,18 @@ struct Rig
     {
         return look >= 1 && look <= numLooks && lookLaser[(size_t) look - 1].own ? lookLaser[(size_t) look - 1] : laser;
     }
+    /** Figures et chorés du laser faites dans les éditeurs FIGURES et CHORÉS. */
+    std::vector<CustomFigure> laserFigures;
+    std::vector<CustomChore> laserChores;
+    const CustomFigure* findFigure (int id) const noexcept;
+    const CustomChore* findChore (int id) const noexcept;
+    /** Identifiant libre pour une nouvelle figure / choré. */
+    int newFigureId() const noexcept;
+    int newChoreId() const noexcept;
+    /** Une figure supprimée : les looks et les chorés qui l'utilisaient la perdent (looks : CHORÉ ÉQUILIBRÉE). */
+    void forgetFigure (int id);
+    /** Une choré supprimée : les looks qui l'utilisaient passent à la CHORÉ ÉQUILIBRÉE. */
+    void forgetChore (int id);
     FogSettings fog;
     bool lasers = true;        // lasers autorisés
     bool strobe = true;        // strobe autorisé (toujours limité par FLASH SAFE)
@@ -305,6 +426,20 @@ public:
     bool testAim = false;
     int testTarget = 0; // cible visée pendant ce test (0..numTargets-1)
 
+    /** Aperçu des éditeurs FIGURES et CHORÉS : tous les lasers (pilotés par Prism) jouent la figure, ou la case de la choré,
+        en boucle sur le tempo ; le reste des lumières continue. Sans musique, Prism joue un kick par temps et des
+        charleys pour montrer les réactions au son. BLACKOUT et LASER COUPÉ gagnent toujours ; la SÉCURITÉ aussi. */
+    struct LaserPreview
+    {
+        enum Kind { none = 0, figureKind, choreKind };
+        int kind = none;
+        CustomFigure figure;        // copie de la figure éditée
+        CustomChore chore;          // copie de la choré éditée
+        int choreCase = caseGroove; // case jouée
+        int dropTest = 0;           // change à chaque TESTER SUR UN DROP : 4 temps de montée, puis 8 mesures de drop
+    };
+    LaserPreview preview;
+
     /** Style vraiment utilisé à la dernière trame (AUTO choisit). */
     Style currentStyle() const noexcept { return shownStyle; }
     int strobeCount() const noexcept { return strobeFlashes; }
@@ -341,6 +476,16 @@ private:
     double momentStartBeat = 0.0, dropCueBeat = -1.0e9, breakStartBeat = 0.0, countdownBeat = -1.0e9;
     bool wasBreak = false;
     float hatRate = 0.0f; // charleys par temps (lissé)
+    int kickSteps = 0;    // kicks comptés (figures qui tournent d'un cran / changent d'image sur le kick)
+    float lowLevel = 0.0f; // basses lissées (figures qui se penchent en 3D)
+    int hatSteps = 0, bassSteps = 0; // charleys comptés, coups de basse comptés (gestes SUR LA MUSIQUE)
+    bool bassHigh = false;
+    // Aperçu : début, TESTER SUR UN DROP (temps du drop), musique jouée par Prism quand rien n'est entendu
+    bool previewWasOn = false;
+    int seenDropTest = 0;
+    double previewStartBeat = 0.0, previewDropBeat = -1.0e9, synthBeat = -1.0e9;
+    float synthKick = 0.0f, synthHat = 0.0f, synthLow = 0.0f;
+    int synthKicks = 0, synthHats = 0;
 
 public:
     /** CHORÉ : moment de la musique à la dernière trame (LaserMoment), figure montrée par le premier laser

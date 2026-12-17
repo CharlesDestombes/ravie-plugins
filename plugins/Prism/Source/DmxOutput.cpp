@@ -44,6 +44,7 @@ DmxOutput::~DmxOutput()
         in.blackout = true; // les lyres gardent leur position
         in.strobe = false;
         engine.testFixture = -1;
+        engine.preview = {};
         std::array<uint8_t, 512> universe {};
         std::vector<FixtureView> views;
         engine.render (getRig(), in, juce::Time::getMillisecondCounterHiRes() / 1000.0, 0.0, universe, views);
@@ -70,6 +71,18 @@ void DmxOutput::setRig (const Rig& r)
         rig = r;
     }
     processor.setLightsState (r.toTree());
+}
+
+void DmxOutput::setLaserPreview (const Engine::LaserPreview& p)
+{
+    const juce::ScopedLock sl (rigLock);
+    laserPreview = p;
+}
+
+void DmxOutput::stopLaserPreview()
+{
+    const juce::ScopedLock sl (rigLock);
+    laserPreview = {};
 }
 
 Rig DmxOutput::getRig() const
@@ -168,6 +181,7 @@ void DmxOutput::run()
         {
             const juce::ScopedLock sl (rigLock);
             current = rig;
+            engine.preview = laserPreview;
             reopen = portChanged;
             portChanged = false;
         }
@@ -249,6 +263,7 @@ void DmxOutput::run()
             snap.fogPuffs = engine.fogPuffs();
             snap.laserMoment = engine.laserMoment();
             snap.laserFigure = engine.laserFigureShown();
+            snap.laserPreview = engine.preview.kind != Engine::LaserPreview::none;
         }
 
         next += period;

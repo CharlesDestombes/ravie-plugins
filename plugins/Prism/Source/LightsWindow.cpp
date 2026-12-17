@@ -1,5 +1,6 @@
 #include "LightsWindow.h"
 #include "LaserFigures.h"
+#include "LaserEditors.h"
 
 #include <ravie/ui/RavieLookAndFeel.h>
 
@@ -1020,7 +1021,7 @@ private:
     std::function<void()> onClose;
 };
 
-class LightsPage : public juce::Component, private juce::Timer, private juce::ListBoxModel
+class LightsPage : public juce::Component, private juce::Timer, private juce::ListBoxModel, private LaserEditorHost
 {
 public:
     LightsPage (DmxOutput& o, PrismAudioProcessor& p) : output (o), processor (p)
@@ -1234,8 +1235,12 @@ public:
             l.figure = LaserLook::figureNone;
             if (l.pattern == LaserLook::offPattern)
                 l.pattern = LaserLook::autoPattern;
-            if (id == 2)
-                l.figure = LaserLook::figureChore;
+            if (id >= 20 && id < 20 + LaserLook::numChores)
+                l.figure = -(id - 20) - 1; // CHORÉ ÉQUILIBRÉE, GROOVE, HYPNOSE, FOLIE
+            else if (id >= myChoreIds && id < myChoreIds + (int) rig.laserChores.size())
+                l.figure = -(LaserLook::customChoreBase + rig.laserChores[(size_t) (id - myChoreIds)].id); // MES CHORÉS
+            else if (id >= myFigureIds && id < myFigureIds + (int) rig.laserFigures.size())
+                l.figure = LaserLook::customFigureBase + rig.laserFigures[(size_t) (id - myFigureIds)].id; // MES FIGURES
             else if (id == 3)
                 l.pattern = LaserLook::autoPattern;
             else if (id == 4)
@@ -1271,6 +1276,25 @@ public:
         laserFunBox.setTooltip ("CHORÉ : un cochon, un cœur, une autruche qui court... pendant 2 à 4 temps, au groove seulement (jamais au drop). "
                                 "RARES : environ une fois toutes les 32 mesures ; SOUVENT : toutes les 8 mesures."_fr);
         laserFunBox.onChange = [this] { editLaser().fun = juce::jmax (0, laserFunBox.getSelectedId() - 1); commit(); refreshLaser(); };
+        styleSlider (laserSizeSlider);
+        laserSizeSlider.setRange (30.0, 200.0, 5.0);
+        laserSizeSlider.setTextValueSuffix (" % TAILLE");
+        laserSizeSlider.setTooltip ("Taille des figures et des chorés. Prism égalise les 128 motifs (un petit cercle est agrandi, une grande "
+                                    "nappe réduite) ; ce réglage les agrandit ou les réduit tous."_fr);
+        laserSizeSlider.onValueChange = [this] { editLaser().size = juce::roundToInt (laserSizeSlider.getValue()); commit(); };
+        addAndMakeVisible (laserSizeSlider);
+        // Éditeurs FIGURES / CHORÉS (fenêtre LASER) : figures et chorés perso, aperçu sur le vrai laser
+        for (auto* b : { &figuresButton, &choresButton })
+        {
+            styleButton (*b);
+            addAndMakeVisible (*b);
+        }
+        figuresButton.setTooltip ("Éditeur de figures : un des 128 motifs du laser + ses gestes (taille, rotation, bascules 3D, position, "
+                                  "dessin, pointillés, couleur), fixes, en mouvement sur le tempo ou sur la musique. Aperçu sur le laser."_fr);
+        choresButton.setTooltip ("Éditeur de chorés : pour chaque moment (CALME, GROOVE, MONTÉE, DROP, BREAK), les figures à jouer, leur "
+                                 "cadence, la couleur, la réaction au kick. Aperçu sur le laser."_fr);
+        figuresButton.onClick = [this] { openLaserEditor (LaserEditorWindow::figuresTab); };
+        choresButton.onClick = [this] { openLaserEditor (LaserEditorWindow::choresTab); };
         for (juce::Component* c : { (juce::Component*) &laserPatternBox, (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton,
                                     (juce::Component*) &laserFunBox })
             addAndMakeVisible (c);
@@ -1283,6 +1307,10 @@ public:
             addAndMakeVisible (*l);
         }
         styleLabel (statusLabel, 12.0f, colours::text);
+        styleLabel (laserHint, 10.0f);
+        styleLabel (figureNow, 10.0f);
+        laserHint.setMinimumHorizontalScale (0.7f);
+        figureNow.setMinimumHorizontalScale (0.7f);
         portLabel.setText ("BOÎTIER"_fr, juce::dontSendNotification);
         styleLabel_.setText ("AMBIANCE", juce::dontSendNotification);
         looksLabel.setText ("PAR LOOK", juce::dontSendNotification);
@@ -1405,6 +1433,15 @@ public:
         copyGroupButton.setTooltip ("Recopie DANS LE LOOK (rôle, cible, couleur, niveau) et la SÉCURITÉ de cet appareil aux autres appareils de "
                                     "son groupe (les positions des cibles restent propres à chaque lyre)"_fr);
         copyGroupButton.onClick = [this] { copyToGroup(); };
+        // Réaction : pour ne pas fatiguer une zone (bar, canapés...) tout en gardant les couleurs de l'ambiance
+        for (int k = 0; k < numReactions; ++k)
+            reactionBox.addItem ("RÉACTION : "_fr + juce::String (juce::CharPointer_UTF8 (reactionName (k))), k + 1);
+        reactionBox.setTooltip ("SUIT TOUT : flashs, strobes et mouvements de l'ambiance. SANS FLASHS : garde les couleurs et les "
+                                "mouvements, mais une lumière stable (ni pulsation, ni chenillard, ni strobe, même au pad STROBE). "
+                                "AMBIANCE SEULE : couleurs seulement, lumière stable, la lyre reste sur sa position de repos. "
+                                "Pour moins fatiguer une zone (bar, canapés...). Le réglage DANS LE LOOK (cible, éteint) et les "
+                                "flashs de groupe tenus à la main restent prioritaires."_fr);
+        reactionBox.onChange = [this] { if (auto* f = selected()) { f->reaction = juce::jlimit (0, numReactions - 1, reactionBox.getSelectedId() - 1); commit(); list.repaint(); } };
         // Sécurité public
         tiltMinSlider.textFromValueFunction = [] (double v) { return "MIN " + juce::String (v, 1) + " %"; };
         tiltMaxSlider.textFromValueFunction = [] (double v) { return "MAX " + juce::String (v, 1) + " %"; };
@@ -1431,7 +1468,8 @@ public:
         for (auto* b : { &aimTestButton, &copyGroupButton })
             styleButton (*b);
         for (juce::Component* c : { (juce::Component*) &roleBox, (juce::Component*) &targetBox, (juce::Component*) &colourBox,
-                                    (juce::Component*) &aimTestButton, (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton })
+                                    (juce::Component*) &aimTestButton, (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton,
+                                    (juce::Component*) &reactionBox })
             addAndMakeVisible (c);
 
         addAndMakeVisible (visualizer);
@@ -1447,6 +1485,7 @@ public:
     {
         stopTimer();
         channelsWindow.reset(); // rend les canaux tenus à la main
+        laserEditor.reset();    // arrête l'aperçu sur le laser
         output.testFixture.store (-1);
         output.testAim.store (false);
     }
@@ -1549,17 +1588,24 @@ public:
         s.removeFromTop (8);
         row = s.removeFromTop (28);
         laserLabel.setBounds (row.removeFromLeft (70));
-        laserPatternBox.setBounds (row.removeFromLeft (300));
+        laserPatternBox.setBounds (row.removeFromLeft (250));
         row.removeFromLeft (6);
-        laserColourBox.setBounds (row.removeFromLeft (200));
+        laserColourBox.setBounds (row.removeFromLeft (180));
         row.removeFromLeft (6);
         {
-            auto third = row.removeFromLeft (170);
+            auto third = row.removeFromLeft (150);
             laserFunBox.setBounds (third);
             laserStillButton.setBounds (third.removeFromLeft (80));
         }
-        row.removeFromLeft (14);
-        laserHint.setBounds (row.removeFromLeft (180));
+        row.removeFromLeft (6);
+        laserSizeSlider.setBounds (row.removeFromLeft (110));
+        row.removeFromLeft (6);
+        figuresButton.setBounds (row.removeFromLeft (84));
+        row.removeFromLeft (4);
+        choresButton.setBounds (row.removeFromLeft (84));
+        row.removeFromLeft (10);
+        // Deux lignes : réglage montré (général / look), puis la figure en cours
+        laserHint.setBounds (row.removeFromTop (row.getHeight() / 2));
         figureNow.setBounds (row);
 
         r.removeFromTop (10);
@@ -1599,6 +1645,8 @@ public:
         auto l5 = line();
         tiltLabel.setBounds (l5.removeFromLeft (100));
         tiltSlider.setBounds (half (l5));
+        l5.removeFromLeft (6);
+        reactionBox.setBounds (l5);
         auto lg = line();
         groupLabel.setBounds (lg.removeFromLeft (100));
         groupBox.setBounds (half (lg));
@@ -1798,7 +1846,23 @@ private:
         laserPatternBox.clear (juce::dontSendNotification);
         if (look)
             laserPatternBox.addItem ("= GÉNÉRAL"_fr, 1);
-        laserPatternBox.addItem ("CHORÉ (SELON LA MUSIQUE)"_fr, 2);
+        laserPatternBox.addSectionHeading ("CHORÉS (SELON LA MUSIQUE)"_fr);
+        static const char* choreHints[] = { "ÉQUILIBRÉE", "GROOVE (CHANGE PEU, TAPE FORT)", "HYPNOSE (LENTE, ONDULE)", "FOLIE (UN MOTIF PAR TEMPS)" };
+        for (int k = 0; k < LaserLook::numChores; ++k)
+            laserPatternBox.addItem ("CHORÉ "_fr + juce::String (juce::CharPointer_UTF8 (choreHints[k])), 20 + k);
+        // Chorés et figures faites dans la fenêtre LASER (boutons CHORÉS... / FIGURES...)
+        if (! rig.laserChores.empty())
+        {
+            laserPatternBox.addSectionHeading ("MES CHORÉS"_fr);
+            for (int k = 0; k < (int) rig.laserChores.size() && k < 1000; ++k)
+                laserPatternBox.addItem ("CHORÉ "_fr + rig.laserChores[(size_t) k].name, myChoreIds + k);
+        }
+        if (! rig.laserFigures.empty())
+        {
+            laserPatternBox.addSectionHeading ("MES FIGURES");
+            for (int k = 0; k < (int) rig.laserFigures.size() && k < 1000; ++k)
+                laserPatternBox.addItem (rig.laserFigures[(size_t) k].name, myFigureIds + k);
+        }
         static const char* sections[] = { "FIGURES CALMES", "FIGURES GROOVE", "FIGURES MONTÉE", "FIGURES DROP", "RIGOLOS" };
         for (int m = 0; m < numMoments; ++m)
         {
@@ -1819,11 +1883,27 @@ private:
         laserPatternBox.addItem ("AUTO DU LASER (SON PROGRAMME)", 5);
         laserPatternBox.addItem ("SON DU LASER (SON MICRO)", 6);
         const bool byPrism = l.program == LaserLook::prismProgram;
+        auto myIndex = [&] (int fig) -> int
+        {
+            const int id = LaserLook::customId (fig);
+            if (LaserLook::isCustomChore (fig))
+            {
+                for (int k = 0; k < (int) rig.laserChores.size(); ++k)
+                    if (rig.laserChores[(size_t) k].id == id)
+                        return myChoreIds + k;
+            }
+            else if (LaserLook::isCustomFigure (fig))
+                for (int k = 0; k < (int) rig.laserFigures.size(); ++k)
+                    if (rig.laserFigures[(size_t) k].id == id)
+                        return myFigureIds + k;
+            return 3; // disparue (session d'un autre ordinateur) : le moteur joue le MOTIF AUTO
+        };
         const int what = followsGeneral ? 1
                          : l.program == LaserLook::autoProgram ? 5
                          : l.program == LaserLook::soundProgram ? 6
                          : l.pattern == LaserLook::offPattern ? 4
-                         : l.figure == LaserLook::figureChore ? 2
+                         : LaserLook::choreIndex (l.figure) >= 0 ? 20 + LaserLook::choreIndex (l.figure)
+                         : LaserLook::isCustomChore (l.figure) || LaserLook::isCustomFigure (l.figure) ? myIndex (l.figure)
                          : l.figure > 0 ? 100 + l.figure - 1
                          : l.pattern == LaserLook::autoPattern ? 3
                                                                : 1000 + l.pattern;
@@ -1849,12 +1929,23 @@ private:
         // 3. Selon le choix : RIGOLOS (CHORÉ), FIGÉ (un motif)
         laserFunBox.setSelectedId (l.fun + 1, juce::dontSendNotification);
         laserStillButton.setToggleState (l.still, juce::dontSendNotification);
-        const bool chore = byPrism && l.pattern != LaserLook::offPattern && l.figure == LaserLook::figureChore;
+        const bool chore = byPrism && l.pattern != LaserLook::offPattern && (LaserLook::choreIndex (l.figure) >= 0 || LaserLook::isCustomChore (l.figure));
         const bool motif = byPrism && l.pattern != LaserLook::offPattern && l.figure == LaserLook::figureNone;
         laserFunBox.setVisible (chore);
+        {
+            // HYPNOSE : jamais de rigolos ; FOLIE : souvent (fixé par la choré)
+            const int ci = LaserLook::choreIndex (l.figure);
+            const int forced = ci >= 0 && ci < numLaserChores ? laserChores[ci].fun : -1;
+            laserFunBox.setEnabled (forced < 0);
+            if (forced >= 0)
+                laserFunBox.setSelectedId (forced + 1, juce::dontSendNotification);
+        }
+        laserSizeSlider.setVisible (byPrism && l.pattern != LaserLook::offPattern && l.figure != LaserLook::figureNone);
+        laserSizeSlider.setValue (l.size, juce::dontSendNotification);
         laserStillButton.setVisible (motif);
         laserColourBox.setVisible (byPrism && l.pattern != LaserLook::offPattern);
-        for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton, (juce::Component*) &laserFunBox })
+        for (juce::Component* c : { (juce::Component*) &laserColourBox, (juce::Component*) &laserStillButton, (juce::Component*) &laserFunBox,
+                                    (juce::Component*) &laserSizeSlider })
             c->setAlpha (followsGeneral ? 0.55f : 1.0f);
         laserHint.setText (! byPrism ? juce::String ("LE LASER JOUE SEUL"_fr)
                                      : look ? "LOOK " + juce::String (target) + (followsGeneral ? " = GÉNÉRAL"_fr : juce::String())
@@ -1887,6 +1978,7 @@ private:
                 other.look = source.look;
                 other.tiltMin = source.tiltMin;
                 other.tiltMax = source.tiltMax;
+                other.reaction = source.reaction;
             }
         commit();
     }
@@ -1908,7 +2000,7 @@ private:
                                     (juce::Component*) &targetBox, (juce::Component*) &colourBox, (juce::Component*) &levelSlider,
                                     (juce::Component*) &targetPanSlider, (juce::Component*) &targetTiltSlider, (juce::Component*) &aimTestButton,
                                     (juce::Component*) &groupBox, (juce::Component*) &copyGroupButton, (juce::Component*) &tiltMinSlider,
-                                    (juce::Component*) &tiltMaxSlider })
+                                    (juce::Component*) &tiltMaxSlider, (juce::Component*) &reactionBox })
             c->setEnabled (f != nullptr);
         if (f == nullptr)
             return;
@@ -1963,6 +2055,8 @@ private:
         safetyLabel.setText (laser ? "SÉCURITÉ Y"_fr : juce::String ("SÉCURITÉ TILT"_fr), juce::dontSendNotification);
         tiltMinSlider.setEnabled (moving || laser);
         tiltMaxSlider.setEnabled (moving || laser);
+        reactionBox.setSelectedId (f->reaction + 1, juce::dontSendNotification);
+        reactionBox.setEnabled (p != nullptr && p->kind != Kind::laser && p->kind != Kind::fog);
     }
 
     void addFixture()
@@ -2030,6 +2124,55 @@ private:
         refreshFixtureEditor();
     }
 
+    // LaserEditorHost : la fenêtre LASER (figures et chorés perso)
+    Rig& laserRig() override { return rig; }
+    void laserRigChanged() override
+    {
+        commit();
+        refreshLaser();
+    }
+    int laserRigVersion() const override { return rigVersion; }
+    juce::String laserUseTarget() const override
+    {
+        const int target = motionTarget.getSelectedId() - 1;
+        return target >= 1 ? "LOOK " + juce::String (target) : juce::String ("GÉNÉRAL"_fr);
+    }
+    void useLaser (int figureRef) override
+    {
+        auto& l = editLaser();
+        l.program = LaserLook::prismProgram;
+        if (l.pattern == LaserLook::offPattern)
+            l.pattern = LaserLook::autoPattern;
+        l.figure = figureRef;
+        commit();
+        refreshLaser();
+    }
+
+    void openLaserEditor (int tab)
+    {
+        // Ce que joue déjà la ligne LASER est ouvert directement
+        const auto& l = rig.laserFor (motionTarget.getSelectedId() - 1);
+        const int id = (tab == LaserEditorWindow::figuresTab && LaserLook::isCustomFigure (l.figure))
+                               || (tab == LaserEditorWindow::choresTab && LaserLook::isCustomChore (l.figure))
+                           ? LaserLook::customId (l.figure)
+                           : 0;
+        if (laserEditor == nullptr)
+        {
+            auto safe = juce::Component::SafePointer<LightsPage> (this);
+            laserEditor = std::make_unique<LaserEditorWindow> (static_cast<LaserEditorHost&> (*this), output, [safe]
+            {
+                juce::MessageManager::callAsync ([safe]
+                {
+                    if (safe != nullptr)
+                        safe->laserEditor.reset();
+                });
+            });
+            laserEditor->setVisible (true);
+        }
+        laserEditor->showTab (tab, id);
+        laserEditor->toFront (true);
+    }
+
     void openChannels()
     {
         const int row = juce::jmax (0, list.getSelectedRow());
@@ -2091,7 +2234,9 @@ private:
         g.setColour (colours::text);
         g.drawText (f.name, 46, 0, 110, height, juce::Justification::centredLeft, true);
         g.setColour (p != nullptr ? colours::textDim : juce::Colour (0xffff3b5c));
-        g.drawText (p != nullptr ? f.profile : "PROFIL INTROUVABLE", 160, 0, width - 164, height, juce::Justification::centredLeft, true);
+        const juce::String calm = f.reaction != reactAll ? juce::String (juce::CharPointer_UTF8 (reactionName (f.reaction))) + " - " : juce::String();
+        g.drawText (calm + (p != nullptr ? f.profile : juce::String ("PROFIL INTROUVABLE")), 160, 0, width - 164, height,
+                    juce::Justification::centredLeft, true);
     }
     void selectedRowsChanged (int row) override
     {
@@ -2125,6 +2270,7 @@ private:
             seenLightsVersion = v;
             output.reloadFromProcessor();
             rig = output.getRig();
+            ++rigVersion; // la fenêtre LASER relit ses listes
             refreshControls();
         }
         if (welcome.isVisible() != rig.fixtures.empty())
@@ -2157,10 +2303,16 @@ private:
             static const char* moments[] = { "CALME", "GROOVE", "MONTÉE", "DROP", "RIGOLO" };
             juce::String fig;
             if (snap.laserFigure >= 0)
-                fig << "EN COURS : "
-                    << (snap.laserFigure < numLaserFigures ? juce::String (juce::CharPointer_UTF8 (laserFigures[snap.laserFigure].name))
-                                                           : juce::String ("4-3-2-1"))
-                    << "  (MUSIQUE : " << juce::String (juce::CharPointer_UTF8 (moments[juce::jlimit (0, 4, snap.laserMoment)])) << ")";
+            {
+                const auto* mine = LaserLook::isCustomFigure (snap.laserFigure) ? rig.findFigure (LaserLook::customId (snap.laserFigure)) : nullptr;
+                fig << (snap.laserPreview ? "APERÇU : "_fr : juce::String ("EN COURS : "))
+                    << (mine != nullptr ? mine->name
+                        : snap.laserFigure < numLaserFigures ? juce::String (juce::CharPointer_UTF8 (laserFigures[snap.laserFigure].name))
+                        : snap.laserFigure == numLaserFigures ? juce::String ("4-3-2-1")
+                                                              : juce::String ("APERÇU"_fr))
+                    << (snap.laserPreview ? juce::String()
+                                          : "  (" + juce::String (juce::CharPointer_UTF8 (moments[juce::jlimit (0, 4, snap.laserMoment)])) + ")");
+            }
             if (fig != figureNow.getText())
                 figureNow.setText (fig, juce::dontSendNotification);
         }
@@ -2179,13 +2331,14 @@ private:
     std::vector<FixtureView> lastViews;
 
     juce::ComboBox portBox, styleBox, profileBox, motionTarget, moveBox, cycleBox, laserPatternBox, laserColourBox, roleBox,
-        targetBox, colourBox, groupBox;
+        targetBox, colourBox, groupBox, reactionBox;
     juce::TextButton laserStillButton { "FIGÉ"_fr }, aimTestButton { "VISER" }, copyGroupButton { "COPIER AU GROUPE" };
     juce::Slider targetPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, targetTiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         levelSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, tiltMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         tiltMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Label laserLabel, laserHint, roleLabel, targetLabel, colourLabel, groupLabel, safetyLabel, figureNow;
     juce::ComboBox laserFunBox;
+    juce::Slider laserSizeSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     juce::Label flashLabel;
     juce::Slider flashMinSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, flashMaxSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft };
     int editTarget = 0; // cible réglée par PAN / TILT / VISER
@@ -2201,6 +2354,10 @@ private:
         addButton { "AJOUTER..." }, removeButton { "RETIRER" }, testButton { "TESTER" }, invertButton { "MIROIR" },
         profilesButton { "PROFILS..." }, spreadButton { "DÉCALÉES"_fr }, channelsButton { "CANAUX..." };
     std::unique_ptr<ChannelsWindow> channelsWindow;
+    juce::TextButton figuresButton { "FIGURES..." }, choresButton { "CHORÉS..."_fr };
+    std::unique_ptr<LaserEditorWindow> laserEditor;
+    int rigVersion = 0;
+    static constexpr int myFigureIds = 3000, myChoreIds = 5000; // ligne LASER : MES FIGURES, MES CHORÉS
     juce::Slider masterSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, moveSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         addressSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, panSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
         tiltSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft }, aimPanSlider { juce::Slider::LinearBar, juce::Slider::TextBoxLeft },
