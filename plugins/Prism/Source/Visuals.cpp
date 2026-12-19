@@ -747,7 +747,8 @@ void VisualView::updateDrive (double now, float dt)
     const bool safe = param ("safe") > 0.5f;
 
     dropThisFrame = false;
-    const auto kicks = f.kickCount.load (std::memory_order_acquire);
+    // Appli autonome : les kicks à montrer, avec AVANCE IMAGE (RÉGLAGES > SON) ; plug-in : les kicks reconnus
+    const auto kicks = processor.imageKicks();
     drive.newKicks = (int) juce::jmin (4u, kicks - drive.seenKicks);
     drive.seenKicks = kicks;
     if (drive.newKicks > 0)
@@ -761,7 +762,7 @@ void VisualView::updateDrive (double now, float dt)
             dropThisFrame = true;
         }
         lastKickTime = now;
-        const float s = f.kickStrength.load();
+        const float s = processor.imageKickStrength();
         drive.kickStrength = s;
         drive.move = juce::jmax (drive.move, 0.55f + 0.45f * s);
         // Sécurité : au plus 3 flashs de lumière par seconde (seuil des recommandations pour
@@ -850,7 +851,7 @@ void VisualView::updateDrive (double now, float dt)
     }
 
     if (processor.hostPlaying.load())
-        drive.beats = processor.currentPpq();
+        drive.beats = processor.currentPpq() + (processor.isLive() ? processor.advanceBeats (processor.advanceImageMs.load()) : 0.0);
     else
     {
         freeBeats += dt * 2.0; // 120 BPM quand Ableton est à l'arrêt
