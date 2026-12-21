@@ -56,6 +56,7 @@ if(RAVIE_BUILD_TOOLS)
     add_subdirectory(tools/render-orbit)
     add_subdirectory(tools/render-surge)
     add_subdirectory(tools/render-pump)
+    add_subdirectory(tools/engine-test)
     add_subdirectory(tools/plugin-fuzz)
 
     # Tous les outils d'un coup (utilisé par la CI de non-régression audio) :
@@ -64,5 +65,6 @@ if(RAVIE_BUILD_TOOLS)
     add_dependencies(ravie_tools
         Acid303Render AcidFilterRender RiftRender HammerRender ShredRender StrobeRender
         AnthemRender VerdictRender HooverRender EuclideRender PrismRender
-        GrindRender StabRender OrbitRender SurgeRender PumpRender)
+        GrindRender StabRender OrbitRender SurgeRender PumpRender
+        EngineTest)
 endif()
