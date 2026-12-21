@@ -23,7 +23,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Pump** | PUMP - Sidechain Compressor | Effet | Compresseur sidechain complet : entrée sidechain (kick d'une autre piste) ou la piste elle-même, filtre de détection + écoute, lookahead, ducking dessiné rejoué au tempo / à chaque note MIDI / à chaque kick, 3 bandes (creuser seulement le grave), mix parallèle, réduction de gain affichée en direct, 12 réglages d'usine |
 | **Surge FX** | SURGE FX - Build-up | Effet | Le build-up appliqué à ta piste : passe-haut qui monte, réverbe qui noie, hachage qui accélère et blanc avant le drop, calé sur les phrases comme Surge |
 | **Étau** | ETAU - Multiband Compressor | Effet | Compresseur à trois bandes pour les instrus : chaque bande se déclenche sur elle-même, sur une autre piste en sidechain (ou un seul de ses côtés) ou sur une pompe interne calée au tempo, suiveur de 303, réduction max par bande, retour calé au tempo, seuil auto, écoute de la différence, bypass à volume égal |
-| **Larynx** | LARYNX - Vocal Channel | Effet | Chaîne voix en cinq boutons (Clean, De-ess, Level, Dirt, Air) pour qu'un rap ou une acapella reste intelligible sur du hardcore : trois grains de saturation, calibrage automatique du niveau, écoute de la différence, bypass à volume égal, rappel « instru dégagée à 2-4 kHz ? » |
+| **Larynx** | LARYNX - Vocal Channel | Effet | Chaîne voix en cinq boutons (Clean, De-ess, Level, Dirt, Air) pour qu'un rap ou une acapella reste intelligible sur du hardcore : trois grains de saturation, calibrage automatique du niveau, écoute de la différence, bypass à volume égal, THROW automatisable (delay sale), voyant « instru dégagée à 2-4 kHz ? » relié à Étau |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -1511,7 +1511,7 @@ morceau : règle-le à la main ou avec SEUIL AUTO.
 du signal. À 0 %, un bouton ne change rien.
 
 ```
- voix ─► CALIBRAGE ─► CLEAN ─► DE-ESS (1) ─► LEVEL ─► DIRT (x4) ─► AIR ─► DE-ESS (2) ─► calibrage inverse ─► MIX ─► SORTIE
+ voix ─► CALIBRAGE ─► CLEAN ─► DE-ESS (1) ─► LEVEL ─► DIRT (x4) ─► AIR ─► DE-ESS (2) ─► calibrage inverse ─► (+ THROW) ─► MIX ─► SORTIE
 ```
 
 ### Ce qui se passe
@@ -1528,7 +1528,13 @@ du signal. À 0 %, un bouton ne change rien.
   en sortie. Le volume ne bouge pas, mais les presets réagissent pareil sur toutes les voix.
 - **DIFFÉRENCE** fait entendre ce que Larynx change ; **BYPASS** rejoue l'original au même volume perçu.
 - **Latence** : 38 échantillons (moins de 1 ms), déclarée à Ableton. Le son sec du MIX est recalé dessus.
+- **THROW** : tant qu'il est enfoncé, la voix entre dans un delay calé au tempo (1/8, 1/4 ou 1/4 pointé),
+  filtré de 300 Hz à 4 kHz et sali avec le grain choisi. Relâché, les répétitions finissent seules. Clic droit
+  pour ses réglages. Sans THROW, rien ne tourne et le son ne change pas d'un bit.
 - Le rappel « Instru dégagée à 2-4 kHz ? » ouvre les réglages conseillés pour l'instru, à faire avec Étau.
+  C'est aussi un **voyant** : gris sans Étau dans le projet, orange si aucun Étau n'a baissé les 2-4 kHz
+  pendant les 10 dernières secondes de voix, vert s'il les a baissés d'au moins 1 dB. Les deux plugins se
+  parlent par une petite mémoire partagée (`shared/src/EtauLink.cpp`) que le fil audio ne touche jamais.
 
 ### Presets
 
@@ -1667,7 +1673,8 @@ SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la ph
 PumpRender pump.wav --ui capture.png --demo demo.wav  # courbe statique, knee, sidechain, AUTO, filtre de détection, lookahead, release, ducking TEMPO / MIDI / KICK, multibande, LISTEN, MIX, état, mono, stabilité
 EngineTest                                  # moteur commun d'Étau et Larynx, sans interface
 EtauRender etau.wav --ui capture.png --demo demo.wav  # réponse plate, sidechain par bande, G / D, pompe, suiveur 303, réduction max, seuil auto, retour au tempo, clics, état, volume égal, A/B
-LarynxRender larynx.wav --ui capture.png --demo demo.wav  # identique à zéro, chaque module, volume de Dirt, calibrage, différence, volume égal, clics, état, A/B, rappel
+LarynxRender larynx.wav --ui capture.png --demo demo.wav  # identique à zéro, chaque module, volume de Dirt, calibrage, différence, volume égal, clics, état, A/B, rappel, THROW, voyant
+LarynxRender --watch 9 & EtauRender --live 5  # le voyant entre deux programmes : gris, orange, vert, gris
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```
 

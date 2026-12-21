@@ -458,6 +458,24 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         reductionShown[(size_t) b].store (juce::jmax (blockReduction[(size_t) b], reductionShown[(size_t) b].load (std::memory_order_relaxed) - fall), std::memory_order_relaxed);
     crossLowShown.store (std::exp2 (x1Log), std::memory_order_relaxed);
     crossHighShown.store (std::exp2 (x2Log), std::memory_order_relaxed);
+
+    // Baisse au milieu des 2-4 kHz, là où est la voix (pour le voyant de Larynx)
+    if (bypassParam->load() < 0.5f && ! diff)
+    {
+        const auto w = ravie::dsp::ThreeBandSplitter::weightsAt (2828.0f, std::exp2 (x1Log), std::exp2 (x2Log));
+        float left = 0.0f;
+        for (size_t b = 0; b < (size_t) numBands; ++b)
+            left += w[b] * dbToGain (-blockReduction[b]);
+        const float cut = -gainToDb (1.0f + (left - 1.0f) * mixParam->load());
+        if (cut > voiceZoneCut.load (std::memory_order_relaxed))
+            voiceZoneCut.store (cut, std::memory_order_relaxed);
+    }
+}
+
+void EtauAudioProcessor::timerCallback()
+{
+    applyAutoThresholdIfReady();
+    larynxLink.publish (voiceZoneCut.exchange (0.0f)); // le plus fort depuis le dernier passage ; 0 si l'audio est arrêté
 }
 
 //==============================================================================

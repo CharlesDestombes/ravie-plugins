@@ -114,12 +114,104 @@ void ReminderBar::paint (juce::Graphics& g)
     g.setColour (isMouseOver() || open ? accentBright : outlineStrong);
     g.drawRect (r, 1.0f);
     r.reduce (14.0f, 0.0f);
+    juce::String status;
+    if (light != larynx::ClearanceLight::unavailable)
+    {
+        const bool grey = light == larynx::ClearanceLight::noEtau, green = light == larynx::ClearanceLight::cleared;
+        status = grey ? "AUCUN ÉTAU TROUVÉ"_fr : (green ? "ÉTAU BAISSE LES 2-4 KHZ"_fr : "ÉTAU NE BAISSE PAS LES 2-4 KHZ"_fr);
+        const auto lamp = r.removeFromLeft (14.0f).withSizeKeepingCentre (14.0f, 14.0f);
+        const auto colour = grey ? textDim : (green ? juce::Colour (0xff35d07f) : juce::Colour (0xffff9a1f));
+        g.setColour (colour.withAlpha (grey ? 0.0f : 0.3f));
+        g.fillEllipse (lamp);
+        g.setColour (colour);
+        g.fillEllipse (lamp.reduced (3.0f));
+        r.removeFromLeft (10.0f);
+    }
     g.setColour (highlight);
     g.setFont (monoFont (13.0f, true));
     g.drawText ("Instru dégagée à 2-4 kHz ?"_fr, r, juce::Justification::centredLeft);
     g.setColour (textDim);
     g.setFont (monoFont (10.0f));
-    g.drawText (open ? "CLIC : FERMER"_fr : "CLIC : RÉGLAGES CONSEILLÉS"_fr, r, juce::Justification::centredRight);
+    if (status.isEmpty())
+        status = "CLIC : RÉGLAGES CONSEILLÉS"_fr;
+    g.drawText (open ? "CLIC : FERMER"_fr : status, r, juce::Justification::centredRight);
+}
+
+//==============================================================================
+ThrowButton::ThrowButton (juce::RangedAudioParameter& param)
+    : attachment (param, [this] (float v) { on = v > 0.5f; repaint(); }, nullptr)
+{
+    attachment.sendInitialUpdate();
+}
+
+void ThrowButton::mouseDown (const juce::MouseEvent& e)
+{
+    if (e.mods.isPopupMenu())
+    {
+        if (onSettings)
+            onSettings();
+        return;
+    }
+    held = true;
+    attachment.beginGesture();
+    attachment.setValueAsPartOfGesture (1.0f);
+}
+
+void ThrowButton::mouseUp (const juce::MouseEvent&)
+{
+    if (! held)
+        return;
+    held = false;
+    attachment.setValueAsPartOfGesture (0.0f);
+    attachment.endGesture();
+}
+
+void ThrowButton::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto r = getLocalBounds().toFloat();
+    g.setColour (on ? accent : panelLight);
+    g.fillRect (r);
+    g.setColour (on || isMouseOver() ? accentBright : outlineStrong);
+    g.drawRect (r, 1.0f);
+    g.setColour (on ? highlight : text);
+    g.setFont (monoFont (14.0f, true));
+    g.drawText ("THROW", r, juce::Justification::centred);
+}
+
+ThrowPanel::ThrowPanel (juce::AudioProcessorValueTreeState& s)
+{
+    time.attach (*this, s, "throwtime", "TEMPS");
+    knobs[0].attach (*this, s, "throwfb", "RÉPÉTITIONS"_fr);
+    knobs[1].attach (*this, s, "throwlevel", "NIVEAU");
+    time.box.setTooltip ("Temps entre deux repetitions, au tempo d'Ableton");
+    knobs[0].slider.setTooltip ("Plus c'est haut, plus il y a de repetitions");
+    knobs[1].slider.setTooltip ("Niveau des repetitions par rapport a la voix");
+}
+
+void ThrowPanel::paint (juce::Graphics& g)
+{
+    using namespace colours;
+    const auto r = getLocalBounds().toFloat();
+    g.setColour (background.withAlpha (0.97f));
+    g.fillRect (r);
+    g.setColour (accent);
+    g.drawRect (r, 1.5f);
+    auto title = r.reduced (12.0f, 8.0f).removeFromTop (16.0f);
+    g.setColour (accentBright);
+    g.setFont (monoFont (12.0f, true));
+    g.drawText ("RÉGLAGES DE THROW"_fr, title, juce::Justification::centredLeft);
+    g.setColour (textDim);
+    g.setFont (monoFont (10.0f));
+    g.drawText ("CLIC : FERMER", title, juce::Justification::centredRight);
+}
+
+void ThrowPanel::resized()
+{
+    auto r = getLocalBounds().reduced (12);
+    r.removeFromTop (22);
+    time.setBounds (r.removeFromLeft (128).withSizeKeepingCentre (120, 42));
+    layoutKnobs (r.withHeight (96), knobs, r.getWidth() / 2);
 }
 
 void AdvicePanel::paint (juce::Graphics& g)
@@ -167,7 +259,9 @@ LarynxAudioProcessorEditor::LarynxAudioProcessorEditor (LarynxAudioProcessor& p)
       grainChoice (*p.apvts.getParameter ("grain"), 3),
       essBar (p.essShown, 10.0f),
       levelBar (p.levelShown, 12.0f),
-      meters ({ { "IN", &p.inMeter, colours::textDim }, { "OUT", &p.outMeter, colours::accent } })
+      meters ({ { "IN", &p.inMeter, colours::textDim }, { "OUT", &p.outMeter, colours::accent } }),
+      throwButton (*p.apvts.getParameter ("throw")),
+      throwPanel (p.apvts)
 {
     setLookAndFeel (&lookAndFeel);
     auto& s = processor.apvts;
@@ -209,12 +303,17 @@ LarynxAudioProcessorEditor::LarynxAudioProcessorEditor (LarynxAudioProcessor& p)
     reminder.setTooltip ("Si l'instru occupe les 2-4 kHz, la voix reste masquee meme bien traitee");
     reminder.onClick = [this] { showAdvice (! advice.isVisible()); };
     advice.onClose = [this] { showAdvice (false); };
+    throwButton.setTooltip ("Tant qu'il est enfonce, la voix part dans un delay sale ; relache, les repetitions finissent seules. Automatisable. Clic droit : temps, repetitions et niveau");
+    throwButton.onSettings = [this] { showThrowSettings (! throwPanel.isVisible()); };
+    throwPanel.onClose = [this] { showThrowSettings (false); };
 
     addAndMakeVisible (presetPicker);
     addAndMakeVisible (display);
     addAndMakeVisible (meters);
     addAndMakeVisible (reminder);
     addChildComponent (advice);
+    addAndMakeVisible (throwButton);
+    addChildComponent (throwPanel);
     setSize (1040, 640);
     timerCallback();
     startTimerHz (8);
@@ -235,8 +334,20 @@ void LarynxAudioProcessorEditor::showAdvice (bool shouldShow)
     reminder.repaint();
 }
 
+void LarynxAudioProcessorEditor::showThrowSettings (bool shouldShow)
+{
+    throwPanel.setVisible (shouldShow);
+    if (shouldShow)
+        throwPanel.toFront (false);
+}
+
 void LarynxAudioProcessorEditor::timerCallback()
 {
+    if (const auto light = processor.light.get(); light != reminder.light)
+    {
+        reminder.light = light;
+        reminder.repaint();
+    }
     const bool listening = processor.calibrator.isListening();
     calibrateButton.setColour (juce::TextButton::buttonColourId, listening ? colours::accent : colours::panelLight);
     calibrateButton.setButtonText (listening ? "ÉCOUTE... "_fr + juce::String (juce::roundToInt (std::ceil (processor.calibrator.secondsLeft()))) + " S" : juce::String ("CALIBRER"));
@@ -291,13 +402,17 @@ void LarynxAudioProcessorEditor::resized()
         meters.setBounds (r.withTrimmedBottom (12).withSizeKeepingCentre (110, r.getHeight() - 12));
     }
 
-    reminder.setBounds (area.removeFromBottom (36));
+    auto strip = area.removeFromBottom (36);
+    throwButton.setBounds (strip.removeFromRight (140));
+    strip.removeFromRight (10);
+    reminder.setBounds (strip);
     area.removeFromBottom (10);
     modulePanel = area.removeFromBottom (204);
     area.removeFromBottom (10);
     displayPanel = area;
     display.setBounds (displayPanel.reduced (12, 8).withTrimmedTop (14));
     advice.setBounds (display.getBounds().reduced (40, 6));
+    throwPanel.setBounds (juce::Rectangle<int> (340, 146).withBottomY (throwButton.getY() - 6).withX (throwButton.getRight() - 340));
 
     auto r = panelInner (modulePanel);
     const int w = r.getWidth() / 5;

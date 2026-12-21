@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/EtauLink.h>
 #include <ravie/dsp/CompareStage.h>
 #include <ravie/dsp/Compressor.h>
 #include <ravie/dsp/Svf.h>
@@ -102,7 +103,7 @@ private:
         std::array<Smoothed, numTriggers> source; // part de chaque déclencheur (fondu de 10 ms quand on change)
     };
 
-    void timerCallback() override { applyAutoThresholdIfReady(); }
+    void timerCallback() override;
     void resetAudio();
     bool anySolo() const noexcept;
 
@@ -124,6 +125,9 @@ private:
     bool following = false, peakFound = false;
     float peakLog = 0.0f, followCoef = 0.0f;
     std::atomic<double> lastBpm { 120.0 };
+    // Lien avec Larynx : le fil audio note la plus forte baisse des 2-4 kHz, la minuterie la publie
+    std::atomic<float> voiceZoneCut { 0.0f };
+    ravie::etaulink::Publisher larynxLink;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EtauAudioProcessor)
 };

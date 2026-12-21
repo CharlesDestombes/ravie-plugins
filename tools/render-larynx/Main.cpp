@@ -1,3 +1,4 @@
+// LarynxRender --watch <secondes> : affiche le voyant à chaque changement, pendant qu'EtauRender --live tourne à côté
 // LarynxRender <sortie.wav> [--ui capture.png] [--demo demo.wav] [--dump dossier] [--compare dossier]
 // Une voix de synthèse passée dans LARYNX avec chacun de ses presets, puis les tests de la fiche qui n'ont pas
 // besoin d'Ableton. --dump enregistre des rendus bruts et leurs états ; --compare recharge ces états et vérifie
@@ -112,6 +113,40 @@ std::map<juce::String, std::function<void (Rig&)>> scenarios()
     return list;
 }
 
+void saveSnapshot (juce::Component& c, const juce::File& file)
+{
+    file.deleteFile();
+    juce::FileOutputStream os (file);
+    juce::PNGImageFormat().writeImageToStream (c.createComponentSnapshot (c.getLocalBounds(), true, 1.0f), os);
+}
+
+const char* lightName (larynx::ClearanceLight::State s)
+{
+    const char* names[] = { "indisponible", "gris", "orange", "vert" };
+    return names[(int) s];
+}
+
+/** Larynx en temps réel sur une voix, dans son propre processus : le voyant doit voir l'Étau d'un autre. */
+int watch (double seconds)
+{
+    Rig r;
+    r.prepare();
+    const auto voice = makeVoice (sr, 4800);
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    int last = -1;
+    while (juce::Time::getMillisecondCounterHiRes() - start < seconds * 1000.0)
+    {
+        r.run (voice);
+        pump (100);
+        if (const int now = (int) r.p.light.get(); now != last)
+        {
+            last = now;
+            std::cout << "voyant " << num ((juce::Time::getMillisecondCounterHiRes() - start) / 1000.0) << " s : " << lightName ((larynx::ClearanceLight::State) now) << "\n";
+        }
+    }
+    return 0;
+}
+
 int dumpOrCompare (const juce::File& dir, bool compare)
 {
     int bad = 0;
@@ -168,6 +203,7 @@ int main (int argc, char* argv[])
         const juce::String s (argv[a]);
         if (s == "--ui") uiFile = argv[a + 1];
         if (s == "--demo") demoFile = argv[a + 1];
+        if (s == "--watch") return watch (juce::String (argv[a + 1]).getDoubleValue());
         if (s == "--dump") return dumpOrCompare (cwd.getChildFile (argv[a + 1]), false);
         if (s == "--compare") return dumpOrCompare (cwd.getChildFile (argv[a + 1]), true);
     }
@@ -228,6 +264,21 @@ int main (int argc, char* argv[])
             pump (20);
         }
         captureEditor (r.p, file);
+        {
+            ravie::etaulink::Publisher etau; // V2 : voyant vert et réglages de THROW ouverts
+            for (int k = 0; k < 6; ++k)
+            {
+                etau.publish (2.0f);
+                r.run (voice);
+                pump (60);
+            }
+            std::unique_ptr<juce::AudioProcessorEditor> v2 (new LarynxAudioProcessorEditor (r.p));
+            dynamic_cast<LarynxAudioProcessorEditor&> (*v2).showThrowSettings (true);
+            r.set ("throw", 1.0f);
+            pump (60);
+            saveSnapshot (*v2, file.getSiblingFile (file.getFileNameWithoutExtension() + "-v2.png"));
+            r.set ("throw", 0.0f);
+        }
     }
 
     Tests t;
@@ -590,15 +641,175 @@ int main (int argc, char* argv[])
         const bool opened = advice != nullptr && advice->isVisible();
         if (uiFile.isNotEmpty())
         {
-            const auto img = ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f);
-            const auto f = cwd.getChildFile (uiFile).getSiblingFile (juce::File::createFileWithoutCheckingPath (uiFile).getFileNameWithoutExtension() + "-conseils.png");
-            f.deleteFile();
-            juce::FileOutputStream os (f);
-            juce::PNGImageFormat().writeImageToStream (img, os);
+            const auto f = cwd.getChildFile (uiFile);
+            saveSnapshot (*ed, f.getSiblingFile (f.getFileNameWithoutExtension() + "-conseils.png"));
         }
         if (bar != nullptr && bar->onClick)
             bar->onClick();
         t.check (before && opened && ! advice->isVisible(), "rappel 2-4 kHz visible a l'ouverture ; un clic affiche les reglages conseilles, un autre les ferme");
+    }
+
+    // 15. V2, THROW : la voix tenue pendant le bouton revient à chaque temps, un peu plus bas, puis tout s'éteint
+    {
+        const int len = (int) (20.0 * sr), burst = (int) (0.12 * sr);
+        auto in = silence (len);
+        const auto vowel = makeVowel (sr, 0.2f, burst);
+        for (int c = 0; c < 2; ++c)
+            for (int i = 0; i < burst; ++i)
+                in.setSample (c, 9600 + i, vowel.getSample (c, i) * (float) std::sin (juce::MathConstants<double>::pi * i / burst));
+        juce::String text;
+        bool ok = true;
+        struct Case { float time; double beats, bpm; int grain; };
+        for (const auto c : { Case { 0, 0.5, 120, 0 }, Case { 1, 1.0, 174, 1 }, Case { 2, 1.5, 140, 2 } })
+        {
+            Rig r;
+            r.modules (0.0f);
+            r.ph.bpm = c.bpm;
+            r.set ("throwtime", c.time);
+            r.set ("grain", (float) c.grain);
+            r.prepare();
+            const auto o = r.run (in, [&] (int pos) { r.set ("throw", pos >= 4800 && pos < 9600 + burst + 960 ? 1.0f : 0.0f); });
+            const double beat = c.beats * 60.0 / c.bpm * sr;
+            const int start = 9600 + r.p.getLatencySamples();
+            const float dry = rms (o, start, burst);
+            text << " [" << num (c.bpm, 0) << " BPM";
+            float previous = 0.0f;
+            for (int k = 1; k <= 4; ++k)
+            {
+                const int at = start + (int) std::lround (k * beat);
+                const float level = db (rms (o, at, burst)), gap = db (rms (o, at - 2400, 1900));
+                ok = ok && gap < level - 20.0f;
+                if (k == 1)
+                    ok = ok && level - db (dry) > -13.0f && level - db (dry) < -2.0f;
+                else
+                    ok = ok && level - previous < -5.5f && level - previous > -11.0f; // 45 % = -6,9 dB, plus le filtre
+                previous = level;
+                text << " " << num (level - db (dry));
+            }
+            // Calage exact : décalage qui superpose le mieux les échos 1 et 2 (les filtres de la boucle le bougent de quelques échantillons)
+            int offset = 0;
+            double best = 0.0;
+            for (int lag = -100; lag <= 100; ++lag)
+            {
+                double dot = 0.0;
+                for (int i = 0; i < burst; ++i)
+                    dot += (double) o.getSample (0, start + (int) std::lround (beat) + i) * o.getSample (0, start + (int) std::lround (2.0 * beat) + lag + i);
+                if (dot > best)
+                {
+                    best = dot;
+                    offset = lag;
+                }
+            }
+            ok = ok && std::abs (offset) <= 48; // 1 ms
+            text << " dB, calage " << offset << " ech.";
+            const float end = o.getMagnitude (len - (int) sr, (int) sr);
+            ok = ok && end == 0.0f;
+            text << ", fin " << num (end, 6) << "]";
+        }
+        t.check (ok, "V2 THROW, echos 1 a 4 par rapport a la voix :" + text);
+    }
+
+    // 16. V2, THROW : appuyer, relâcher, changer de tempo, de temps et de grain pendant les répétitions ne claque pas
+    {
+        const int len = (int) (6.0 * sr);
+        const auto in = sine (sr, 700.0, 0.2f, len);
+        auto throwOnly = [&] (std::function<void (Rig&, int)> change, bool held)
+        {
+            Rig r;
+            r.modules (0.0f);
+            r.set ("throw", held ? 1.0f : 0.0f);
+            r.prepare();
+            auto o = r.run (in, [&] (int pos) { if (change) change (r, pos / block); });
+            const int lat = r.p.getLatencySamples();
+            for (int c = 0; c < 2; ++c)
+                for (int i = lat; i < len; ++i)
+                    o.addSample (c, i, -in.getSample (c, i - lat));
+            return o;
+        };
+        const auto steady = throwOnly ({}, true);
+        const float ref = roughness (steady, (int) (3.0 * sr), len);
+        const float press = roughness (throwOnly ([] (Rig& r, int k) { r.set ("throw", (k / 90) % 2 == 1 ? 1.0f : 0.0f); }, false), 4800, len) / ref;
+        const float tempo = roughness (throwOnly ([] (Rig& r, int k) { r.ph.bpm = 120.0 + 20.0 * ((k / 100) % 3); }, true), 4800, len) / ref;
+        const float time = roughness (throwOnly ([] (Rig& r, int k) { r.set ("throwtime", (float) ((k / 100) % 3)); }, true), 4800, len) / ref;
+        const float grain = roughness (throwOnly ([] (Rig& r, int k) { r.set ("grain", (float) ((k / 100) % 2)); }, true), 4800, len) / ref;
+        const float knobs = roughness (throwOnly ([] (Rig& r, int k) { r.set ("throwfb", (k / 50) % 2 ? 0.45f : 0.0f); r.set ("throwlevel", (k / 70) % 2 ? -6.0f : -24.0f); }, true), 4800, len) / ref;
+        const float worst = juce::jmax (press, juce::jmax (tempo, time), juce::jmax (grain, knobs));
+        t.check (worst < 3.0f, "V2 THROW sans clic : appui x" + num (press, 2) + ", tempo x" + num (tempo, 2) + ", temps x" + num (time, 2) + ", grain x" + num (grain, 2) + ", reglages x" + num (knobs, 2) + " ; un clic depasse x10");
+
+        // Répétitions au maximum, bouton tenu : ça ne s'emballe pas. Et sans THROW, régler ses boutons ne change rien
+        Rig r;
+        r.p.loadFactoryPreset (3);
+        r.set ("throwfb", 0.9f);
+        r.set ("throwlevel", 0.0f);
+        r.set ("throw", 1.0f);
+        r.prepare();
+        const auto loud = r.run (makeVoice (sr, (int) (20.0 * sr)));
+        Rig a, b;
+        b.set ("throwfb", 0.9f);
+        b.set ("throwlevel", 6.0f);
+        b.set ("throwtime", 2.0f);
+        a.prepare();
+        b.prepare();
+        const float d = maxDiff (a.run (voice), b.run (voice));
+        t.check (allFinite (loud) && loud.getMagnitude (0, loud.getNumSamples()) < 2.0f && d == 0.0f,
+                 "V2 THROW : repetitions a 90 %, crete " + num (db (loud.getMagnitude (0, loud.getNumSamples()))) + " dBFS ; bouton relache, ses reglages ne changent rien (ecart " + num (d, 9) + ")");
+    }
+
+    // 17. V2, voyant : gris, orange quand Étau arrive, vert quand il baisse, orange après 10 s de voix sans baisse, gris quand il part
+    {
+        using Light = larynx::ClearanceLight;
+        Light light;
+        juce::String text;
+        bool ok = true;
+        auto expect = [&] (Light::State got, Light::State want, const char* when)
+        {
+            ok = ok && got == want;
+            text << " " << when << " " << lightName (got) << " ;";
+        };
+        // Un autre Étau tourne peut-être sur cette machine : on part de l'état réel
+        ok = ok && ravie::etaulink::current().available && ravie::etaulink::current().publishers == 0;
+        expect (light.update (ravie::etaulink::current(), true), Light::noEtau, "sans Etau");
+        {
+            ravie::etaulink::Publisher etau, other;
+            etau.publish (0.0f);
+            other.publish (0.5f);
+            ok = ok && ravie::etaulink::current().publishers == 2;
+            for (int k = 0; k < 20; ++k)
+                light.update (ravie::etaulink::current(), true);
+            expect (light.get(), Light::notCleared, "Etau pose");
+            etau.publish (1.6f);
+            light.update (ravie::etaulink::current(), false);
+            expect (light.get(), Light::notCleared, "baisse sans voix");
+            light.update (ravie::etaulink::current(), true);
+            expect (light.get(), Light::cleared, "baisse de 1.6 dB sur la voix");
+            etau.publish (0.0f);
+            for (int k = 0; k < 500; ++k)
+                light.update (ravie::etaulink::current(), false);
+            expect (light.get(), Light::cleared, "longue pause de la voix");
+            for (int k = 0; k < 95; ++k)
+                light.update (ravie::etaulink::current(), true);
+            expect (light.get(), Light::cleared, "9.5 s de voix");
+            for (int k = 0; k < 10; ++k)
+                light.update (ravie::etaulink::current(), true);
+            expect (light.get(), Light::notCleared, "10.5 s de voix");
+        }
+        expect (light.update (ravie::etaulink::current(), true), Light::noEtau, "Etau retire");
+        expect (light.update ({}, true), Light::unavailable, "memoire partagee refusee :");
+        // Plus d'Étau que de places : les suivants attendent, et prennent la première place rendue
+        {
+            std::vector<std::unique_ptr<ravie::etaulink::Publisher>> many;
+            for (int k = 0; k < ravie::etaulink::maxPublishers + 3; ++k)
+            {
+                many.push_back (std::make_unique<ravie::etaulink::Publisher>());
+                many.back()->publish (0.0f);
+            }
+            ok = ok && ravie::etaulink::current().publishers == ravie::etaulink::maxPublishers;
+            many.erase (many.begin());
+            many.back()->publish (3.0f);
+            ok = ok && std::abs (ravie::etaulink::current().cutDb - 3.0f) < 0.01f;
+        }
+        ok = ok && ravie::etaulink::current().publishers == 0;
+        t.check (ok, "V2 voyant :" + text);
     }
 
     std::cout << (t.failures == 0 ? juce::String ("Tous les tests passent") : juce::String (t.failures) + " ECHECS") << "\n";

@@ -1,3 +1,4 @@
+// EtauRender --live <secondes> : tourne en temps réel sans rien baisser, puis avec PLACE A LA VOIX à mi-chemin (voir LarynxRender --watch)
 // EtauRender <sortie.wav> [--ui capture.png] [--demo demo.wav] [--dump dossier] [--compare dossier]
 // Un morceau de synthèse passé dans ETAU avec chacun de ses presets, puis les tests de la fiche qui n'ont pas
 // besoin d'Ableton. --dump enregistre des rendus bruts et leurs états ; --compare recharge ces états et vérifie
@@ -108,6 +109,23 @@ Buffer renderScenario (Rig& r)
     return r.run (in, &sc);
 }
 
+int live (double seconds)
+{
+    Rig r;
+    r.setAll ("max", 0.0f);
+    r.prepare();
+    const auto music = makeInstrumental (sr, 128.0, 4800), voice = makeVoice (sr, 4800);
+    const int steps = (int) (seconds * 10.0);
+    for (int k = 0; k < steps; ++k)
+    {
+        if (k == steps / 2)
+            r.p.loadFactoryPreset (1);
+        r.run (music, &voice);
+        pump (100);
+    }
+    return 0;
+}
+
 int dumpOrCompare (const juce::File& dir, bool compare)
 {
     int bad = 0;
@@ -166,6 +184,7 @@ int main (int argc, char* argv[])
         const juce::String s (argv[a]);
         if (s == "--ui") uiFile = argv[a + 1];
         if (s == "--demo") demoFile = argv[a + 1];
+        if (s == "--live") return live (juce::String (argv[a + 1]).getDoubleValue());
         if (s == "--dump") return dumpOrCompare (cwd.getChildFile (argv[a + 1]), false);
         if (s == "--compare") return dumpOrCompare (cwd.getChildFile (argv[a + 1]), true);
     }

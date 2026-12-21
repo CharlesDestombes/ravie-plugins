@@ -6,7 +6,7 @@
 
 namespace
 {
-/** Réglages chargés par un preset : ni la Sortie, ni le Calibrage (il dépend de la voix), ni les boutons d'écoute. */
+/** Réglages chargés par un preset : ni la Sortie, ni le Calibrage (il dépend de la voix), ni les boutons d'écoute, ni THROW. */
 constexpr const char* presetIds[] = { "clean", "deess", "level", "dirt", "grain", "air", "mix" };
 } // namespace
 
@@ -25,6 +25,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout LarynxAudioProcessor::create
     addDb (layout, "calib", "Calibrage", -larynx::Calibrator::maxTrimDb, larynx::Calibrator::maxTrimDb, 0.0f);
     addBool (layout, "bypass", "Bypass volume egal", false);
     addBool (layout, "diff", "Difference", false);
+    addBool (layout, "throw", "Throw", false);
+    addChoice (layout, "throwtime", "Throw temps", { "1/8", "1/4", "1/4 POINTE" }, 1);
+    add (layout, "throwfb", "Throw repetitions", { 0.0f, 0.9f }, 0.45f, percentText, [] (const juce::String& t) { return numberIn (t) * 0.01f; });
+    addDb (layout, "throwlevel", "Throw niveau", -24.0f, 6.0f, -6.0f);
     return layout;
 }
 
@@ -73,6 +77,10 @@ LarynxAudioProcessor::LarynxAudioProcessor()
     outputParam = raw ("output");
     bypassParam = raw ("bypass");
     diffParam = raw ("diff");
+    throwParam = raw ("throw");
+    throwTime = raw ("throwtime");
+    throwFeedback = raw ("throwfb");
+    throwLevel = raw ("throwlevel");
     larynx::GrainLoudness::get(); // la table se calcule ici, pas sur le fil audio
     startTimerHz (10);
 }
@@ -104,6 +112,7 @@ void LarynxAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     latency = chain.getLatency();
     setLatencySamples (latency);
     bypassDelay.prepare (2, latency);
+    throwDelay.prepare (sr, maxBlock);
     for (auto& w : wet)
         w.assign ((size_t) maxBlock, 0.0f);
     for (auto& d : dryLine)
@@ -135,6 +144,12 @@ void LarynxAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     outS.setTargetValue (ravie::dsp::dbToGain (outputParam->load()));
     const bool diff = diffParam->load() > 0.5f;
     compare.setModes (bypassParam->load() > 0.5f, diff, diff);
+    throwSettings.held = throwParam->load() > 0.5f;
+    throwSettings.time = (int) throwTime->load();
+    throwSettings.feedback = throwFeedback->load();
+    throwSettings.levelDb = throwLevel->load();
+    throwSettings.grain = juce::jlimit (0, larynx::numGrains - 1, (int) grainParam->load());
+    throwSettings.bpm = ravie::ui::HostPosition::read (getPlayHead()).bpm;
     for (int start = 0; start < n; start += maxBlock)
         processChunk (buffer.getWritePointer (0, start), numCh > 1 ? buffer.getWritePointer (1, start) : nullptr, numCh, juce::jmin (maxBlock, n - start));
 }
@@ -155,6 +170,7 @@ void LarynxAudioProcessor::processChunk (float* left, float* right, int numCh, i
     }
     float* w[2] = { wet[0].data(), wet[1].data() };
     chain.process (w, n);
+    throwDelay.process (w, n, throwSettings);
 
     bool broken = false;
     for (int i = 0; i < n; ++i)
@@ -182,11 +198,14 @@ void LarynxAudioProcessor::processChunk (float* left, float* right, int numCh, i
     if (broken) // entrée cassée : on repart propre au lieu de rester muet
     {
         chain.reset();
+        throwDelay.reset();
         compare.prepare (sampleRate, bypassParam->load() > 0.5f, diffParam->load() > 0.5f);
         for (auto& d : dryLine)
             std::fill (d.begin(), d.end(), 0.0f);
     }
 
+    if (inPeak > voicePeak.load (std::memory_order_relaxed))
+        voicePeak.store (inPeak, std::memory_order_relaxed);
     inMeter.push (inPeak, n);
     outMeter.push (outPeak, n);
     const float fall = 40.0f * (float) n / (float) sampleRate;
@@ -195,6 +214,14 @@ void LarynxAudioProcessor::processChunk (float* left, float* right, int numCh, i
 }
 
 //==============================================================================
+void LarynxAudioProcessor::timerCallback()
+{
+    applyCalibrationIfReady();
+    // Une voix faible mais calibrée compte aussi : on la juge après le Calibrage
+    const float voiceDb = ravie::dsp::gainToDb (voicePeak.exchange (0.0f)) + trimParam->load();
+    light.update (ravie::etaulink::current(), voiceDb > -40.0f);
+}
+
 bool LarynxAudioProcessor::applyCalibrationIfReady()
 {
     if (! calibrator.isReady())

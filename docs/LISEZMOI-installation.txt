@@ -1314,4 +1314,11 @@ SORTIE
 
 "Instru dégagée à 2-4 kHz ?"
   Clique dessus : les réglages conseillés pour faire de la place à la voix dans l'instru, à
-  faire avec Etau.
+  faire avec Etau. Le voyant regarde ce que fait Etau dans le projet :
+  gris = pas d'Etau ; orange = Etau est là, mais n'a pas baissé les 2-4 kHz pendant les 10
+  dernières secondes de voix ; vert = il les a baissés d'au moins 1 dB.
+
+THROW
+  Tant que tu le tiens enfoncé, la voix part dans un delay sale, au tempo. Relâche : les
+  répétitions finissent seules. Automatisable (paramètre "Throw").
+  Clic droit : TEMPS (défaut 1/4), REPETITIONS (défaut 45 %) et NIVEAU (défaut -6 dB).

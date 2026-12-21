@@ -38,12 +38,13 @@ private:
     float maximum;
 };
 
-/** « Instru dégagée à 2-4 kHz ? » : toujours visible, un clic affiche les réglages conseillés. */
+/** « Instru dégagée à 2-4 kHz ? » : toujours visible, un clic affiche les réglages conseillés. Le voyant regarde Étau. */
 class ReminderBar : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     std::function<void()> onClick;
     bool open = false;
+    larynx::ClearanceLight::State light = larynx::ClearanceLight::unavailable;
     void paint (juce::Graphics&) override;
     void mouseUp (const juce::MouseEvent& e) override
     {
@@ -65,6 +66,40 @@ public:
     }
 };
 
+/** THROW : enfoncé = la voix part dans le delay. Clic droit = ses réglages. */
+class ThrowButton : public juce::Component, public juce::SettableTooltipClient
+{
+public:
+    explicit ThrowButton (juce::RangedAudioParameter& param);
+    std::function<void()> onSettings;
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    bool held = false, on = false;
+    juce::ParameterAttachment attachment;
+};
+
+/** Les trois réglages de THROW, ouverts par le clic droit. */
+class ThrowPanel : public juce::Component
+{
+public:
+    explicit ThrowPanel (juce::AudioProcessorValueTreeState&);
+    std::function<void()> onClose;
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void mouseUp (const juce::MouseEvent&) override
+    {
+        if (onClose)
+            onClose();
+    }
+
+private:
+    ravie::ui::Choice time;
+    std::array<ravie::ui::Knob, 2> knobs;
+};
+
 class LarynxAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -73,6 +108,7 @@ public:
     void paint (juce::Graphics&) override;
     void resized() override;
     void showAdvice (bool shouldShow);
+    void showThrowSettings (bool shouldShow);
 
 private:
     void timerCallback() override;
@@ -90,6 +126,8 @@ private:
     ravie::ui::LevelBars meters;
     ReminderBar reminder;
     AdvicePanel advice;
+    ThrowButton throwButton;
+    ThrowPanel throwPanel;
     juce::Rectangle<int> displayPanel, modulePanel, rightPanel;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (LarynxAudioProcessorEditor)
