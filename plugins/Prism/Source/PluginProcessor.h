@@ -39,6 +39,7 @@ struct PrismImage
     juce::Image image, thumbnail;
     juce::String name;
     std::shared_ptr<const PrismClip> clip; // nul : image fixe
+    int folder = 0; // 0 : à la racine du dossier ; 1..16 : sous-dossier n° (ordre alphabétique)
 };
 
 /**
@@ -390,7 +391,10 @@ public:
     std::atomic<int> midiScene { -1 };
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
-    static constexpr int maxImages = 64, maxImageSide = 1280;
+    static constexpr int maxImages = 64, maxImageSide = 1280; // maxImages : numéros du paramètre IMAGE
+    // Sous-dossiers du dossier d'images : chaque look peut n'utiliser que l'un d'eux (paramètre "imgfolder").
+    // Tout est chargé au départ (racine puis sous-dossiers par ordre alphabétique) : changer de look est instantané.
+    static constexpr int maxImageFolders = 16, maxLoadedImages = 200;
     // Photos : gardées assez grandes pour remplir un écran 1920 x 1080 sans agrandissement (donc sans pixels visibles),
     // 4096 px au plus ; 640 Mo au total, au-delà les photos suivantes reprennent l'ancienne taille (1280 px)
     static constexpr int photoScreenW = 1920, photoScreenH = 1080, maxPhotoSide = 4096;
@@ -406,6 +410,8 @@ public:
     /** Recharge le dossier (pour prendre en compte des images ajoutées). */
     void reloadImages();
     std::vector<std::shared_ptr<const PrismImage>> getImages() const;
+    /** Noms des sous-dossiers chargés (index 0 = sous-dossier n° 1). */
+    juce::StringArray getImageFolders() const;
     /** Lit une photo : redressée selon son EXIF, réduite pour remplir un écran 1080p ; budget = mémoire photo restante. */
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f, size_t& budget);
     std::atomic<int> imageVersion { 0 };
@@ -466,7 +472,7 @@ public:
     // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 16, looksPerBank = 8;
-    static constexpr int numLookParams = 32;
+    static constexpr int numLookParams = 33;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -611,6 +617,13 @@ private:
     std::vector<std::shared_ptr<const PrismImage>> images;
     std::map<juce::String, std::shared_ptr<const PrismImage>> imageCache; // évite de redécoder au rechargement
     juce::String loadingFolder;
+    juce::StringArray imageFolders; // sous-dossiers chargés (sous imageLock)
+    // Sous-dossier de chaque look retenu par son NOM (sous imageLock), pour qu'un sous-dossier ajouté ou retiré
+    // (qui décale les numéros) ne fasse pas changer de vidéos un look déjà réglé
+    std::array<juce::String, numLooks> lookFolderNames;
+    bool lookFolderNamesFromState = false; // noms lus dans la session : ils priment sur les numéros
+    void rememberLookFolderNames();  // sous imageLock : noms d'après les numéros actuels
+    void remapLookFolders();         // sous imageLock : numéros d'après les noms retenus
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessor)
 };

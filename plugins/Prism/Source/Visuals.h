@@ -374,6 +374,8 @@ private:
     void updateImageChoice (double now);
     std::map<juce::String, GpuImage> gpuImages;
     std::vector<std::shared_ptr<const PrismImage>> glImages;
+    int seenImageFolder = 0, pinnedImage = -1; // sous-dossier du look ; vignette cliquée hors du sous-dossier
+    long long pinnedBlock = 0;
     int seenImageVersion = -1, imageIndex = 0, previousImage = -1, imageOffset = 0, changeCount = 0, dropCount = 0, frameCounter = 0, seenDropCues = -1;
     long long lastImageBlock = -1;
     float imageTransition = 1.0f;

@@ -249,6 +249,12 @@ void ImageStrip::timerCallback()
 {
     const int v = processor.imageVersion.load();
     const int shown = shownIndex();
+    const int folder = juce::roundToInt (processor.value ("imgfolder"));
+    if (folder != seenFolder)
+    {
+        seenFolder = folder;
+        repaint(); // vignettes hors du sous-dossier du look assombries
+    }
     if (v != seenVersion || shown != lastShown)
     {
         const bool shownChanged = shown != lastShown;
@@ -341,6 +347,9 @@ void ImageStrip::paint (juce::Graphics& g)
     }
     const int shown = shownIndex();
     const float W = (float) getWidth();
+    // SOUS-DOSSIER du look : ses vignettes restent claires, les autres sont assombries (sauf sous-dossier vide = TOUS)
+    const int folder = juce::roundToInt (processor.value ("imgfolder"));
+    const bool filtered = folder > 0 && std::any_of (images.begin(), images.end(), [folder] (const auto& im) { return im->folder == folder; });
     for (int i = 0; i < (int) images.size(); ++i)
     {
         auto cell = cellBounds (i).translated (-scroll, 0.0f);
@@ -353,6 +362,11 @@ void ImageStrip::paint (juce::Graphics& g)
         const auto& th = images[(size_t) i]->thumbnail;
         g.setImageResamplingQuality (juce::Graphics::highResamplingQuality);
         g.drawImage (th, cell.reduced (2.0f), juce::RectanglePlacement::centred);
+        if (filtered && images[(size_t) i]->folder != folder && i != shown)
+        {
+            g.setColour (background.withAlpha (0.7f));
+            g.fillRect (cell);
+        }
         if (i == hovered && i != shown)
         {
             g.setColour (highlight.withAlpha (0.12f));
@@ -897,6 +911,11 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     changeChoice.attach (*this, s, "imgchange", "CHANGEMENT"_fr);
     fitChoice.attach (*this, s, "imgfit", "CADRAGE"_fr);
     imageChoice.attach (*this, s, "image", "AFFICHAGE"_fr);
+    folderChoice.attach (*this, s, "imgfolder", "SOUS-DOSSIER");
+    folderChoice.box.setTooltip ("Sous-dossier d'images et de clips de ce look (PAYSAGES, DESSINS ANIMÉS...), rangés dans le dossier choisi. "
+                                 "TOUS : tout le dossier. Tout est chargé au départ : changer de look est instantané. "
+                                 "Mémorisé dans chaque look, retrouvé par son nom même si d'autres sous-dossiers sont ajoutés."_fr);
+    refreshFolderChoice();
     imageChoice.box.setTooltip ("Quelle image : AUTO suit CHANGE (et les clics sur les vignettes), 1 a 64 impose une image. "
                                 "À automatiser dans Ableton pour choisir l'image à chaque moment du morceau."_fr);
     fxChoice.box.setTooltip ("Effet sur l'image. MIX : un effet différent à chaque changement d'image. "
@@ -1275,6 +1294,26 @@ void PrismAudioProcessorEditor::chooseVideoFile()
                                });
 }
 
+void PrismAudioProcessorEditor::refreshFolderChoice()
+{
+    // Les numéros 1 à 16 du paramètre prennent le nom des sous-dossiers chargés (par ordre alphabétique)
+    const auto names = processor.getImageFolders();
+    if (folderChoiceFilled && names == shownFolderNames)
+        return;
+    folderChoiceFilled = true;
+    shownFolderNames = names;
+    auto& box = folderChoice.box;
+    const int selected = juce::roundToInt (processor.apvts.getRawParameterValue ("imgfolder")->load());
+    box.clear (juce::dontSendNotification);
+    box.addItem ("TOUS", 1);
+    for (int i = 1; i <= PrismAudioProcessor::maxImageFolders; ++i)
+    {
+        box.addItem (i <= names.size() ? names[i - 1].toUpperCase() : juce::String (i) + " (VIDE)", i + 1);
+        box.setItemEnabled (i + 1, i <= names.size());
+    }
+    box.setSelectedItemIndex (juce::jlimit (0, PrismAudioProcessor::maxImageFolders, selected), juce::dontSendNotification);
+}
+
 void PrismAudioProcessorEditor::updateVideoPanel()
 {
     using State = prism::video::TakeRecorder::State;
@@ -1485,7 +1524,7 @@ void PrismAudioProcessorEditor::timerCallback()
     const bool autoMode = (int) processor.value ("scene") == PrismAudioProcessor::autoScene;
     dim (autoChoice.box, manual && autoMode);
     for (auto* c : std::initializer_list<juce::Component*> { &sceneSelector, &paletteChoice.box, &hueKnob.slider, &speedKnob.slider, &trailsKnob.slider, &bandsKnob.slider,
-                                                             &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &overlayToggle.button,
+                                                             &fxChoice.box, &changeChoice.box, &fitChoice.box, &imageChoice.box, &folderChoice.box, &overlayToggle.button,
                                                              &mosGridChoice.box, &mosMoveChoice.box, &mosMirrorToggle.button,
                                                              &clipSpeedChoice.box, &clipCutChoice.box, &tintBar, &blendChoice.box, &cameraToggle.button,
                                                              &colourFxChoice.box, &satBar, &contrastBar, &blurModeChoice.box, &blurBar,
@@ -1559,6 +1598,7 @@ void PrismAudioProcessorEditor::timerCallback()
     if (screenBox.getNumItems() != juce::Desktop::getInstance().getDisplays().displays.size())
         refreshScreens();
 
+    refreshFolderChoice();
     const auto folder = processor.getImageFolder();
     const int count = (int) processor.getImages().size();
     int clips = 0;
@@ -1786,12 +1826,15 @@ void PrismAudioProcessorEditor::resized()
     {
         auto r = imageFxPanel.reduced (22, 8).withTrimmedTop (16);
         auto top = r.removeFromTop (44);
-        const int cw = (top.getWidth() - 36) / 4;
+        // EFFET, CHANGEMENT, CADRAGE, SOUS-DOSSIER, AFFICHAGE (CADRAGE et AFFICHAGE : menus courts)
+        const int narrow = juce::jmin (84, (top.getWidth() - 48) / 5), cw = (top.getWidth() - 48 - 2 * narrow) / 3;
         fxChoice.setBounds (top.removeFromLeft (cw));
         top.removeFromLeft (12);
         changeChoice.setBounds (top.removeFromLeft (cw));
         top.removeFromLeft (12);
-        fitChoice.setBounds (top.removeFromLeft (cw));
+        fitChoice.setBounds (top.removeFromLeft (narrow));
+        top.removeFromLeft (12);
+        folderChoice.setBounds (top.removeFromLeft (top.getWidth() - 12 - narrow));
         top.removeFromLeft (12);
         imageChoice.setBounds (top);
         r.removeFromTop (6);

@@ -93,6 +93,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     // Scène LASERS : figure choisie (AUTO = change à chaque phrase de 16 temps et au drop)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "laserfig", 1 }, "Laser Figure",
                                                         StringArray { "AUTO", "ÉVENTAIL"_fr, "4 TÊTES"_fr, "CROISEMENT", "NAPPE", "TUNNEL" }, 0));
+    // Sous-dossier d'images / clips utilisé (TOUS = tout le dossier, comme avant ; n = n-ième sous-dossier par ordre alphabétique)
+    StringArray folderChoices { "TOUS" };
+    for (int i = 1; i <= maxImageFolders; ++i)
+        folderChoices.add (String (i));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfolder", 1 }, "Image Folder", folderChoices, 0));
     return layout;
 }
 
@@ -101,7 +106,7 @@ const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProc
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
     "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc",
-    "transition", "laserfig"
+    "transition", "laserfig", "imgfolder"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -1409,6 +1414,9 @@ void PrismAudioProcessor::reloadImages()
     {
         const juce::ScopedLock sl (imageLock);
         images.clear();
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        imageFolders.clear();
         folderStatus.store (FolderStatus::none);
         imageVersion.fetch_add (1);
         return;
@@ -1429,27 +1437,66 @@ void PrismAudioProcessor::run()
     {
         const juce::ScopedLock sl (imageLock);
         images.clear();
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        imageFolders.clear();
         folderStatus.store (FolderStatus::missing);
         imageVersion.fetch_add (1);
         return;
     }
-    auto files = folder.findChildFiles (juce::File::findFiles, false);
-    files.removeIf ([] (const juce::File& f) { return ! isImageFile (f) || f.isHidden(); });
-    files.sort(); // ordre alphabétique : 01-..., 02-... pour choisir l'ordre du diaporama
+    // Les fichiers à la racine d'abord, puis ceux de chaque sous-dossier (un seul niveau), tout par ordre alphabétique :
+    // 01-..., 02-... pour choisir l'ordre du diaporama. Sans sous-dossier, rien ne change par rapport à avant.
+    auto listFiles = [] (const juce::File& dir)
+    {
+        auto found = dir.findChildFiles (juce::File::findFiles, false);
+        found.removeIf ([] (const juce::File& f) { return ! isImageFile (f) || f.isHidden(); });
+        found.sort();
+        return found;
+    };
+    auto subDirs = folder.findChildFiles (juce::File::findDirectories, false);
+    subDirs.removeIf ([] (const juce::File& d) { return d.isHidden() || d.getFileName().startsWithChar ('.'); });
+    subDirs.sort();
+    std::vector<std::pair<juce::File, int>> files; // fichier, sous-dossier (0 = racine)
+    for (const auto& f : listFiles (folder))
+        files.emplace_back (f, 0);
+    juce::StringArray folderNames;
+    for (const auto& dir : subDirs)
+    {
+        auto inside = listFiles (dir);
+        if (inside.isEmpty())
+            continue; // sous-dossier sans image ni clip : pas proposé
+        if (folderNames.size() >= maxImageFolders)
+            break;
+        folderNames.add (dir.getFileName());
+        for (const auto& f : inside)
+            files.emplace_back (f, folderNames.size());
+    }
 
     std::vector<std::shared_ptr<const PrismImage>> loaded;
     std::map<juce::String, std::shared_ptr<const PrismImage>> cache;
     {
         const juce::ScopedLock sl (imageLock);
         cache = imageCache;
+        // Avant que les numéros des sous-dossiers ne bougent : le sous-dossier de chaque look, par son nom
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
     }
+    // Une même image garde son décodage ; seul son numéro de sous-dossier peut changer (sous-dossier ajouté)
+    auto withFolder = [] (std::shared_ptr<const PrismImage> e, int folderIndex) -> std::shared_ptr<const PrismImage>
+    {
+        if (e == nullptr || e->folder == folderIndex)
+            return e;
+        auto copy = std::make_shared<PrismImage> (*e);
+        copy->folder = folderIndex;
+        return copy;
+    };
     size_t clipBudget = maxClipMemory, photoBudget = maxPhotoMemory;
-    loadingCount.store (juce::jmin (maxImages, files.size()));
-    for (const auto& f : files)
+    loadingCount.store (juce::jmin (maxLoadedImages, (int) files.size()));
+    for (const auto& [f, folderIndex] : files)
     {
         if (threadShouldExit())
             return;
-        if ((int) loaded.size() >= maxImages)
+        if ((int) loaded.size() >= maxLoadedImages)
             break;
         loadingIndex.store ((int) loaded.size());
         loadingPercent.store (0);
@@ -1460,13 +1507,14 @@ void PrismAudioProcessor::run()
                 clipBudget -= juce::jmin (clipBudget, it->second->clip->bytes());
             else
                 photoBudget -= juce::jmin (photoBudget, (size_t) it->second->image.getWidth() * (size_t) it->second->image.getHeight() * 4);
-            loaded.push_back (it->second);
+            loaded.push_back (withFolder (it->second, folderIndex));
             continue;
         }
         if (isVideoFile (f))
         {
             if (auto entry = loadClipFile (f, clipBudget))
             {
+                entry->folder = folderIndex;
                 loaded.push_back (entry);
                 // Un clip est long à lire : on montre déjà ce qui est prêt
                 const juce::ScopedLock sl (imageLock);
@@ -1475,15 +1523,53 @@ void PrismAudioProcessor::run()
             }
         }
         else if (auto entry = loadImageFile (f, photoBudget))
+        {
+            entry->folder = folderIndex;
             loaded.push_back (entry);
+        }
     }
     const juce::ScopedLock sl (imageLock);
     imageCache.clear();
     for (auto& e : loaded)
         imageCache[e->id] = e;
     images = std::move (loaded);
+    imageFolders = folderNames;
+    remapLookFolders();
     folderStatus.store (images.empty() ? FolderStatus::empty : FolderStatus::ready);
     imageVersion.fetch_add (1);
+}
+
+void PrismAudioProcessor::rememberLookFolderNames()
+{
+    if (imageFolders.isEmpty())
+        return; // rien de chargé encore : on garde les noms déjà connus
+    const int fi = lookIndex ("imgfolder");
+    for (int slot = 1; slot <= numLooks; ++slot)
+    {
+        const int index = juce::roundToInt (looks[(size_t) slot - 1][(size_t) fi].load());
+        lookFolderNames[(size_t) slot - 1] = index >= 1 && index <= imageFolders.size() ? imageFolders[index - 1] : juce::String();
+    }
+}
+
+void PrismAudioProcessor::remapLookFolders()
+{
+    const int fi = lookIndex ("imgfolder");
+    for (int slot = 1; slot <= numLooks; ++slot)
+    {
+        const auto& name = lookFolderNames[(size_t) slot - 1];
+        if (name.isEmpty())
+            continue;
+        if (const int j = imageFolders.indexOf (name); j >= 0)
+            looks[(size_t) slot - 1][(size_t) fi].store ((float) (j + 1));
+        // sous-dossier renommé ou retiré : le numéro reste ; sans images à ce numéro, le look prend TOUS
+    }
+    lookFolderNamesFromState = false;
+}
+
+juce::StringArray PrismAudioProcessor::getImageFolders() const
+{
+    const juce::ScopedLock sl (imageLock);
+    return imageFolders;
 }
 
 std::vector<std::shared_ptr<const PrismImage>> PrismAudioProcessor::getImages() const
@@ -1589,6 +1675,13 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
     state.setProperty ("stagequality", stageQuality.load(), nullptr);
     state.setProperty ("stagewindowed", stageWindowed.load(), nullptr);
+    std::array<juce::String, numLooks> folderNames;
+    {
+        const juce::ScopedLock sl (imageLock);
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        folderNames = lookFolderNames;
+    }
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -1597,6 +1690,9 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             look.setProperty ("slot", slot, nullptr);
             for (size_t i = 0; i < lookParamIds.size(); ++i)
                 look.setProperty (lookParamIds[i], lookValue (slot, (int) i), nullptr);
+            // le sous-dossier aussi par son nom : retrouvé même si un autre sous-dossier est ajouté entre-temps
+            if (folderNames[(size_t) slot - 1].isNotEmpty())
+                look.setProperty ("imgfoldername", folderNames[(size_t) slot - 1], nullptr);
             lookTree.appendChild (look, nullptr);
         }
     state.appendChild (lookTree, nullptr);
@@ -1711,12 +1807,14 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
     for (auto& used : lookUsed)
         used.store (false);
+    std::array<juce::String, numLooks> folderNames;
     const auto lookTree = state.getChildWithName ("LOOKS");
     for (const auto& look : lookTree)
     {
         const int slot = (int) look.getProperty ("slot", 0);
         if (slot < 1 || slot > numLooks)
             continue;
+        folderNames[(size_t) slot - 1] = look.getProperty ("imgfoldername").toString();
         for (size_t i = 0; i < lookParamIds.size(); ++i)
         {
             // un réglage absent (look d'une version plus ancienne) prend sa valeur par défaut
@@ -1734,6 +1832,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         lookUsed[(size_t) slot - 1].store (true);
     }
     state.removeChild (lookTree, nullptr);
+    {
+        const juce::ScopedLock sl (imageLock);
+        lookFolderNames = folderNames;
+        lookFolderNamesFromState = true; // appliqués à la fin du chargement du dossier (ou tout de suite plus bas)
+    }
     // Lumières DMX (appli autonome) : gardées à part, comme les looks
     if (const auto lights = state.getChildWithName ("LIGHTS"); lights.isValid())
     {
@@ -1750,6 +1853,12 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     ravie::ui::syncParametersToState (apvts);
     if (getImageFolder() != previousFolder || folderStatus.load() == FolderStatus::none)
         reloadImages();
+    else if (folderStatus.load() != FolderStatus::loading)
+    {
+        // même dossier, déjà chargé : les sous-dossiers des looks d'après leur nom
+        const juce::ScopedLock sl (imageLock);
+        remapLookFolders();
+    }
 }
 
 bool PrismAudioProcessor::saveShowFile (const juce::File& file, const juce::String& appVersion)
