@@ -125,15 +125,16 @@ int dumpOrCompare (const juce::File& dir, bool compare)
         {
             if (! stateFile.loadFileAsData (mb))
                 return 1;
-            r.p.setStateInformation (mb.getData(), (int) mb.getSize());
         }
         else
         {
-            setup (r);
-            r.p.getStateInformation (mb);
+            Rig source; // l'état est relu dans une instance neuve, comme le fera l'autre version
+            setup (source);
+            source.p.getStateInformation (mb);
             dir.createDirectory();
             stateFile.replaceWithData (mb.getData(), mb.getSize());
         }
+        r.p.setStateInformation (mb.getData(), (int) mb.getSize());
         r.prepare();
         const auto out = r.run (in);
         juce::MemoryBlock audio;

@@ -1265,6 +1265,10 @@ SPECTRE (l'affichage)
 
 GRAVES / MEDIUMS / AIGUS (les mêmes réglages pour chaque bande)
   BANDE / SIDECHAIN  Ce qui fait baisser la bande : elle-même (défaut), ou l'autre piste.
+  SIDECHAIN G / D Seulement le côté gauche ou droit du sidechain. Exemple : une piste de renvoi
+                  avec la voix à gauche et le kick à droite.
+  POMPE           La bande baisse en rythme avec le tempo, sans sidechain. Glisse les 4 points
+                  de la courbe, VITESSE de 1/16 à 1/1 (défaut 1/4). Profondeur = REDUC. MAX.
   SEUIL           Niveau à partir duquel la bande baisse (défaut -20 dB).
   RATIO           Force de la compression (défaut 2:1).
   REDUC. MAX      La bande ne baisse jamais plus que ça (défaut 12 dB).
@@ -1273,6 +1277,7 @@ GRAVES / MEDIUMS / AIGUS (les mêmes réglages pour chaque bande)
   RETOUR SUR      MS = le potard RETOUR. 1/32 à 1/4 : la remontée dure cette note.
   GAIN            Niveau de la bande après compression.
   SOLO / BYPASS   N'entendre que cette bande / la laisser passer sans y toucher.
+  SUIVEUR 303     (médiums) La bande suit toute seule la résonance d'une ligne acid.
 
 SORTIE
   SEUIL AUTO      Lance la lecture sur un passage fort et clique : Etau écoute 10 s, puis

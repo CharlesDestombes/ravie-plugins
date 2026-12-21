@@ -22,7 +22,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Surge** | SURGE - Auto Riser | Instrument | Riser automatique : souffle, supersaw qui monte, roulement qui accélère ou dessiné sur une grille de 16 pas, impact pile sur le drop, en AUTO (fin de chaque phrase) ou au clavier |
 | **Pump** | PUMP - Sidechain Compressor | Effet | Compresseur sidechain complet : entrée sidechain (kick d'une autre piste) ou la piste elle-même, filtre de détection + écoute, lookahead, ducking dessiné rejoué au tempo / à chaque note MIDI / à chaque kick, 3 bandes (creuser seulement le grave), mix parallèle, réduction de gain affichée en direct, 12 réglages d'usine |
 | **Surge FX** | SURGE FX - Build-up | Effet | Le build-up appliqué à ta piste : passe-haut qui monte, réverbe qui noie, hachage qui accélère et blanc avant le drop, calé sur les phrases comme Surge |
-| **Étau** | ETAU - Multiband Compressor | Effet | Compresseur à trois bandes pour les instrus : chaque bande se déclenche sur elle-même ou sur une autre piste en sidechain, réduction max par bande, retour calé au tempo, seuil auto, écoute de la différence, bypass à volume égal |
+| **Étau** | ETAU - Multiband Compressor | Effet | Compresseur à trois bandes pour les instrus : chaque bande se déclenche sur elle-même, sur une autre piste en sidechain (ou un seul de ses côtés) ou sur une pompe interne calée au tempo, suiveur de 303, réduction max par bande, retour calé au tempo, seuil auto, écoute de la différence, bypass à volume égal |
 | **Larynx** | LARYNX - Vocal Channel | Effet | Chaîne voix en cinq boutons (Clean, De-ess, Level, Dirt, Air) pour qu'un rap ou une acapella reste intelligible sur du hardcore : trois grains de saturation, calibrage automatique du niveau, écoute de la différence, bypass à volume égal, rappel « instru dégagée à 2-4 kHz ? » |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
@@ -1466,13 +1466,14 @@ intact pile sur le drop.
 ## Étau — compresseur à trois bandes
 
 **En une phrase :** Étau coupe une instru en graves, médiums et aigus, et compresse chaque bande
-séparément. Chaque bande choisit ce qui la déclenche : son propre signal, ou une autre piste.
+séparément. Chaque bande choisit ce qui la déclenche : son propre signal, une autre piste, ou le tempo.
 
 ```
  instru ─► graves / médiums / aigus (Linkwitz-Riley 24 dB/oct, phases alignées) ─► réduction + GAIN par bande ─► somme ─► MIX ─► SORTIE
                       │                                                                 ▲
                       ├─ BANDE : son propre niveau ─────────┐                           │
- sidechain ─► ÉCOUTE (bas / haut) ─ SIDECHAIN ──────────────┴► SEUIL / RATIO ─► limite RÉDUC. MAX ─► ATTAQUE / RETOUR
+ sidechain ─► ÉCOUTE (bas / haut) ─ SIDECHAIN, G ou D ───────┴► SEUIL / RATIO ─► limite RÉDUC. MAX ─► ATTAQUE / RETOUR
+ position du morceau ─► POMPE (vitesse, courbe à 4 points) ─────────────────► x RÉDUC. MAX ────────────────┘
 ```
 
 ### Ce qui se passe
@@ -1482,6 +1483,14 @@ séparément. Chaque bande choisit ce qui la déclenche : son propre signal, ou 
 - **RÉDUC. MAX** limite la baisse avant l'attaque et le retour : elle n'est jamais dépassée.
 - **ATTAQUE et RETOUR** disent le temps pour faire 90 % du chemin. Avec **RETOUR SUR** 1/4, la bande est
   donc remontée quand la noire suivante arrive, même si le tempo change.
+- **SIDECHAIN G / SIDECHAIN D** n'écoutent qu'un côté : la voix à gauche et le kick à droite d'une même
+  piste de renvoi peuvent creuser deux bandes différentes. Avec un sidechain mono, c'est pareil des deux côtés.
+- **POMPE** : la bande baisse en rythme sans sidechain, de 1/16 à une mesure. La vitesse et les quatre points
+  de la courbe sont communs aux trois bandes, la profondeur est la RÉDUC. MAX de chacune. La position vient
+  d'Ableton à chaque bloc : elle reste calée après un saut ou un changement de tempo, et revient à 0 dB à l'arrêt.
+- **SUIVEUR 303** (bande des médiums) : 31 filtres au sixième d'octave cherchent la résonance entre 300 Hz et
+  5 kHz, et les deux coupures la suivent ensemble, une octave autour, en 30 ms. Sans pic net (6 dB au-dessus
+  du reste), la bande reste où elle est.
 - **SEUIL AUTO** écoute 10 s de son (le silence ne compte pas), puis rejoue la compression sur ce
   qu'il a entendu pour trouver le seuil où les passages forts atteignent tout juste la RÉDUC. MAX.
 - **DIFFÉRENCE** fait entendre ce qui est retiré. **BYPASS** rejoue le son d'origine au même volume
@@ -1657,7 +1666,7 @@ OrbitRender orbit.wav --ui capture.png      # calage des échos, ping-pong, RT60
 SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la phrase, 40 coups de roulement, grille GRID (pas 16 seul = 8 coups dans le dernier temps, BUILD, PITCH), hauteur, relâchement, saut de boucle
 PumpRender pump.wav --ui capture.png --demo demo.wav  # courbe statique, knee, sidechain, AUTO, filtre de détection, lookahead, release, ducking TEMPO / MIDI / KICK, multibande, LISTEN, MIX, état, mono, stabilité
 EngineTest                                  # moteur commun d'Étau et Larynx, sans interface
-EtauRender etau.wav --ui capture.png --demo demo.wav  # réponse plate, sidechain par bande, réduction max, seuil auto, retour au tempo, clics, état, volume égal, A/B
+EtauRender etau.wav --ui capture.png --demo demo.wav  # réponse plate, sidechain par bande, G / D, pompe, suiveur 303, réduction max, seuil auto, retour au tempo, clics, état, volume égal, A/B
 LarynxRender larynx.wav --ui capture.png --demo demo.wav  # identique à zéro, chaque module, volume de Dirt, calibrage, différence, volume égal, clics, état, A/B, rappel
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```

@@ -9,6 +9,8 @@
 #include <ravie/ui/Spectrum.h>
 
 #include "AutoThreshold.h"
+#include "PeakFollower.h"
+#include "PumpCurve.h"
 
 #include <array>
 #include <atomic>
@@ -16,7 +18,9 @@
 /*
     ETAU : compresseur à trois bandes pour les instrus.
     - Graves / médiums / aigus séparés sans creux ni bosse (Linkwitz-Riley + compensation de phase).
-    - Chaque bande choisit ce qui la déclenche : elle-même, ou la piste branchée en sidechain.
+    - Chaque bande choisit ce qui la déclenche : elle-même, la piste branchée en sidechain (ou seulement
+      son côté gauche ou droit), ou la pompe interne calée au tempo.
+    - SUIVEUR 303 : la bande du milieu suit la résonance d'une ligne acid.
     - Réduction max par bande, retour en ms ou calé au tempo, seuil auto, écoute de la différence,
       bypass à volume égal. Aucune latence.
 */
@@ -57,7 +61,7 @@ public:
     static juce::String bandParam (int band, const char* name);
 
     // L'ordre ne doit pas changer : l'automation d'Ableton retient la position dans la liste.
-    enum Trigger { trigBand = 0, trigSidechain, trigReserved1, trigReserved2, trigReserved3, numTriggers };
+    enum Trigger { trigBand = 0, trigSidechain, trigSideLeft, trigSideRight, trigPump, numTriggers };
 
     /** La Coupure 1 reste toujours au moins une demi-octave sous la Coupure 2. */
     static float limitLowCrossover (float x1, float x2) noexcept { return juce::jmin (x1, x2 / juce::MathConstants<float>::sqrt2); }
@@ -80,6 +84,11 @@ public:
     ravie::ui::SpectrumTap inTap, outTap;
     double shownSampleRate() const noexcept { return sampleRate; }
     bool bandWaitsForSidechain (int band) const noexcept;
+    /** La bande attend le sidechain et rien n'arrive (SIDECHAIN G : rien à gauche). */
+    bool bandMissesSidechain (int band) const noexcept;
+    int triggerOf (int band) const noexcept { return juce::jlimit (0, numTriggers - 1, (int) bands[(size_t) band].trigger->load()); }
+    std::atomic<float> pumpPhaseShown { -1.0f }; // 0..1, -1 à l'arrêt
+    etau::PumpCurve readPumpCurve() const noexcept;
 
 private:
     using Smoothed = juce::SmoothedValue<float>;
@@ -90,7 +99,7 @@ private:
         std::atomic<float>*trigger, *threshold, *ratio, *attack, *release, *sync, *maxReduction, *gain, *solo, *bypass;
         ravie::dsp::Compressor comp;
         Smoothed thresholdS, ratioS, maxS, gainS, activeS, audibleS;
-        Smoothed fromSidechain; // 0 = la bande, 1 = le sidechain (fondu de 10 ms quand on change)
+        std::array<Smoothed, numTriggers> source; // part de chaque déclencheur (fondu de 10 ms quand on change)
     };
 
     void timerCallback() override { applyAutoThresholdIfReady(); }
@@ -106,6 +115,14 @@ private:
     ravie::dsp::CompareStage compare;
     Smoothed mixS, outS;
     int scSilentSamples = 0;
+    std::array<int, 2> sideSilentSamples {};
+    std::array<std::atomic<bool>, 2> sideSilent { true, true };
+    std::atomic<float>*pumpRate, *followParam;
+    std::array<std::atomic<float>*, etau::PumpCurve::numPoints> pumpX, pumpY;
+    float pumpLevel = 0.0f, pumpCoef = 0.0f;
+    etau::PeakFollower follower;
+    bool following = false, peakFound = false;
+    float peakLog = 0.0f, followCoef = 0.0f;
     std::atomic<double> lastBpm { 120.0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (EtauAudioProcessor)

@@ -115,21 +115,21 @@ int dumpOrCompare (const juce::File& dir, bool compare)
     {
         const auto stateFile = dir.getChildFile (name + ".state"), audioFile = dir.getChildFile (name + ".f32");
         Rig r;
+        juce::MemoryBlock mb;
         if (compare)
         {
-            juce::MemoryBlock mb;
             if (! stateFile.loadFileAsData (mb))
                 return 1;
-            r.p.setStateInformation (mb.getData(), (int) mb.getSize());
         }
         else
         {
-            setup (r);
-            juce::MemoryBlock mb;
-            r.p.getStateInformation (mb);
+            Rig source; // l'état est relu dans une instance neuve, comme le fera l'autre version
+            setup (source);
+            source.p.getStateInformation (mb);
             dir.createDirectory();
             stateFile.replaceWithData (mb.getData(), mb.getSize());
         }
+        r.p.setStateInformation (mb.getData(), (int) mb.getSize());
         const auto out = renderScenario (r);
         juce::MemoryBlock audio;
         for (int c = 0; c < 2; ++c)
@@ -140,7 +140,11 @@ int dumpOrCompare (const juce::File& dir, bool compare)
             audioFile.loadFileAsData (ref);
             const bool same = ref == audio;
             bad += same ? 0 : 1;
-            std::cout << name << " : " << (same ? "identique au bit pres  OK" : "DIFFERENT  ECHEC") << "\n";
+            float gap = 0.0f;
+            if (ref.getSize() == audio.getSize())
+                for (size_t i = 0; i < audio.getSize() / sizeof (float); ++i)
+                    gap = juce::jmax (gap, std::abs (static_cast<const float*> (ref.getData())[i] - static_cast<const float*> (audio.getData())[i]));
+            std::cout << name << " : " << (same ? juce::String ("identique au bit pres  OK") : "DIFFERENT, ecart " + juce::String (gap, 9) + "  ECHEC") << "\n";
         }
         else
             audioFile.replaceWithData (audio.getData(), audio.getSize());
@@ -152,6 +156,7 @@ int dumpOrCompare (const juce::File& dir, bool compare)
 int main (int argc, char* argv[])
 {
     juce::ScopedJuceInitialiser_GUI init;
+    std::cout << std::unitbuf; // les tests déjà passés restent lisibles si un suivant plante
     if (argc < 2)
         return 1;
     const auto cwd = juce::File::getCurrentWorkingDirectory();
@@ -217,6 +222,14 @@ int main (int argc, char* argv[])
         const auto m = makeInstrumental (sr, bpm, (int) (1.2 * sr)), v = makeVoice (sr, (int) (1.2 * sr));
         r.run (m, &v);
         captureEditor (r.p, cwd.getChildFile (uiFile));
+        Rig v2; // les fonctions de la V2
+        v2.set ("lotrig", (float) Etau::trigPump);
+        v2.set ("midtrig", (float) Etau::trigSideLeft);
+        v2.set ("follow", 1.0f);
+        v2.prepare();
+        v2.ph.playing = true;
+        v2.run (m, &v);
+        captureEditor (v2.p, cwd.getChildFile (uiFile).getSiblingFile (juce::File::createFileWithoutCheckingPath (uiFile).getFileNameWithoutExtension() + "-v2.png"));
         Rig waiting; // rien en sidechain
         waiting.p.loadFactoryPreset (1);
         waiting.prepare();
@@ -433,6 +446,8 @@ int main (int argc, char* argv[])
         trial ("gain", [] (Rig&) {}, [] (Rig& r, int k) { r.setAll ("gain", k % 2 ? 0.0f : -12.0f); });
         trial ("sortie", [] (Rig&) {}, [] (Rig& r, int k) { r.set ("output", k % 2 ? 0.0f : -24.0f); });
         trial ("coupures balayees", [] (Rig&) {}, [] (Rig& r, int k) { r.set ("x1", k % 2 ? 40.0f : 3000.0f); r.set ("x2", k % 3 ? 500.0f : 16000.0f); });
+        trial ("sidechain G / D", [] (Rig&) {}, [] (Rig& r, int k) { r.setAll ("trig", (float) (k % 2 ? Etau::trigSideLeft : Etau::trigSideRight)); });
+        trial ("suiveur 303", [] (Rig&) {}, [] (Rig& r, int k) { r.set ("follow", k % 2 ? 0.0f : 1.0f); });
         trial ("presets", [] (Rig&) {}, [] (Rig& r, int k) { r.p.loadFactoryPreset (k % (int) Etau::factoryPresets().size()); });
         t.check (worst < 3.0f, "aucun clic sur " + juce::String (probe.p.getParameters().size()) + " reglages, coupures et presets : pire cassure x" + num (worst, 2) + " (" + worstName + ") ; un clic depasse x10");
     }
@@ -599,6 +614,207 @@ int main (int argc, char* argv[])
         click ("B");
         const float b = r.get ("midthresh");
         t.check (std::abs (a + 33.0f) < 0.01f && std::abs (b + 11.0f) < 0.01f, "A/B : A = " + num (a) + " dB, B = " + num (b) + " dB");
+    }
+
+    // 18. V2, Sidechain G et D : chaque côté ne s'écoute que lui-même ; en mono les deux choix se valent
+    {
+        const auto in = sine (sr, 1000.0, 0.1f, (int) sr), tone = sine (sr, 300.0, 0.5f, (int) sr);
+        auto reduction = [&] (int trigger, bool onLeft, bool onRight, bool mono)
+        {
+            Rig r;
+            if (mono)
+            {
+                auto l = r.p.getBusesLayout();
+                l.inputBuses.getReference (1) = juce::AudioChannelSet::mono();
+                r.p.setBusesLayout (l);
+            }
+            r.set ("midtrig", (float) trigger);
+            r.set ("midthresh", -30.0f);
+            r.set ("midratio", 10.0f);
+            r.prepare();
+            Buffer sc (tone);
+            if (! onLeft)
+                sc.clear (0, 0, sc.getNumSamples());
+            if (! onRight)
+                sc.clear (1, 0, sc.getNumSamples());
+            const auto o = r.run (in, &sc);
+            return db (rms (in, 24000, 24000)) - db (rms (o, 24000, 24000));
+        };
+        const float gl = reduction (Etau::trigSideLeft, true, false, false), gr = reduction (Etau::trigSideLeft, false, true, false), dl = reduction (Etau::trigSideRight, true, false, false),
+                    dr = reduction (Etau::trigSideRight, false, true, false), gm = reduction (Etau::trigSideLeft, true, true, true), dm = reduction (Etau::trigSideRight, true, true, true);
+        t.check (std::abs (gl - 12.0f) < 0.2f && gr < 0.01f && dl < 0.01f && std::abs (dr - 12.0f) < 0.2f && gm == dm && gm > 11.0f,
+                 "V2 sidechain G : -" + num (gl) + " dB avec le signal a gauche, -" + num (gr) + " a droite ; D : -" + num (dl) + " / -" + num (dr) + " ; mono : G -" + num (gm) + ", D -" + num (dm));
+    }
+
+    // 19. V2, pompe interne : la baisse suit la courbe à la position du morceau, après un saut et un changement de tempo aussi
+    {
+        for (int rate = 0; rate < 5; ++rate)
+        {
+            Rig r;
+            r.set ("midtrig", (float) Etau::trigPump);
+            r.set ("midmax", 9.0f);
+            r.set ("pumprate", (float) rate);
+            r.set ("x1", 100.0f);
+            r.set ("x2", 12000.0f);
+            r.prepare();
+            const int len = (int) (6.0 * sr), stop = (int) (5.0 * sr);
+            r.ph.playing = true;
+            r.ph.ppq = 3.3;
+            std::vector<float> wanted ((size_t) len, 0.0f), wantedPhase ((size_t) len, 0.0f);
+            const auto in = sine (sr, 1200.0, 0.2f, len);
+            const auto curve = r.p.readPumpCurve();
+            const auto o = r.run (in, nullptr, [&] (int pos)
+            {
+                if (pos / block == 280) r.ph.ppq = 17.81;     // saut de lecture
+                if (pos / block == 560) r.ph.bpm = 174.0;     // changement de tempo
+                r.ph.playing = pos < stop;
+                for (int i = 0; i < block && pos + i < len; ++i)
+                {
+                    const double phase = etau::PumpCurve::phaseAt (r.ph.ppq + i / sr * r.ph.bpm / 60.0, rate);
+                    wantedPhase[(size_t) (pos + i)] = (float) phase;
+                    wanted[(size_t) (pos + i)] = pos < stop ? 9.0f * curve.at ((float) phase) : 0.0f;
+                }
+            });
+            float worst = 0.0f, deepest = 0.0f;
+            for (int i = 4800; i + 480 < len; i += 40) // un cycle de 1200 Hz
+            {
+                bool calm = true; // 15 ms après un retour au début, un saut ou l'arrêt, le lissage finit son mouvement
+                for (int k = juce::jmax (1, i - 720); k < i + 40; ++k)
+                    calm = calm && std::abs (wanted[(size_t) k] - wanted[(size_t) k - 1]) < 0.5f;
+                const float got = db (0.2f) - db (toneLevel (o, sr, 1200.0, i, 40));
+                deepest = juce::jmax (deepest, got);
+                if (calm)
+                    worst = juce::jmax (worst, std::abs (got - wanted[(size_t) i + 20]));
+            }
+            const float after = db (0.2f) - db (toneLevel (o, sr, 1200.0, (int) (5.5 * sr), 4800));
+            const char* names[] = { "1/16", "1/8", "1/4", "1/2", "1/1" };
+            t.check (worst < 0.8f && deepest > 8.7f && deepest < 9.1f && std::abs (after) < 0.02f,
+                     "V2 pompe " + juce::String (names[rate]) + " : ecart max a la courbe " + num (worst, 2) + " dB (saut + 120 puis 174 BPM), creux " + num (deepest) + " dB sur 9, a l'arret " + num (after, 2) + " dB");
+        }
+        // Clics : la pompe seule, sur une note grave et tenue, comparée à une coupure nette
+        Rig r;
+        r.setAll ("trig", (float) Etau::trigPump);
+        r.prepare();
+        r.ph.playing = true;
+        const auto in = sine (sr, 110.0, 0.3f, (int) (3.0 * sr));
+        const auto o = r.run (in, nullptr, [&] (int pos) { if (pos / block == 200) r.ph.ppq += 0.37; r.ph.playing = pos < (int) (2.0 * sr); });
+        const float x = roughness (o, 4800, o.getNumSamples()) ;
+        t.check (x < 0.01f, "V2 pompe : retour au debut, saut et arret sans clic (cassure " + num (x, 4) + ", une coupure nette de 12 dB ferait environ 0.2)");
+    }
+
+    // 20. V2, suiveur 303 : suit un balayage de 300 Hz à 5 kHz, sans clic, et ne bouge pas sans pic net
+    {
+        const int len = (int) (6.0 * sr);
+        auto acid = [&] (double from, double to, float q)
+        {
+            auto b = silence (len);
+            ravie::dsp::Svf f;
+            double ph = 0.0;
+            for (int i = 0; i < len; ++i)
+            {
+                if (i % 8 == 0)
+                    f.set (sr, from * std::pow (to / from, i / (double) len), q);
+                ph += 55.0 / sr;
+                ph -= std::floor (ph);
+                const float v = 0.1f * f.process ((float) (2.0 * ph - 1.0)).low;
+                b.setSample (0, i, v);
+                b.setSample (1, i, v);
+            }
+            return b;
+        };
+        for (bool up : { true, false })
+        {
+            const double from = up ? 300.0 : 5000.0, to = up ? 5000.0 : 300.0;
+            const auto in = acid (from, to, 10.0f);
+            Rig r, still;
+            for (auto* x : { &r, &still })
+            {
+                x->set ("midthresh", -30.0f);
+                x->set ("midratio", 4.0f);
+                x->set ("midmax", 6.0f);
+                x->setAll ("attack", 20.0f);
+                x->set ("follow", x == &r ? 1.0f : 0.0f);
+                x->prepare();
+            }
+            int good = 0, total = 0;
+            float worst = 0.0f, width = 0.0f;
+            const auto o = r.run (in, nullptr, {}, [&] (int pos)
+            {
+                if (pos < (int) (0.2 * sr))
+                    return;
+                const double at = from * std::pow (to / from, (pos + block) / (double) len);
+                const float lo = r.p.crossLowShown.load(), hi = r.p.crossHighShown.load();
+                const float off = std::abs ((float) std::log2 (std::sqrt (lo * hi) / at));
+                worst = juce::jmax (worst, off);
+                width = juce::jmax (width, std::abs (std::log2 (hi / lo) - 1.0f));
+                good += off < 0.25f ? 1 : 0;
+                ++total;
+            });
+            const auto ref = still.run (in);
+            const float cut = roughness (o, 9600, len) / juce::jmax (roughness (ref, 9600, len), roughness (in, 9600, len));
+            t.check (good > total * 95 / 100 && worst < 0.5f && width < 0.01f && cut < 1.5f,
+                     juce::String ("V2 suiveur, balayage ") + (up ? "300 Hz a 5 kHz" : "5 kHz a 300 Hz") + " : a moins d'un quart d'octave " + num (100.0 * good / total, 0) + " % du temps, au pire "
+                         + num (worst, 2) + " octave, bande d'une octave (ecart " + num (width, 4) + "), cassure x" + num (cut, 2));
+        }
+
+        // Sans pic net : bruit, scie sans résonance, silence. Puis le pic s'arrête : la bande reste où elle est
+        juce::String text;
+        bool ok = true;
+        auto noise = silence (len);
+        ravie::dsp::FastRandom rng (9);
+        for (int i = 0; i < len; ++i)
+            for (int c = 0; c < 2; ++c)
+                noise.setSample (c, i, 0.2f * rng.nextBipolar());
+        for (auto* in : { &noise })
+        {
+            Rig r;
+            r.set ("follow", 1.0f);
+            r.prepare();
+            float moved = 0.0f;
+            r.run (*in, nullptr, {}, [&] (int) { moved = juce::jmax (moved, std::abs (std::log2 (r.p.crossLowShown.load() / 200.0f))); });
+            ok = ok && moved < 0.01f;
+            text << " bruit " << num (moved, 3);
+        }
+        {
+            Rig r;
+            r.set ("follow", 1.0f);
+            r.prepare();
+            float moved = 0.0f;
+            r.run (acid (12000.0, 12000.0, 0.7f), nullptr, {}, [&] (int) { moved = juce::jmax (moved, std::abs (std::log2 (r.p.crossLowShown.load() / 200.0f))); });
+            ok = ok && moved < 0.01f;
+            text << ", scie ouverte " << num (moved, 3);
+            r.run (acid (1200.0, 1200.0, 10.0f));
+            const float held = r.p.crossLowShown.load();
+            r.run (noise);
+            const float later = r.p.crossLowShown.load();
+            r.set ("follow", 0.0f);
+            r.run (noise);
+            const float back = r.p.crossLowShown.load();
+            ok = ok && std::abs (std::log2 (held * 1.41421f / 1200.0f)) < 0.2f && std::abs (std::log2 (later / held)) < 0.05f && std::abs (back - 200.0f) < 0.5f;
+            text << " octave ; pic a 1200 Hz : coupure " << num (held, 0) << " Hz, gardee sans pic " << num (later, 0) << " Hz, suiveur eteint " << num (back, 0) << " Hz";
+        }
+        t.check (ok, "V2 suiveur sans pic net, deplacement :" + text);
+    }
+
+    // 21. Un projet de la V1 ouvert dans la V2 : les fonctions de la V2 sont éteintes, même si elles étaient allumées avant
+    {
+        Rig v1, r;
+        juce::MemoryBlock mb;
+        v1.p.getStateInformation (mb);
+        auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize());
+        for (auto* e = xml->getFirstChildElement(); e != nullptr;)
+        {
+            auto* next = e->getNextElement();
+            const auto id = e->getStringAttribute ("id");
+            if (id.startsWith ("pump") || id == "follow")
+                xml->removeChildElement (e, true);
+            e = next;
+        }
+        juce::AudioProcessor::copyXmlToBinary (*xml, mb);
+        r.set ("follow", 1.0f);
+        r.set ("pumprate", 4.0f);
+        r.p.setStateInformation (mb.getData(), (int) mb.getSize());
+        t.check (r.get ("follow") == 0.0f && r.get ("pumprate") == 2.0f, "projet V1 dans la V2 : suiveur eteint, pompe a 1/4");
     }
 
     std::cout << (t.failures == 0 ? juce::String ("Tous les tests passent") : juce::String (t.failures) + " ECHECS") << "\n";

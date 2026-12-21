@@ -22,7 +22,8 @@ const std::vector<const char*>& presetIds()
         "lotrig", "lothresh", "loratio", "loattack", "lorelease", "losync", "lomax", "logain", "losolo", "lobypass",
         "midtrig", "midthresh", "midratio", "midattack", "midrelease", "midsync", "midmax", "midgain", "midsolo", "midbypass",
         "hitrig", "hithresh", "hiratio", "hiattack", "hirelease", "hisync", "himax", "higain", "hisolo", "hibypass",
-        "x1", "x2", "sclow", "schigh", "mix"
+        "x1", "x2", "sclow", "schigh", "mix",
+        "pumprate", "pumpx1", "pumpy1", "pumpx2", "pumpy2", "pumpx3", "pumpy3", "pumpx4", "pumpy4", "follow"
     };
     return ids;
 }
@@ -38,9 +39,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout EtauAudioProcessor::createPa
     {
         auto id = [b] (const char* n) { return bandParam (b, n); };
         auto name = [b] (const char* n) { return juce::String (bandNames[b]) + " " + n; };
-        // Les trois dernières places sont réservées à la V2 : la position de SIDECHAIN dans la liste ne
-        // bougera donc pas, et l'automation faite avec la V1 restera juste.
-        addChoice (layout, id ("trig"), name ("Declencheur"), { "BANDE", "SIDECHAIN", "RESERVE 1", "RESERVE 2", "RESERVE 3" }, 0);
+        addChoice (layout, id ("trig"), name ("Declencheur"), { "BANDE", "SIDECHAIN", "SIDECHAIN G", "SIDECHAIN D", "POMPE" }, 0);
         addDb (layout, id ("thresh"), name ("Seuil"), -60.0f, 0.0f, -20.0f);
         add (layout, id ("ratio"), name ("Ratio"), skewed (1.0f, 20.0f, 4.0f), 2.0f, [] (float v) { return juce::String (v, v < 10.0f ? 1 : 0) + ":1"; },
              [] (const juce::String& t) { return numberIn (t.upToFirstOccurrenceOf (":", false, false)); });
@@ -60,6 +59,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout EtauAudioProcessor::createPa
     addDb (layout, "output", "Sortie", -24.0f, 12.0f, 0.0f);
     addBool (layout, "bypass", "Bypass volume egal", false);
     addBool (layout, "diff", "Difference", false);
+    addChoice (layout, "pumprate", "Pompe vitesse", { "1/16", "1/8", "1/4", "1/2", "1/1" }, etau::PumpCurve::defaultRate);
+    for (int k = 0; k < etau::PumpCurve::numPoints; ++k)
+    {
+        const auto n = juce::String (k + 1);
+        addPercent (layout, "pumpx" + n, "Pompe point " + n + " position", etau::PumpCurve::defaults[(size_t) k].x);
+        addPercent (layout, "pumpy" + n, "Pompe point " + n + " profondeur", etau::PumpCurve::defaults[(size_t) k].y);
+    }
+    addBool (layout, "follow", "Suiveur 303", false);
     return layout;
 }
 
@@ -126,6 +133,13 @@ EtauAudioProcessor::EtauAudioProcessor()
     outputParam = apvts.getRawParameterValue ("output");
     bypassParam = apvts.getRawParameterValue ("bypass");
     diffParam = apvts.getRawParameterValue ("diff");
+    pumpRate = apvts.getRawParameterValue ("pumprate");
+    followParam = apvts.getRawParameterValue ("follow");
+    for (int k = 0; k < etau::PumpCurve::numPoints; ++k)
+    {
+        pumpX[(size_t) k] = apvts.getRawParameterValue ("pumpx" + juce::String (k + 1));
+        pumpY[(size_t) k] = apvts.getRawParameterValue ("pumpy" + juce::String (k + 1));
+    }
     startTimerHz (10);
 }
 
@@ -150,7 +164,25 @@ bool EtauAudioProcessor::anySolo() const noexcept
 bool EtauAudioProcessor::bandWaitsForSidechain (int band) const noexcept
 {
     const auto& b = bands[(size_t) band];
-    return b.bypass->load() < 0.5f && (int) b.trigger->load() == trigSidechain;
+    const int t = triggerOf (band);
+    return b.bypass->load() < 0.5f && t >= trigSidechain && t <= trigSideRight;
+}
+
+bool EtauAudioProcessor::bandMissesSidechain (int band) const noexcept
+{
+    if (! bandWaitsForSidechain (band))
+        return false;
+    const int t = triggerOf (band);
+    return t == trigSidechain ? sidechainSilent.load() : sideSilent[t == trigSideLeft ? 0 : 1].load();
+}
+
+etau::PumpCurve EtauAudioProcessor::readPumpCurve() const noexcept
+{
+    etau::PumpCurve c;
+    for (size_t k = 0; k < c.points.size(); ++k)
+        c.points[k] = { pumpX[k]->load(), pumpY[k]->load() };
+    c.sort();
+    return c;
 }
 
 void EtauAudioProcessor::prepareToPlay (double sr, int)
@@ -169,15 +201,19 @@ void EtauAudioProcessor::prepareToPlay (double sr, int)
         b.comp.prepare (sr);
         for (auto* s : { &b.thresholdS, &b.ratioS, &b.maxS, &b.gainS })
             s->reset (sr, 0.02);
-        for (auto* s : { &b.activeS, &b.audibleS, &b.fromSidechain })
+        for (auto* s : { &b.activeS, &b.audibleS })
             s->reset (sr, 0.01);
+        for (int t = 0; t < numTriggers; ++t)
+        {
+            b.source[(size_t) t].reset (sr, 0.01);
+            b.source[(size_t) t].setCurrentAndTargetValue ((int) b.trigger->load() == t ? 1.0f : 0.0f);
+        }
         b.thresholdS.setCurrentAndTargetValue (b.threshold->load());
         b.ratioS.setCurrentAndTargetValue (b.ratio->load());
         b.maxS.setCurrentAndTargetValue (b.maxReduction->load());
         b.gainS.setCurrentAndTargetValue (b.gain->load());
         b.activeS.setCurrentAndTargetValue (b.bypass->load() > 0.5f ? 0.0f : 1.0f);
         b.audibleS.setCurrentAndTargetValue (! solo || b.solo->load() > 0.5f ? 1.0f : 0.0f);
-        b.fromSidechain.setCurrentAndTargetValue ((int) b.trigger->load() == trigSidechain ? 1.0f : 0.0f);
     }
     mixS.reset (sr, 0.03);
     mixS.setCurrentAndTargetValue (mixParam->load());
@@ -188,6 +224,16 @@ void EtauAudioProcessor::prepareToPlay (double sr, int)
     autoThreshold.prepare (sr);
     scSilentSamples = (int) (10.0 * sr);
     sidechainSilent.store (true);
+    for (size_t c = 0; c < 2; ++c)
+    {
+        sideSilentSamples[c] = scSilentSamples;
+        sideSilent[c].store (true);
+    }
+    pumpCoef = 1.0f - ravie::dsp::smoothingCoef (0.003, sr);
+    pumpPhaseShown.store (-1.0f);
+    follower.prepare (sr);
+    followCoef = 1.0f - ravie::dsp::smoothingCoef (0.03, sr / controlStep);
+    following = peakFound = false;
     resetAudio();
 }
 
@@ -201,6 +247,8 @@ void EtauAudioProcessor::resetAudio()
         scHighpass[(size_t) c].reset();
         scLowpass[(size_t) c].reset();
     }
+    follower.reset();
+    pumpLevel = 0.0f;
     compare.prepare (sampleRate, bypassParam->load() > 0.5f, diffParam->load() > 0.5f);
 }
 
@@ -226,15 +274,21 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             sc[1] = scBus.getReadPointer (scBus.getNumChannels() > 1 ? 1 : 0);
         }
     }
-    float scPeak = 0.0f;
+    float scPeak = 0.0f, sidePeak[2] = {};
     if (sc[0] != nullptr)
-        for (const float* p : sc)
+        for (size_t c = 0; c < 2; ++c)
         {
-            const auto r = juce::FloatVectorOperations::findMinAndMax (p, n);
-            scPeak = juce::jmax (scPeak, -r.getStart(), r.getEnd());
+            const auto r = juce::FloatVectorOperations::findMinAndMax (sc[c], n);
+            sidePeak[c] = juce::jmax (-r.getStart(), r.getEnd());
+            scPeak = juce::jmax (scPeak, sidePeak[c]);
         }
     scSilentSamples = scPeak > 1.0e-4f ? 0 : juce::jmin (scSilentSamples + n, (int) (10.0 * sampleRate));
     sidechainSilent.store (scSilentSamples > (int) (2.0 * sampleRate), std::memory_order_relaxed); // les silences entre deux phrases ne comptent pas
+    for (size_t c = 0; c < 2; ++c)
+    {
+        sideSilentSamples[c] = sidePeak[c] > 1.0e-4f ? 0 : juce::jmin (sideSilentSamples[c] + n, (int) (10.0 * sampleRate));
+        sideSilent[c].store (sideSilentSamples[c] > (int) (2.0 * sampleRate), std::memory_order_relaxed);
+    }
     sidechainMeter.push (scPeak, n);
 
     // --- Réglages du bloc ---
@@ -252,8 +306,25 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         b.gainS.setTargetValue (b.gain->load());
         b.activeS.setTargetValue (b.bypass->load() > 0.5f ? 0.0f : 1.0f);
         b.audibleS.setTargetValue (! solo || b.solo->load() > 0.5f ? 1.0f : 0.0f);
-        b.fromSidechain.setTargetValue ((int) b.trigger->load() == trigSidechain ? 1.0f : 0.0f);
+        for (int t = 0; t < numTriggers; ++t)
+            b.source[(size_t) t].setTargetValue ((int) b.trigger->load() == t ? 1.0f : 0.0f);
     }
+
+    // --- Pompe interne : la position vient d'Ableton à chaque bloc, elle ne peut donc pas dériver ---
+    const auto pump = readPumpCurve();
+    const int rate = juce::jlimit (0, etau::PumpCurve::numRates - 1, (int) pumpRate->load());
+    double pumpPhase = etau::PumpCurve::phaseAt (host.ppq, rate);
+    const double pumpStep = host.bpm / 60.0 / sampleRate / etau::PumpCurve::beats[rate];
+    pumpPhaseShown.store (host.playing ? (float) pumpPhase : -1.0f, std::memory_order_relaxed);
+
+    // --- Suiveur 303 ---
+    const bool follow = followParam->load() > 0.5f;
+    if (follow && ! following) // il part de la position réglée, et n'en bouge que s'il trouve un pic
+    {
+        follower.reset();
+        peakFound = false;
+    }
+    following = follow;
     mixS.setTargetValue (mixParam->load());
     outS.setTargetValue (dbToGain (outputParam->load()));
     const bool diff = diffParam->load() > 0.5f;
@@ -279,8 +350,18 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     {
         if (i % controlStep == 0)
         {
-            glide (x1Log, x1Target);
-            glide (x2Log, x2Target);
+            if (follow)
+                peakFound = follower.findPeak (peakLog) || peakFound;
+            if (follow && peakFound) // une octave autour du pic
+            {
+                x1Log += (peakLog - 0.5f - x1Log) * followCoef;
+                x2Log += (peakLog + 0.5f - x2Log) * followCoef;
+            }
+            else
+            {
+                glide (x1Log, x1Target);
+                glide (x2Log, x2Target);
+            }
             splitter.setFrequencies (std::exp2 (x1Log), std::exp2 (x2Log));
             glide (listenLowLog, scLowTarget);
             glide (listenHighLog, scHighTarget);
@@ -292,11 +373,13 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         }
 
         const float inL = io[0][i], inR = numCh > 1 ? io[1][i] : inL;
+        if (follow)
+            follower.push (0.5f * (inL + inR));
         const auto left = splitter.process (0, inL);
         const auto right = numCh > 1 ? splitter.process (1, inR) : left;
 
         // Niveau du sidechain, limité à la zone d'Écoute
-        float scLevel = 0.0f;
+        float scLevel = 0.0f, sideLevel[2] = {};
         if (sc[0] != nullptr)
             for (int c = 0; c < 2; ++c)
             {
@@ -304,8 +387,15 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 const float hp = scHighpass[(size_t) c].process (s).high; // les filtres tournent toujours : pas de saut quand on les active
                 s = useScLow ? hp : s;
                 const float lp = scLowpass[(size_t) c].process (s).low;
-                scLevel = juce::jmax (scLevel, std::abs (useScHigh ? lp : s));
+                sideLevel[c] = std::abs (useScHigh ? lp : s);
+                scLevel = juce::jmax (scLevel, sideLevel[c]);
             }
+
+        // Le lissage de 3 ms arrondit seulement le retour au début de la courbe et l'arrêt de la lecture
+        pumpLevel += ((host.playing ? pump.at ((float) pumpPhase) : 0.0f) - pumpLevel) * pumpCoef;
+        pumpPhase += pumpStep;
+        if (pumpPhase >= 1.0)
+            pumpPhase -= 1.0;
 
         float alignedL = 0.0f, alignedR = 0.0f, wetL = 0.0f, wetR = 0.0f;
         std::array<float, numBands> heard {};
@@ -315,14 +405,21 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             const float l = left[(size_t) b], r = right[(size_t) b];
             const float ownLevel = juce::jmax (std::abs (l), std::abs (r));
             const float threshold = band.thresholdS.getNextValue(), ratio = band.ratioS.getNextValue(), maxRed = band.maxS.getNextValue();
-            const float w = band.fromSidechain.getNextValue();
-            float target = 0.0f;
-            if (w < 1.0f)
-                target += (1.0f - w) * ravie::dsp::Compressor::staticReduction (gainToDb (ownLevel), threshold, ratio, maxRed);
-            if (w > 0.0f)
-                target += w * ravie::dsp::Compressor::staticReduction (gainToDb (scLevel), threshold, ratio, maxRed);
+            const float levels[] = { ownLevel, scLevel, sideLevel[0], sideLevel[1] }; // dans l'ordre de Trigger
+            float target = 0.0f, listened = 0.0f;
+            for (int t = trigBand; t <= trigSideRight; ++t)
+            {
+                const float w = band.source[(size_t) t].getNextValue();
+                if (w > 0.0f)
+                    target += w * ravie::dsp::Compressor::staticReduction (gainToDb (levels[t]), threshold, ratio, maxRed);
+                if (w > 0.5f)
+                    listened = levels[t];
+            }
+            const float pumpPart = band.source[trigPump].getNextValue();
             const float active = band.activeS.getNextValue();
-            const float reduction = band.comp.process (target) * active;
+            float reduction = band.comp.process (target) * active;
+            if (pumpPart > 0.0f) // la courbe est déjà un mouvement : ni attaque ni retour
+                reduction = juce::jmin (maxRed, reduction + pumpPart * pumpLevel * maxRed * active);
             const float gain = dbToGain (band.gainS.getNextValue() * active - reduction);
             const float audible = band.audibleS.getNextValue();
             alignedL += l * audible;
@@ -330,7 +427,7 @@ void EtauAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             wetL += l * gain * audible;
             wetR += r * gain * audible;
             blockReduction[(size_t) b] = juce::jmax (blockReduction[(size_t) b], reduction);
-            heard[(size_t) b] = active > 0.5f ? (w > 0.5f ? scLevel : ownLevel) : 0.0f;
+            heard[(size_t) b] = active > 0.5f ? listened : 0.0f;
         }
         if (learning)
             autoThreshold.listen (heard);
@@ -371,7 +468,7 @@ bool EtauAudioProcessor::applyAutoThresholdIfReady()
     for (int b = 0; b < numBands; ++b)
     {
         const auto& band = bands[(size_t) b];
-        if (band.bypass->load() > 0.5f)
+        if (band.bypass->load() > 0.5f || triggerOf (b) == trigPump) // la pompe n'a pas de seuil
             continue;
         const int sync = juce::jlimit (0, 4, (int) band.sync->load());
         const float releaseMs = sync == 0 ? band.release->load() : (float) (noteBeats[sync] * 60000.0 / lastBpm.load());

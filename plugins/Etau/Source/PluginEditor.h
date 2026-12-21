@@ -57,6 +57,29 @@ private:
     juce::ParameterAttachment attachment;
 };
 
+/** La courbe de la pompe : quatre points à déplacer, et la position du morceau en direct. */
+class PumpEditor : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit PumpEditor (EtauAudioProcessor& p);
+    ~PumpEditor() override { stopTimer(); }
+    void paint (juce::Graphics&) override;
+    void mouseDown (const juce::MouseEvent&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+    void mouseDoubleClick (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override { repaint(); }
+    juce::Rectangle<float> plot() const { return getLocalBounds().toFloat().withTrimmedTop (18.0f).reduced (7.0f); }
+    juce::Point<float> toScreen (etau::PumpCurve::Point p) const;
+    int pointAt (juce::Point<float> pos) const;
+    juce::RangedAudioParameter* param (char axis, int k) const { return processor.apvts.getParameter ("pump" + juce::String::charToString ((juce::juce_wchar) axis) + juce::String (k + 1)); }
+
+    EtauAudioProcessor& processor;
+    int dragging = -1;
+};
+
 class EtauAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -72,7 +95,8 @@ private:
     {
         std::unique_ptr<TriggerSelector> trigger;
         std::array<ravie::ui::Knob, 6> knobs; // seuil ratio max / attaque retour gain
-        ravie::ui::Choice sync;
+        ravie::ui::Choice sync, pumpRate; // à la même place : la vitesse remplace RETOUR SUR quand la bande est en POMPE
+        std::unique_ptr<PumpEditor> pump;
         ravie::ui::Toggle solo, bypass;
         juce::Rectangle<int> panel;
     };
@@ -80,7 +104,7 @@ private:
     EtauAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
     ravie::ui::FactoryPresetPicker presetPicker;
-    ravie::ui::Toggle bypassToggle, diffToggle;
+    ravie::ui::Toggle bypassToggle, diffToggle, followToggle;
     juce::TextButton autoButton;
     EtauDisplay display;
     std::array<BandColumn, EtauAudioProcessor::numBands> columns;
