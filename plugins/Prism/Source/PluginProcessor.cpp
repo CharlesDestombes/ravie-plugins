@@ -1480,6 +1480,10 @@ void PrismAudioProcessor::run()
         // Avant que les numéros des sous-dossiers ne bougent : le sous-dossier de chaque look, par son nom
         if (! lookFolderNamesFromState)
             rememberLookFolderNames();
+        // Les noms des sous-dossiers sont connus tout de suite (menu SOUS-DOSSIER rempli pendant la lecture des clips,
+        // qui peut durer plusieurs minutes) ; les looks retrouvent leur sous-dossier dès maintenant
+        imageFolders = folderNames;
+        remapLookFolders();
     }
     // Une même image garde son décodage ; seul son numéro de sous-dossier peut changer (sous-dossier ajouté)
     auto withFolder = [] (std::shared_ptr<const PrismImage> e, int folderIndex) -> std::shared_ptr<const PrismImage>

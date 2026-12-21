@@ -911,7 +911,10 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     changeChoice.attach (*this, s, "imgchange", "CHANGEMENT"_fr);
     fitChoice.attach (*this, s, "imgfit", "CADRAGE"_fr);
     imageChoice.attach (*this, s, "image", "AFFICHAGE"_fr);
-    folderChoice.attach (*this, s, "imgfolder", "SOUS-DOSSIER");
+    // SOUS-DOSSIER : pas attaché au paramètre (le menu ne liste que les sous-dossiers trouvés), voir refreshFolderChoice
+    addAndMakeVisible (folderChoice.box);
+    ravie::ui::styleLabel (folderChoice.label, "SOUS-DOSSIER", juce::Justification::centredLeft);
+    addAndMakeVisible (folderChoice.label);
     folderChoice.box.setTooltip ("Sous-dossier d'images et de clips de ce look (PAYSAGES, DESSINS ANIMÉS...), rangés dans le dossier choisi. "
                                  "TOUS : tout le dossier. Tout est chargé au départ : changer de look est instantané. "
                                  "Mémorisé dans chaque look, retrouvé par son nom même si d'autres sous-dossiers sont ajoutés."_fr);
@@ -1296,22 +1299,41 @@ void PrismAudioProcessorEditor::chooseVideoFile()
 
 void PrismAudioProcessorEditor::refreshFolderChoice()
 {
-    // Les numéros 1 à 16 du paramètre prennent le nom des sous-dossiers chargés (par ordre alphabétique)
+    // Menu : TOUS puis le nom de chaque sous-dossier trouvé (pas de lignes vides). Il n'est pas attaché au paramètre
+    // (un menu attaché doit avoir autant de lignes que le paramètre a de valeurs) : on le suit à la main.
     const auto names = processor.getImageFolders();
-    if (folderChoiceFilled && names == shownFolderNames)
-        return;
-    folderChoiceFilled = true;
-    shownFolderNames = names;
+    auto* param = processor.apvts.getParameter ("imgfolder");
+    const int selected = juce::roundToInt (param->convertFrom0to1 (param->getValue()));
     auto& box = folderChoice.box;
-    const int selected = juce::roundToInt (processor.apvts.getRawParameterValue ("imgfolder")->load());
-    box.clear (juce::dontSendNotification);
-    box.addItem ("TOUS", 1);
-    for (int i = 1; i <= PrismAudioProcessor::maxImageFolders; ++i)
+    if (! folderChoiceFilled || names != shownFolderNames)
     {
-        box.addItem (i <= names.size() ? names[i - 1].toUpperCase() : juce::String (i) + " (VIDE)", i + 1);
-        box.setItemEnabled (i + 1, i <= names.size());
+        folderChoiceFilled = true;
+        shownFolderNames = names;
+        box.clear (juce::dontSendNotification);
+        box.addItem ("TOUS", 1);
+        for (int i = 1; i <= names.size(); ++i)
+            box.addItem (names[i - 1].toUpperCase(), i + 1);
+        box.setTextWhenNothingSelected (names.isEmpty() ? "TOUS" : "?");
+        box.onChange = [this]
+        {
+            const int id = folderChoice.box.getSelectedId();
+            if (id <= 0)
+                return;
+            auto* p = processor.apvts.getParameter ("imgfolder");
+            p->beginChangeGesture();
+            p->setValueNotifyingHost (p->convertTo0to1 ((float) (id - 1)));
+            p->endChangeGesture();
+        };
     }
-    box.setSelectedItemIndex (juce::jlimit (0, PrismAudioProcessor::maxImageFolders, selected), juce::dontSendNotification);
+    // Réglage choisi ailleurs (automation, session) ou sous-dossier pas (encore) trouvé : affiché tel quel
+    if (selected > names.size())
+    {
+        const auto text = juce::String (selected) + " (ABSENT)";
+        if (box.getText() != text)
+            box.setText (text, juce::dontSendNotification);
+    }
+    else if (box.getSelectedId() != selected + 1)
+        box.setSelectedId (selected + 1, juce::dontSendNotification);
 }
 
 void PrismAudioProcessorEditor::updateVideoPanel()
