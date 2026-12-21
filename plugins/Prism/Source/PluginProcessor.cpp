@@ -1282,8 +1282,182 @@ juce::Image PrismClip::decode (int index) const
     return juce::JPEGImageFormat().decodeImage (in);
 }
 
+//==============================================================================
+// Cache disque des clips : fichier « clé.prismclip » = en-tête, puis les images JPEG déjà réduites.
+// La clé dépend du chemin, de la taille, de la date du fichier et des réglages de lecture : un clip
+// modifié (ou des réglages changés dans une nouvelle version) est simplement relu et réécrit.
+namespace
+{
+constexpr juce::uint32 clipCacheMagic = 0x43435250; // "PRCC"
+constexpr int clipCacheVersion = 1;
+}
+
+juce::File& PrismAudioProcessor::clipCacheFolderOverride()
+{
+    static juce::File folder;
+    return folder;
+}
+
+juce::File PrismAudioProcessor::clipCacheFolder()
+{
+    if (clipCacheFolderOverride() != juce::File())
+        return clipCacheFolderOverride();
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("RAVIE").getChildFile ("Prism").getChildFile ("Clips");
+}
+
+juce::File PrismAudioProcessor::clipCacheFile (const juce::File& video)
+{
+    juce::String key;
+    key << video.getFullPathName() << "|" << video.getSize() << "|" << video.getLastModificationTime().toMilliseconds() << "|" << maxClipSide << "|"
+        << maxClipFps << "|" << maxClipSeconds << "|" << clipCacheVersion;
+    return clipCacheFolder().getChildFile (juce::String::toHexString (key.hashCode64()) + ".prismclip");
+}
+
+std::shared_ptr<PrismClip> PrismAudioProcessor::readClipCache (const juce::File& video, size_t budget, bool& cutByBudget) const
+{
+    cutByBudget = false;
+    const auto file = clipCacheFile (video);
+    if (! file.existsAsFile())
+        return nullptr;
+    juce::FileInputStream in (file);
+    if (! in.openedOk() || (juce::uint32) in.readInt() != clipCacheMagic || in.readInt() != clipCacheVersion)
+        return nullptr;
+    auto clip = std::make_shared<PrismClip>();
+    clip->fps = in.readDouble();
+    clip->truncated = in.readBool();
+    const int numUnique = in.readInt(), numFrames = in.readInt();
+    if (! (clip->fps > 0.0) || numUnique <= 0 || numFrames < numUnique || numFrames > 100000)
+        return nullptr;
+    std::vector<int> refs ((size_t) numFrames);
+    for (auto& r : refs)
+    {
+        r = in.readInt();
+        if (r < 0 || r >= numUnique)
+            return nullptr;
+    }
+    // Comme à la première lecture : au-delà du budget mémoire des clips, le clip est coupé plus court
+    std::vector<std::shared_ptr<const juce::MemoryBlock>> unique;
+    size_t used = 0;
+    for (int i = 0; i < numUnique; ++i)
+    {
+        const int size = in.readInt();
+        if (size <= 0 || size > 16 * 1024 * 1024 || in.isExhausted())
+            return nullptr;
+        auto block = std::make_shared<juce::MemoryBlock> ((size_t) size);
+        if (in.read (block->getData(), size) != size)
+            return nullptr;
+        used += (size_t) size;
+        unique.push_back (std::move (block));
+        if (used >= budget)
+        {
+            cutByBudget = true;
+            break;
+        }
+    }
+    for (const int r : refs)
+    {
+        if (r >= (int) unique.size())
+            break;
+        clip->frames.push_back (unique[(size_t) r]);
+    }
+    if (cutByBudget)
+        clip->truncated = true;
+    file.setLastModificationTime (juce::Time::getCurrentTime()); // gardé en priorité au nettoyage
+    return clip->frames.empty() ? nullptr : clip;
+}
+
+void PrismAudioProcessor::writeClipCache (const juce::File& video, const PrismClip& clip)
+{
+    const auto folder = clipCacheFolder();
+    if (! folder.createDirectory())
+        return;
+    // Images uniques (une image répétée n'est écrite qu'une fois) et, pour chaque instant, l'image à montrer
+    std::vector<const juce::MemoryBlock*> unique;
+    std::vector<int> refs;
+    for (const auto& f : clip.frames)
+    {
+        if (unique.empty() || unique.back() != f.get())
+            unique.push_back (f.get());
+        refs.push_back ((int) unique.size() - 1);
+    }
+    const auto file = clipCacheFile (video);
+    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + "-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()) + ".tmp");
+    {
+        juce::FileOutputStream out (temp);
+        if (! out.openedOk())
+            return;
+        out.writeInt ((int) clipCacheMagic);
+        out.writeInt (clipCacheVersion);
+        out.writeDouble (clip.fps);
+        out.writeBool (clip.truncated);
+        out.writeInt ((int) unique.size());
+        out.writeInt ((int) refs.size());
+        for (const int r : refs)
+            out.writeInt (r);
+        for (const auto* b : unique)
+        {
+            out.writeInt ((int) b->getSize());
+            out.write (b->getData(), b->getSize());
+        }
+        out.flush();
+        if (out.getStatus().failed())
+        {
+            temp.deleteFile();
+            return; // disque plein... : pas de cache, rien de grave
+        }
+    }
+    if (! temp.moveFileTo (file))
+    {
+        temp.deleteFile();
+        return;
+    }
+    // Nettoyage : au-delà de 4 Go, les clips servis il y a le plus longtemps sont effacés
+    auto cached = folder.findChildFiles (juce::File::findFiles, false, "*.prismclip");
+    juce::int64 total = 0;
+    for (const auto& c : cached)
+        total += c.getSize();
+    if (total <= maxClipCacheBytes)
+        return;
+    std::sort (cached.begin(), cached.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() < b.getLastModificationTime(); });
+    for (const auto& c : cached)
+    {
+        if (total <= maxClipCacheBytes)
+            break;
+        if (c == file)
+            continue;
+        total -= c.getSize();
+        c.deleteFile();
+    }
+}
+
 std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File& f, size_t& budget)
 {
+    auto makeEntry = [&f] (std::shared_ptr<PrismClip> clip, const juce::Image& first)
+    {
+        auto entry = std::make_shared<PrismImage>();
+        entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+        entry->name = f.getFileNameWithoutExtension();
+        entry->image = first;
+        const double tk = 160.0 / juce::jmax (first.getWidth(), first.getHeight());
+        entry->thumbnail = first.rescaled (juce::jmax (1, juce::roundToInt (first.getWidth() * tk)), juce::jmax (1, juce::roundToInt (first.getHeight() * tk)),
+                                           juce::Graphics::mediumResamplingQuality);
+        entry->clip = std::move (clip);
+        return entry;
+    };
+    // Déjà lu lors d'un démarrage précédent : relu depuis le cache disque
+    bool cutByBudget = false;
+    if (auto cached = readClipCache (f, budget, cutByBudget))
+    {
+        const auto first = cached->decode (0);
+        if (first.isValid())
+        {
+            budget -= juce::jmin (budget, cached->bytes());
+            loadingPercent.store (100);
+            clipsFromCache.fetch_add (1);
+            return makeEntry (std::move (cached), first.convertedToFormat (juce::Image::ARGB));
+        }
+    }
+
     auto clip = std::make_shared<PrismClip>();
     juce::Image first;
     juce::JPEGImageFormat jpeg;
@@ -1291,6 +1465,7 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
     double keepEvery = 1.0 / maxClipFps;
     int next = 0; // prochaine image gardée (instant next / fps)
     size_t used = 0;
+    bool budgetCut = false; // coupé faute de mémoire : pas mis en cache (il serait relu coupé)
 
     prism::video::DecodeSettings settings;
     settings.path = f.getFullPathName().toStdString();
@@ -1337,6 +1512,7 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
             if ((double) next * keepEvery >= maxClipSeconds || used >= budget)
             {
                 clip->truncated = true;
+                budgetCut = used >= budget && (double) next * keepEvery < maxClipSeconds;
                 return false;
             }
             return true;
@@ -1348,15 +1524,10 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
         return nullptr;
     }
     budget -= juce::jmin (budget, used);
-    auto entry = std::make_shared<PrismImage>();
-    entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
-    entry->name = f.getFileNameWithoutExtension();
-    entry->image = first;
-    const double tk = 160.0 / juce::jmax (first.getWidth(), first.getHeight());
-    entry->thumbnail = first.rescaled (juce::jmax (1, juce::roundToInt (first.getWidth() * tk)), juce::jmax (1, juce::roundToInt (first.getHeight() * tk)),
-                                       juce::Graphics::mediumResamplingQuality);
-    entry->clip = std::move (clip);
-    return entry;
+    clipsDecoded.fetch_add (1);
+    if (! budgetCut && ! threadShouldExit())
+        writeClipCache (f, *clip);
+    return makeEntry (std::move (clip), first);
 }
 
 std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f, size_t& budget)

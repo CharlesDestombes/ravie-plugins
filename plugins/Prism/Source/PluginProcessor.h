@@ -591,6 +591,18 @@ private:
     std::atomic<float>* bankParam = nullptr;
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
     std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
+public:
+    /** Cache disque des clips déjà lus (images JPEG gardées) : au démarrage suivant, un clip se relit en
+        une fraction de seconde au lieu d'être redécodé. Dossier de l'utilisateur (RAVIE/Prism/Clips), 4 Go au plus. */
+    static juce::File clipCacheFolder();
+    static juce::File& clipCacheFolderOverride(); // tests : autre dossier (vide = dossier normal)
+    static constexpr juce::int64 maxClipCacheBytes = (juce::int64) 4 * 1024 * 1024 * 1024;
+    std::atomic<int> clipsFromCache { 0 }, clipsDecoded { 0 }; // compteurs (tests, affichage)
+    std::shared_ptr<PrismImage> loadClipFileForTest (const juce::File& f, size_t& budget) { return loadClipFile (f, budget); }
+private:
+    static juce::File clipCacheFile (const juce::File& video);
+    std::shared_ptr<PrismClip> readClipCache (const juce::File& video, size_t budget, bool& cutByBudget) const;
+    static void writeClipCache (const juce::File& video, const PrismClip& clip);
 
     // Caméra
     struct CameraTimer : juce::Timer

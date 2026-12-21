@@ -480,6 +480,9 @@ int main (int argc, char* argv[])
         std::cout << what << (ok ? "  OK" : "  ECHEC") << "\n";
     };
 
+    // Cache disque des clips : un dossier propre aux tests, vidé à chaque lancement (le 1er chargement décode vraiment)
+    PrismAudioProcessor::clipCacheFolderOverride() = outDir.getChildFile ("clip-cache");
+    PrismAudioProcessor::clipCacheFolderOverride().deleteRecursively();
     PrismAudioProcessor proc;
     FakePlayHead head;
     proc.setPlayHead (&head);
@@ -3332,6 +3335,43 @@ int main (int argc, char* argv[])
         check (clipProc.getImages().size() == 2 && clipProc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready,
                "clips : fichier video abime ignore, clip deja lu repris sans le relire");
         clipDir.getChildFile ("03-casse.mp4").deleteFile();
+
+        // Démarrage suivant : le clip est relu depuis le cache disque, identique, sans être redécodé
+        {
+            const auto cacheFiles = PrismAudioProcessor::clipCacheFolder().findChildFiles (juce::File::findFiles, false, "*.prismclip");
+            PrismAudioProcessor again;
+            const double c0 = juce::Time::getMillisecondCounterHiRes();
+            again.setImageFolder (clipDir.getFullPathName());
+            for (int k = 0; k < 1500 && again.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                juce::Thread::sleep (5);
+            const double cachedSeconds = (juce::Time::getMillisecondCounterHiRes() - c0) / 1000.0;
+            const auto items2 = again.getImages();
+            const auto* clip2 = items2.size() == 2 ? items2[0]->clip.get() : nullptr;
+            bool same = clip != nullptr && clip2 != nullptr && clip2->numFrames() == clip->numFrames() && clip2->fps == clip->fps
+                        && clip2->bytes() == clip->bytes() && items2[0]->thumbnail.getWidth() == 160;
+            for (int i = 0; same && i < clip->numFrames(); i += 7)
+                same = clip2->frames[(size_t) i]->matches (clip->frames[(size_t) i]->getData(), clip->frames[(size_t) i]->getSize());
+            check (cacheFiles.size() == 1 && again.clipsFromCache.load() == 1 && again.clipsDecoded.load() == 0 && same && cachedSeconds < loadSeconds,
+                   "clips : 2e demarrage relu depuis le cache disque en " + juce::String (cachedSeconds, 2) + " s (au lieu de "
+                       + juce::String (loadSeconds, 1) + " s), images identiques");
+            // Cache abîmé : ignoré, le clip est redécodé
+            if (! cacheFiles.isEmpty())
+                cacheFiles[0].replaceWithText ("abime");
+            PrismAudioProcessor broken;
+            broken.setImageFolder (clipDir.getFullPathName());
+            for (int k = 0; k < 1500 && broken.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                juce::Thread::sleep (20);
+            check (broken.clipsDecoded.load() == 1 && broken.clipsFromCache.load() == 0 && broken.getImages().size() == 2
+                       && broken.getImages()[0]->clip != nullptr && broken.getImages()[0]->clip->numFrames() == clip->numFrames(),
+                   "clips : fichier de cache abime -> clip relu normalement et cache refait");
+            // Budget mémoire presque épuisé : relu coupé plus court depuis le cache, comme au décodage
+            bool cut = false;
+            size_t small = clip->bytes() / 3;
+            juce::ignoreUnused (cut);
+            auto shortEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), small);
+            check (shortEntry != nullptr && shortEntry->clip->truncated && shortEntry->clip->numFrames() < clip->numFrames() / 2 && small == 0,
+                   "clips : depuis le cache, coupe plus court si la memoire des clips est pleine");
+        }
     }
 
     // Caméra en direct : sans caméra possible (Linux), signalé ; avec une fausse caméra, ouverte, choisie, fermée
