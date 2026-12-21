@@ -613,6 +613,8 @@ BARRE MONITOR (toujours visible en bas)
   ECOUTE SUR      Simulation d'écoute : OFF, TELEPHONE, LAPTOP, ECOUTEURS, VOITURE,
                   BLUETOOTH, SONO CLUB, CUBE (médiums seuls), FAIBLE VOLUME. Ce sont des
                   approximations par filtres, utiles pour repérer les gros problèmes.
+                  Le volume baisse un peu quand tu en choisis une : Verdict garde de la marge
+                  pour que la simulation ne sature pas ta sortie. OFF ne change rien au son.
   SOLO BANDE      N'écoute qu'une bande : SUB 20-60, KICK/BASS 30-80, BASS 60-150,
                   LOW-MID 150-500, MID 500-2K, HI-MID 2-5K, HIGH 5-10K, AIR 10-20K.
                   KICK/BASS 30-80 est idéal pour juger le conflit kick / basse.
