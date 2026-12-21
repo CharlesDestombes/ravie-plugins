@@ -205,6 +205,8 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Grille des temps pour reconnaître le kick : position prévue à la fin du bloc précédent (hôte en
     // lecture, Link, ou tempo détecté calé ; en MANUEL / TAP, grille d'analyse sur le tempo détecté)
     analyzer.setBeatGrid (gridNextPpq, gridNextBpm, gridNextValid);
+    const double leadGridPpq = gridNextPpq, leadGridBpm = gridNextBpm;
+    const bool leadGridValid = gridNextValid;
     const auto kicksBefore = features.kickCount.load (std::memory_order_relaxed);
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
     // Les kicks reconnus aident la détection du tempo à savoir où tombe le temps
@@ -248,8 +250,11 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 captureState.store (captureFinished, std::memory_order_release);
         }
 
+        const int realKicks = (int) (features.kickCount.load (std::memory_order_relaxed) - kicksBefore);
+        const float realStrength = features.kickStrength.load (std::memory_order_relaxed);
         double ppq = 0.0, bpm = 120.0;
         runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        bool fallbackKick = false;
         // Filet de sécurité : la musique joue à plein mais aucun kick n'est reconnu. Plutôt que des
         // lumières figées, chaque temps de l'horloge compte comme un kick (si l'horloge est sûre :
         // tempo à la main, Link, ou tempo détecté calé).
@@ -262,7 +267,9 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             {
                 features.kickStrength.store (0.7f, std::memory_order_relaxed);
                 features.kickCount.fetch_add (1, std::memory_order_release);
+                fallbackKick = true;
             }
+            runKickLead (realKicks, realStrength, fallbackKick, fallback, leadGridPpq, leadGridBpm, leadGridValid, ppq, bpm, n);
         }
         lastBlockMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
         host.playing = true;
@@ -307,6 +314,105 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Appli autonome : on écoute la table de mixage sans rien renvoyer vers les enceintes
     if (isLive())
         buffer.clear();
+}
+
+//==============================================================================
+// AVANCE IMAGE / AVANCE LUMIÈRES. Un kick n'est vu qu'après coup : le son arrive par paquets de la carte son,
+// la reconnaissance attend ~12 ms, puis l'image passe par la carte graphique et le vidéoprojecteur. Quand le
+// kick tombe pile sur les temps depuis 4 temps, on sait quand viendra le suivant : on le montre en avance
+// (de l'avance réglée), et le vrai kick, quand il arrive, n'est pas montré une deuxième fois. Si le kick
+// attendu ne vient pas (break), un seul coup de trop, puis on revient à l'écoute. Les kicks hors des temps
+// (roulements, breakbeat) sont montrés dès qu'ils sont reconnus. Avance à 0 : les kicks tels quels.
+void PrismAudioProcessor::runKickLead (int realKicks, float realStrength, bool fallbackKick, bool fallbackOn, double gridPpq0,
+                                       double gridBpm, bool gridValid, double clockPpq0, double clockBpm, int n) noexcept
+{
+    const double sr = juce::jmax (1.0, currentSampleRate.load());
+    const double gridBeatsPerSecond = juce::jlimit (30.0, 300.0, gridBpm) / 60.0;
+    const double gridPpq1 = gridPpq0 + n / sr * gridBeatsPerSecond;
+    const double offset = analyzer.gridOffsetBeats();
+    gridValid = gridValid && gridBpm > 30.0;
+
+    // Le kick reconnu dans ce bloc tombe-t-il sur un temps ? (son début : ~12 ms avant sa reconnaissance)
+    long long realBeat = -(1LL << 40);
+    bool realOnBeat = false;
+    if (realKicks > 0)
+    {
+        leadStrength += 0.3f * (realStrength - leadStrength);
+        if (gridValid)
+        {
+            const double pos = 0.5 * (gridPpq0 + gridPpq1) - 0.012 * gridBeatsPerSecond - offset;
+            const double nearest = std::floor (pos + 0.5);
+            realOnBeat = std::abs (pos - nearest) / gridBeatsPerSecond < 0.07;
+            if (realOnBeat)
+            {
+                realBeat = (long long) nearest;
+                if (realBeat == leadLastBeat + 1)
+                    ++leadStreak;
+                else if (realBeat != leadLastBeat)
+                    leadStreak = 1;
+                leadLastBeat = realBeat;
+            }
+        }
+    }
+    // Plus de grille, grille recalée en arrière, ou un temps passé sans kick : on n'anticipe plus
+    if (! gridValid || (double) leadLastBeat > gridPpq1 + 2.0 || gridPpq1 - offset > (double) leadLastBeat + 1.3)
+        leadStreak = 0;
+    const bool armed = gridValid && leadStreak >= 4;
+
+    auto lead = [&] (KickLead& o, float advanceMs, std::atomic<uint32_t>& count, std::atomic<float>& force)
+    {
+        const int total = realKicks + (fallbackKick ? 1 : 0);
+        if (advanceMs < 1.0f)
+        {
+            o.lastAnticipated = -(1LL << 40);
+            if (total > 0)
+            {
+                force.store (fallbackKick && realKicks == 0 ? 0.7f : realStrength, std::memory_order_relaxed);
+                count.fetch_add ((uint32_t) total, std::memory_order_release);
+            }
+            return;
+        }
+        if ((double) o.lastAnticipated > gridPpq1 + 4.0)
+            o.lastAnticipated = -(1LL << 40); // grille recalée en arrière (TAP, TEMPS 1)
+        int show = 0;
+        float s = 0.0f;
+        // Vrai kick : déjà montré en avance s'il tombe sur le temps anticipé
+        if (realKicks > 0 && ! (realOnBeat && realBeat == o.lastAnticipated))
+        {
+            show += realKicks;
+            s = realStrength;
+        }
+        // Kick attendu sur le prochain temps : montré quand il reste « avance » avant lui
+        const double a = juce::jlimit (0.0f, maxAdvanceMs, advanceMs) / 1000.0 * gridBeatsPerSecond;
+        if (armed)
+        {
+            const double target = std::floor (gridPpq1 + a - offset);
+            if (target > std::floor (gridPpq0 + a - offset) && (long long) target > o.lastAnticipated && (long long) target > leadLastBeat)
+            {
+                ++show;
+                s = juce::jmax (s, leadStrength);
+                o.lastAnticipated = (long long) target;
+            }
+        }
+        // Filet de sécurité (aucun kick reconnu) : les temps de l'horloge, eux aussi en avance
+        if (fallbackOn && realKicks == 0)
+        {
+            const double ca = juce::jlimit (0.0f, maxAdvanceMs, advanceMs) / 60000.0 * juce::jlimit (40.0, 250.0, clockBpm);
+            const double c1 = clockPpq0 + n / sr * clockBpm / 60.0;
+            if (std::floor (c1 + ca) > std::floor (clockPpq0 + ca))
+            {
+                ++show;
+                s = juce::jmax (s, 0.7f);
+            }
+        }
+        if (show > 0)
+        {
+            force.store (s, std::memory_order_relaxed);
+            count.fetch_add ((uint32_t) show, std::memory_order_release);
+        }
+    };
+    lead (leadImage, advanceImageMs.load (std::memory_order_relaxed), imageKickCount, imageKickForce);
+    lead (leadLights, advanceLightsMs.load (std::memory_order_relaxed), lightKickCount, lightKickForce);
 }
 
 //==============================================================================
@@ -1463,6 +1569,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
         state.setProperty ("autolooks", juce::String ((int) autoLooks.load()) + "," + juce::String (autoLooksBars.load()), nullptr);
+        state.setProperty ("avance", juce::String (advanceImageMs.load(), 0) + "," + juce::String (advanceLightsMs.load(), 0), nullptr);
         state.setProperty ("remote", remoteEnabled.load(), nullptr);
         state.setProperty ("spout", spoutOut.load(), nullptr);
         state.setProperty ("remoteport", remotePort.load(), nullptr);
@@ -1518,6 +1625,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (int a = 0; a < numMidiActions; ++a)
             midiActions[(size_t) a].store (a < codes.size() ? codes[a].getIntValue() : 0);
         tempoDetector.minBpm.store (juce::jlimit (60.0, 125.0, (double) state.getProperty ("tempomin", 90.0)));
+        {
+            const auto a = juce::StringArray::fromTokens (state.getProperty ("avance", "0,0").toString(), ",", "");
+            advanceImageMs.store (juce::jlimit (0.0f, maxAdvanceMs, a[0].getFloatValue()));
+            advanceLightsMs.store (juce::jlimit (0.0f, maxAdvanceMs, a[1].getFloatValue()));
+        }
         if (state.hasProperty ("dropcue"))
         {
             const auto d = juce::StringArray::fromTokens (state.getProperty ("dropcue").toString(), ",", "");

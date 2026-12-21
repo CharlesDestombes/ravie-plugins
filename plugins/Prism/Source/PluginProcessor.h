@@ -338,6 +338,19 @@ public:
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
     /** Le tempo détecté est-il calé (assez sûr et suivi par l'horloge) ? */
     std::atomic<bool> detectedLocked { false };
+    // AVANCE IMAGE / AVANCE LUMIÈRES (appli autonome, RÉGLAGES > SON) : le son arrive en retard (carte son,
+    // reconnaissance du kick) et l'image encore plus (carte graphique, vidéoprojecteur). Avec une avance, les
+    // kicks réguliers sur les temps sont montrés en avance d'autant (voir runKickLead) ; à 0 ms, rien ne change.
+    static constexpr float maxAdvanceMs = 200.0f;
+    std::atomic<float> advanceImageMs { 0.0f }, advanceLightsMs { 0.0f };
+    /** Kicks à montrer par les visuels (appli : avec l'avance ; plug-in : les kicks reconnus) et leur force. */
+    uint32_t imageKicks() const noexcept { return isLive() ? imageKickCount.load (std::memory_order_acquire) : features.kickCount.load (std::memory_order_acquire); }
+    float imageKickStrength() const noexcept { return isLive() ? imageKickForce.load (std::memory_order_relaxed) : features.kickStrength.load (std::memory_order_relaxed); }
+    /** Kicks à montrer par les lumières DMX (avec l'avance) et leur force. */
+    std::atomic<uint32_t> lightKickCount { 0 };
+    std::atomic<float> lightKickForce { 0.0f };
+    /** Temps d'avance (en noires) correspondant à une avance en ms, au tempo de l'horloge. */
+    double advanceBeats (float ms) const noexcept { return juce::jlimit (0.0f, maxAdvanceMs, ms) / 60000.0 * liveBpm.load (std::memory_order_relaxed); }
     std::atomic<bool> beatFallback { false }; // filet de sécurité actif : les temps de l'horloge font office de kicks
 
     // Enregistrement de l'entrée pour envoyer un vrai extrait (fil des messages seulement)
@@ -548,6 +561,19 @@ private:
     double captureRate = 48000.0;
     prism::TempoFollower analysisFollower; // MANUEL / TAP : grille du kick sur le tempo détecté
     double analysisPpq = 0.0, analysisBpm = 120.0;
+    // Avance des kicks (voir runKickLead)
+    struct KickLead
+    {
+        long long lastAnticipated = -(1LL << 40); // dernier temps déjà montré en avance
+    };
+    KickLead leadImage, leadLights;
+    long long leadLastBeat = -(1LL << 40); // dernier temps où un kick est vraiment tombé
+    int leadStreak = 0;                     // kicks consécutifs pile sur les temps
+    float leadStrength = 0.7f;
+    std::atomic<uint32_t> imageKickCount { 0 };
+    std::atomic<float> imageKickForce { 0.0f };
+    void runKickLead (int realKicks, float realStrength, bool fallbackKick, bool fallbackOn, double gridPpq0, double gridBpm, bool gridValid,
+                      double clockPpq0, double clockBpm, int n) noexcept;
     // Grille des temps passée à l'analyse du bloc suivant (reconnaissance du kick)
     double gridNextPpq = 0.0, gridNextBpm = 120.0;
     bool gridNextValid = false;

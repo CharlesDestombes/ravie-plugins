@@ -599,6 +599,68 @@ private:
     float peak = 0.0f;
 };
 
+/** AVANCE IMAGE / AVANCE LUMIÈRES : rattrape le retard du son (carte son, reconnaissance du kick) et de
+    l'image (carte graphique, vidéoprojecteur). Voir PrismAudioProcessor::runKickLead. */
+class SyncPanel : public juce::Component
+{
+public:
+    explicit SyncPanel (PrismAudioProcessor& p) : processor (p)
+    {
+        title.setText ("SYNCHRO : AVANCE SUR LE SON"_fr, juce::dontSendNotification);
+        title.setFont (monoFont (11.0f, true));
+        title.setColour (juce::Label::textColourId, colours::text);
+        addAndMakeVisible (title);
+        setup (image, imageLabel, "AVANCE IMAGE"_fr, processor.advanceImageMs);
+        setup (lights, lightsLabel, "AVANCE LUMIÈRES"_fr, processor.advanceLightsMs);
+        help.setText ("Si l'image ou les lumières tombent juste après le kick, monte l'avance par pas de 10 ms jusqu'à ce que "
+                      "le flash tombe pile avec le son dans la salle (pour commencer : image 60 ms, lumières 30 ms). "
+                      "L'avance ne joue que quand le kick tombe pile sur les temps depuis 4 temps ; dans un break, "
+                      "un seul coup de trop au plus. 0 ms = comme avant."_fr,
+                      juce::dontSendNotification);
+        help.setFont (monoFont (11.0f));
+        help.setColour (juce::Label::textColourId, colours::textDim);
+        help.setJustificationType (juce::Justification::topLeft);
+        addAndMakeVisible (help);
+    }
+
+    void resized() override
+    {
+        auto r = getLocalBounds();
+        title.setBounds (r.removeFromTop (20));
+        for (auto [label, slider] : { std::pair<juce::Label*, juce::Slider*> { &imageLabel, &image }, { &lightsLabel, &lights } })
+        {
+            auto row = r.removeFromTop (28);
+            label->setBounds (row.removeFromLeft (150));
+            slider->setBounds (row.removeFromLeft (260).reduced (0, 2));
+            r.removeFromTop (4);
+        }
+        help.setBounds (r);
+    }
+
+private:
+    void setup (juce::Slider& sl, juce::Label& label, const juce::String& name, std::atomic<float>& target)
+    {
+        label.setText (name, juce::dontSendNotification);
+        label.setFont (monoFont (11.0f, true));
+        label.setColour (juce::Label::textColourId, colours::textDim);
+        addAndMakeVisible (label);
+        sl.setSliderStyle (juce::Slider::LinearBar);
+        sl.setColour (juce::Slider::trackColourId, colours::accentDim);
+        sl.setColour (juce::Slider::textBoxTextColourId, colours::highlight);
+        sl.setColour (juce::Slider::textBoxOutlineColourId, colours::outlineStrong);
+        sl.setRange (0.0, PrismAudioProcessor::maxAdvanceMs, 5.0);
+        sl.setTextValueSuffix (" ms");
+        sl.setValue (target.load(), juce::dontSendNotification);
+        sl.setTooltip ("Montre les kicks réguliers et les temps en avance de ce temps-là (0 = dès qu'ils sont entendus)."_fr);
+        sl.onValueChange = [&sl, &target] { target.store ((float) sl.getValue()); };
+        addAndMakeVisible (sl);
+    }
+
+    PrismAudioProcessor& processor;
+    juce::Label title, imageLabel, lightsLabel, help;
+    juce::Slider image, lights;
+};
+
 /** Fenêtre « Entrée audio » : la carte son en français ; AVANCE ouvre les réglages complets de JUCE (en anglais). */
 class AudioSettings : public juce::Component
 {
@@ -609,6 +671,8 @@ public:
         {
             check = std::make_unique<AnalysisCheckPanel> (*p);
             addAndMakeVisible (*check);
+            sync = std::make_unique<SyncPanel> (*p);
+            addAndMakeVisible (*sync);
         }
         help.setText ("Choisis la carte son qui reçoit la sortie de la table (REC OUT / BOOTH / sortie master), "
                       "puis les entrées où arrive le câble. PRISM n'envoie aucun son."_fr,
@@ -641,7 +705,9 @@ public:
         card.setBounds (r.removeFromTop (230));
         if (check != nullptr)
         {
-            check->setBounds (r.removeFromTop (extraHeight() - 8));
+            check->setBounds (r.removeFromTop (160 - 8));
+            r.removeFromTop (8);
+            sync->setBounds (r.removeFromTop (syncHeight - 8));
             r.removeFromTop (8);
         }
         advanced.setBounds (r.removeFromTop (26).removeFromLeft (260));
@@ -650,11 +716,13 @@ public:
     }
 
 private:
-    int extraHeight() const noexcept { return check != nullptr ? 160 : 0; }
+    static constexpr int syncHeight = 150;
+    int extraHeight() const noexcept { return check != nullptr ? 160 + syncHeight : 0; }
 
     juce::Label help;
     SoundCardPanel card;
     std::unique_ptr<AnalysisCheckPanel> check;
+    std::unique_ptr<SyncPanel> sync;
     juce::TextButton advanced { "AVANCÉ (EN ANGLAIS)..."_fr };
     juce::AudioDeviceSelectorComponent selector;
 };

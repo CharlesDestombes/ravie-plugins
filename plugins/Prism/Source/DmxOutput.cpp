@@ -133,11 +133,12 @@ void DmxOutput::publishBeams (const Rig& r, const std::vector<FixtureView>& view
 Inputs DmxOutput::readInputs() const
 {
     Inputs in;
-    in.beats = processor.livePpq.load();
+    // AVANCE LUMIÈRES (RÉGLAGES > SON) : temps et kicks montrés en avance du retard du son (0 = tels quels)
+    in.beats = processor.livePpq.load() + processor.advanceBeats (processor.advanceLightsMs.load());
     in.bpm = processor.liveBpm.load();
-    in.kickCount = processor.features.kickCount.load();
+    in.kickCount = processor.lightKickCount.load();
     in.hatCount = processor.features.hatCount.load();
-    in.kickStrength = processor.features.kickStrength.load();
+    in.kickStrength = processor.lightKickForce.load();
     for (size_t b = 0; b < in.bands.size(); ++b)
         in.bands[b] = processor.features.bands[b].load();
     in.palette = juce::roundToInt (processor.value ("palette"));
