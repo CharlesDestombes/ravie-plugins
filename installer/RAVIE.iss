@@ -63,6 +63,7 @@ Name: "surge"; Description: "Surge - riser cale sur le tempo"; Types: full custo
 Name: "pump"; Description: "Pump - compresseur sidechain"; Types: full custom
 Name: "surgefx"; Description: "Surge FX - montee (build-up) sur la piste"; Types: full custom
 Name: "etau"; Description: "Etau - compresseur a trois bandes avec sidechain"; Types: full custom
+Name: "larynx"; Description: "Larynx - chaine voix (clean, de-ess, level, dirt, air)"; Types: full custom
 #endif
 
 [Files]
@@ -88,6 +89,7 @@ Source: "{#StageDir}\RAVIE Surge.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surg
 Source: "{#StageDir}\RAVIE Pump.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Pump.vst3"; Components: pump; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Surge FX.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge FX.vst3"; Components: surgefx; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Etau.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Etau.vst3"; Components: etau; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Larynx.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Larynx.vst3"; Components: larynx; Flags: recursesubdirs createallsubdirs ignoreversion
 #endif
 
 [Tasks]

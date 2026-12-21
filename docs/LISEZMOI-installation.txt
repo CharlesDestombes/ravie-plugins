@@ -1281,3 +1281,32 @@ SORTIE
   ECOUTE BAS / HAUT  Partie du sidechain prise en compte. HAUT à 150 Hz = le corps du kick
                   sans son clic.
   MIX / SORTIE    Dosage avec le son d'origine (défaut 100 %) / volume final.
+
+
+=========================================================================================
+LARYNX - chaîne voix
+=========================================================================================
+Effet : mets-le sur la piste de la voix. A 0 %, un bouton ne change rien. Double-clic sur un
+bouton = valeur par défaut.
+
+EN-TETE
+  < USINE... >    INIT, VOIX BRUTE, ACAPELLA RAP, HARDCORE, TRANCE.
+  BYPASS          Voix d'origine, remise au même volume perçu que la voix traitée.
+
+VOIX (dans l'ordre du signal)
+  CLEAN           Retire le grave inutile et creuse le boueux vers 300 Hz (défaut 40 %).
+  DE-ESS          Adoucit les "s" (défaut 30 %). La barre montre la baisse en cours.
+  LEVEL           Tient la voix au même niveau (défaut 40 %). Même barre.
+  DIRT            Saturation, à volume compensé (défaut 10 %). CHAUD, CRUNCH ou GABBER.
+  AIR             Présence à 3 kHz et brillance au-dessus de 10 kHz (défaut 25 %).
+
+SORTIE
+  CALIBRER        Lance la lecture sur la voix et clique : 10 s d'écoute, puis le niveau
+                  d'entrée se règle tout seul. Le volume ne change pas, mais les presets
+                  réagissent pareil sur toutes les voix. A faire une fois par voix.
+  DIFFERENCE      N'entendre que ce que Larynx change.
+  MIX / SORTIE    Dosage avec la voix d'origine (défaut 100 %) / volume final.
+
+"Instru dégagée à 2-4 kHz ?"
+  Clique dessus : les réglages conseillés pour faire de la place à la voix dans l'instru, à
+  faire avec Etau.

@@ -23,6 +23,7 @@ faits avec [JUCE](https://juce.com) en C++.
 | **Pump** | PUMP - Sidechain Compressor | Effet | Compresseur sidechain complet : entrée sidechain (kick d'une autre piste) ou la piste elle-même, filtre de détection + écoute, lookahead, ducking dessiné rejoué au tempo / à chaque note MIDI / à chaque kick, 3 bandes (creuser seulement le grave), mix parallèle, réduction de gain affichée en direct, 12 réglages d'usine |
 | **Surge FX** | SURGE FX - Build-up | Effet | Le build-up appliqué à ta piste : passe-haut qui monte, réverbe qui noie, hachage qui accélère et blanc avant le drop, calé sur les phrases comme Surge |
 | **Étau** | ETAU - Multiband Compressor | Effet | Compresseur à trois bandes pour les instrus : chaque bande se déclenche sur elle-même ou sur une autre piste en sidechain, réduction max par bande, retour calé au tempo, seuil auto, écoute de la différence, bypass à volume égal |
+| **Larynx** | LARYNX - Vocal Channel | Effet | Chaîne voix en cinq boutons (Clean, De-ess, Level, Dirt, Air) pour qu'un rap ou une acapella reste intelligible sur du hardcore : trois grains de saturation, calibrage automatique du niveau, écoute de la différence, bypass à volume égal, rappel « instru dégagée à 2-4 kHz ? » |
 
 Dans le navigateur d'Ableton, chaque plugin apparaît sous son nom suivi de son rôle
 (colonne « Nom dans Ableton »). Les fichiers `.vst3` gardent leur nom (`RAVIE Hammer.vst3`…)
@@ -59,6 +60,7 @@ comment en tirer le meilleur.
 - [Pump](#pump--compresseur-sidechain)
 - [Surge FX](#surge-fx--build-up-sur-ta-piste)
 - [Étau](#étau--compresseur-à-trois-bandes)
+- [Larynx](#larynx--chaîne-voix)
 - [Brancher MIDI et sidechain dans Ableton](#brancher-midi-et-sidechain-dans-ableton)
 
 ---
@@ -1494,6 +1496,36 @@ séparément. Chaque bande choisit ce qui la déclenche : son propre signal, ou 
 kick en sidechain creuse le grave), **DOMPTER LA 303** et **COLLER LE BUS**. Le seuil dépend de chaque
 morceau : règle-le à la main ou avec SEUIL AUTO.
 
+## Larynx — chaîne voix
+
+**En une phrase :** Larynx rend une voix claire, stable et un peu sale avec cinq boutons, dans l'ordre
+du signal. À 0 %, un bouton ne change rien.
+
+```
+ voix ─► CALIBRAGE ─► CLEAN ─► DE-ESS (1) ─► LEVEL ─► DIRT (x4) ─► AIR ─► DE-ESS (2) ─► calibrage inverse ─► MIX ─► SORTIE
+```
+
+### Ce qui se passe
+
+- **CLEAN** : coupe-bas de 24 dB/oct qui monte de 20 à 200 Hz, et creux de 6 dB au plus autour de
+  300 Hz, seulement quand cette zone ressort.
+- **DE-ESS** compare les 5-9 kHz au son entier : un « s » se repère donc pareil sur une voix faible ou
+  forte. Deux passages de 5 dB au plus, un avant LEVEL et un après AIR.
+- **LEVEL** : un compresseur rapide 4:1 pour les pics, puis un lent 2:1 qui lisse. 12 dB au plus à eux deux.
+- **DIRT** : jusqu'à 30 dB de drive, suréchantillonné 4 fois, à volume compensé. Grain **CHAUD** (doux,
+  harmoniques paires), **CRUNCH** (coude franc, haut-médium en avant) ou **GABBER** (écrêtage dur avec repli).
+- **AIR** : cloche large à 3 kHz (+4 dB) et plateau à 10 kHz (+6 dB).
+- **CALIBRER** écoute 10 s de voix (les silences ne comptent pas), règle le niveau d'entrée et le compense
+  en sortie. Le volume ne bouge pas, mais les presets réagissent pareil sur toutes les voix.
+- **DIFFÉRENCE** fait entendre ce que Larynx change ; **BYPASS** rejoue l'original au même volume perçu.
+- **Latence** : 38 échantillons (moins de 1 ms), déclarée à Ableton. Le son sec du MIX est recalé dessus.
+- Le rappel « Instru dégagée à 2-4 kHz ? » ouvre les réglages conseillés pour l'instru, à faire avec Étau.
+
+### Presets
+
+**VOIX BRUTE**, **ACAPELLA RAP**, **HARDCORE** (grain GABBER) et **TRANCE**. Ni SORTIE ni le calibrage ne
+changent quand on charge un preset.
+
 ## Brancher MIDI et sidechain dans Ableton
 
 | Plugin | Ce qu'il peut recevoir | Comment le brancher |
@@ -1626,6 +1658,7 @@ SurgeRender surge.wav --ui capture.png      # montée et impact calés sur la ph
 PumpRender pump.wav --ui capture.png --demo demo.wav  # courbe statique, knee, sidechain, AUTO, filtre de détection, lookahead, release, ducking TEMPO / MIDI / KICK, multibande, LISTEN, MIX, état, mono, stabilité
 EngineTest                                  # moteur commun d'Étau et Larynx, sans interface
 EtauRender etau.wav --ui capture.png --demo demo.wav  # réponse plate, sidechain par bande, réduction max, seuil auto, retour au tempo, clics, état, volume égal, A/B
+LarynxRender larynx.wav --ui capture.png --demo demo.wav  # identique à zéro, chaque module, volume de Dirt, calibrage, différence, volume égal, clics, état, A/B, rappel
 PrismRender captures/                        # son intact, détection, bandes, dossier d'images, anciennes sessions, texte, raccourcis clavier, limite de flashs, plein écran + captures des scènes, des effets d'image, du calque et du texte
 ```
 
