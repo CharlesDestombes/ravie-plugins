@@ -3369,8 +3369,23 @@ int main (int argc, char* argv[])
             size_t small = clip->bytes() / 3;
             juce::ignoreUnused (cut);
             auto shortEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), small);
-            check (shortEntry != nullptr && shortEntry->clip->truncated && shortEntry->clip->numFrames() < clip->numFrames() / 2 && small == 0,
+            check (shortEntry != nullptr && shortEntry->clip->truncated && shortEntry->clip->numFrames() < clip->numFrames() / 2 && small < clip->bytes() / 3,
                    "clips : depuis le cache, coupe plus court si la memoire des clips est pleine");
+            // Part équitable : beaucoup de clips -> chacun coupé à sa part, jamais une seule image figée ;
+            // le cache disque garde le clip entier
+            size_t big = PrismAudioProcessor::maxClipMemory;
+            const size_t half = clip->bytes() / 2;
+            auto halfEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), big, half);
+            size_t big2 = PrismAudioProcessor::maxClipMemory;
+            auto fullEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), big2);
+            check (halfEntry != nullptr && halfEntry->clip->numFrames() > clip->numFrames() / 3 && halfEntry->clip->numFrames() < clip->numFrames() * 2 / 3
+                       && PrismAudioProcessor::maxClipMemory - big <= half && fullEntry != nullptr && fullEntry->clip->numFrames() == clip->numFrames(),
+                   "clips : part memoire equitable (" + juce::String (halfEntry != nullptr ? halfEntry->clip->numFrames() : 0) + " images sur "
+                       + juce::String (clip->numFrames()) + "), le cache garde le clip entier");
+            // Mémoire épuisée : le clip garde au moins une image (pas de plantage)
+            PrismClip tiny = *clip;
+            PrismAudioProcessor::trimClipForTest (tiny, 0);
+            check (tiny.numFrames() >= 1 && tiny.truncated, "clips : memoire epuisee -> au moins une image");
         }
     }
 
