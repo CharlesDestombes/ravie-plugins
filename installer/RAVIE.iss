@@ -62,6 +62,7 @@ Name: "orbit"; Description: "Orbit - delai et reverbe psychedeliques"; Types: fu
 Name: "surge"; Description: "Surge - riser cale sur le tempo"; Types: full custom
 Name: "pump"; Description: "Pump - compresseur sidechain"; Types: full custom
 Name: "surgefx"; Description: "Surge FX - montee (build-up) sur la piste"; Types: full custom
+Name: "etau"; Description: "Etau - compresseur a trois bandes avec sidechain"; Types: full custom
 #endif
 
 [Files]
@@ -86,6 +87,7 @@ Source: "{#StageDir}\RAVIE Prism Live.exe"; DestDir: "{commonpf64}\RAVIE"; Compo
 Source: "{#StageDir}\RAVIE Surge.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge.vst3"; Components: surge; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Pump.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Pump.vst3"; Components: pump; Flags: recursesubdirs createallsubdirs ignoreversion
 Source: "{#StageDir}\RAVIE Surge FX.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Surge FX.vst3"; Components: surgefx; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "{#StageDir}\RAVIE Etau.vst3\*"; DestDir: "{commoncf64}\VST3\RAVIE Etau.vst3"; Components: etau; Flags: recursesubdirs createallsubdirs ignoreversion
 #endif
 
 [Tasks]

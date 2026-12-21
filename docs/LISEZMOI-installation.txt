@@ -48,7 +48,7 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
   Pareil pour piloter un Drum Rack avec EUCLIDE : "MIDI From" = la piste d'EUCLIDE.
 - Envoyer des notes à SURGE FX (mode MIDI NOTE) ou au GESTE de SHRED (F / F#) : comme
   ci-dessus, "MIDI To" = la piste de l'effet.
-- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
+- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, ETAU, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
   titre, section "Sidechain", et choisis la piste du kick.
 
 
@@ -1246,3 +1246,38 @@ MULTIBAND
   LOW/MID, MID/HIGH  Fréquences de coupure (défaut 120 Hz et 2,5 kHz).
   LOW / MID / HIGH   Part de la réduction prise par chaque bande (défaut 100 %).
                   Ex. 100 / 25 / 0 : la basse se creuse sous le kick, les aigus restent.
+
+
+=========================================================================================
+ETAU - compresseur à trois bandes
+=========================================================================================
+Effet : mets-le sur l'instru ou un bus. Pour le sidechain : déplie le plugin (triangle à gauche du
+titre), section "Sidechain", choisis la piste de la voix ou du kick.
+
+EN-TETE
+  < USINE... >    INIT, PLACE A LA VOIX, KICK / BASSE, DOMPTER LA 303, COLLER LE BUS.
+  BYPASS          Son d'origine, remis au même volume perçu que le son traité.
+
+SPECTRE (l'affichage)
+  Entrée en gris, sortie en trait clair, et en violet ce qu'Etau baisse en ce moment. Glisse
+  les deux coupures à la souris ; double-clic = valeur par défaut (200 Hz et 4 kHz).
+  "Pas de signal en sidechain" : une bande attend le sidechain mais rien n'arrive.
+
+GRAVES / MEDIUMS / AIGUS (les mêmes réglages pour chaque bande)
+  BANDE / SIDECHAIN  Ce qui fait baisser la bande : elle-même (défaut), ou l'autre piste.
+  SEUIL           Niveau à partir duquel la bande baisse (défaut -20 dB).
+  RATIO           Force de la compression (défaut 2:1).
+  REDUC. MAX      La bande ne baisse jamais plus que ça (défaut 12 dB).
+  ATTAQUE         Vitesse de descente (défaut 10 ms).
+  RETOUR          Temps pour remonter (défaut 150 ms).
+  RETOUR SUR      MS = le potard RETOUR. 1/32 à 1/4 : la remontée dure cette note.
+  GAIN            Niveau de la bande après compression.
+  SOLO / BYPASS   N'entendre que cette bande / la laisser passer sans y toucher.
+
+SORTIE
+  SEUIL AUTO      Lance la lecture sur un passage fort et clique : Etau écoute 10 s, puis
+                  place le seuil de chaque bande active. Un second clic annule.
+  DIFFERENCE      N'entendre que ce qu'Etau retire.
+  ECOUTE BAS / HAUT  Partie du sidechain prise en compte. HAUT à 150 Hz = le corps du kick
+                  sans son clic.
+  MIX / SORTIE    Dosage avec le son d'origine (défaut 100 %) / volume final.
