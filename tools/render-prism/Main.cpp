@@ -4029,7 +4029,8 @@ int main (int argc, char* argv[])
             pump (900);
             measure ("prism-colour-contrast.png", cHi, lHi);
             setP (proc, "ccontrast", 0.5f);
-            // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes.
+            // BLUR : la netteté (écart au carré entre pixels voisins) baisse dans les trois modes. Au carré, car un flou
+            // étale un bord sans changer la somme de ses écarts : l'écart simple ne baissait que de ~10 %, trop près du seuil.
             // L'image bouge avec la musique (clip, PULSE, kicks) : mesurer « net » une fois pour toutes puis chaque mode
             // plus tard comparait des instants différents (échecs au hasard sur une machine lente). Chaque prise floue
             // est donc comparée à une prise nette faite juste avant, 6 paires par mode.
@@ -4045,7 +4046,8 @@ int main (int argc, char* argv[])
                 for (int y = 0; y < img.getHeight(); ++y)
                     for (int x = 0; x + 1 < img.getWidth(); ++x)
                     {
-                        d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
+                        const double e = img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness();
+                        d += e * e;
                         ++n;
                     }
                 return n > 0 ? d / n : -1.0;
@@ -4071,9 +4073,9 @@ int main (int argc, char* argv[])
             }
             setP (proc, "blur", 0.0f);
             setP (proc, "blurmode", 0.0f);
-            std::printf ("  flou (net > flou) : MOTION %.4f > %.4f | KICK %.4f > %.4f | BASS %.4f > %.4f\n",
+            std::printf ("  flou (net > flou) : MOTION %.5f > %.5f | KICK %.5f > %.5f | BASS %.5f > %.5f\n",
                          sharp[0], blurred[0], sharp[1], blurred[1], sharp[2], blurred[2]);
-            check (blurShots && blurred[0] < sharp[0] * 0.92 && blurred[1] < sharp[1] * 0.95 && blurred[2] < sharp[2] * 0.92,
+            check (blurShots && blurred[0] < sharp[0] * 0.8 && blurred[1] < sharp[1] * 0.8 && blurred[2] < sharp[2] * 0.8,
                    "BLUR : l'image est plus floue en MOTION, KICK et BASS");
             setP (proc, "image", 1.0f);
             std::printf ("  couleur : OFF chroma %.1f lum %.1f | N&B %.1f | SAT 0 %.1f | NEGATIF ecart %.1f | CONTRAST+ chroma %.1f\n",
