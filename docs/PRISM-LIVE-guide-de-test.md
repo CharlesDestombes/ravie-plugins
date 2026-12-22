@@ -59,6 +59,7 @@ Prism n'envoie aucun son : il **écoute** la musique pour réagir (kick, charley
    - S'ils réagissent trop ou pas assez, règle **SENS** (panneau REACT), ou laisse Prism le faire : **CALIBRER (10 S)** ci-dessous.
 5. **CALIBRER (10 S)** (RÉGLAGES... > SON, sous le texte KICKS / MIN) : en début de soirée, lance un morceau typique de ton set, avec un kick régulier, attends que le tempo soit sûr (« CALÉ » en AUTO, ou tempo réglé à la main / Link), puis clique. Prism écoute 10 s, rejoue ce passage avec chaque valeur de SENS et garde celle qui trouve le plus de kicks sur les temps sans en voir à côté. Il affiche par exemple « SENS réglé à 50 % (21 kicks sur 21 temps) ». Sur un break, un breakbeat ou sans son, il le dit et ne change rien.
    - Bon à savoir : la détection s'adapte déjà au volume. Sur le banc d'essai (17 boucles, à 3 volumes), CALIBRER garde 50 % presque partout ; il descend à 35 % sur un mix très écrasé où le kick est noyé (faux kicks divisés par 2). C'est donc surtout une vérification rapide, qui corrige SENS quand il le faut.
+6. **SYNCHRO : AVANCE IMAGE / AVANCE LUMIÈRES** (RÉGLAGES... > SON, sous CALIBRER) : si l'image ou les lumières tombent juste après le kick, monte l'avance par pas de 10 ms jusqu'à ce que le flash tombe pile avec le son (pour commencer : image 60 ms, lumières 30 ms ; avec un vidéoprojecteur, souvent plus pour l'image). Prism montre alors les kicks réguliers et les temps en avance. Il n'anticipe que quand le kick tombe pile sur les temps depuis 4 temps : dans un break, un seul flash de trop au plus. Les kicks hors des temps (roulements) restent montrés dès qu'ils sont entendus. 0 ms = comme avant. Réglage gardé avec le show.
 
 ---
 
@@ -115,6 +116,7 @@ Les 4 points à droite du BPM montrent les temps de la mesure : le premier doit 
   - Tous les IMAGE FX marchent sur les clips (KALEIDO, GLITCH plus fort sur les basses, MOSAIC...). **TRAILS** donne des traînées psychédéliques sur les clips.
   - **Calque** : le menu à côté d'OVERLAY choisit le mélange avec la scène. BOX : dans un cadre (SIZE). SCREEN : le clip en plein écran ajouté à la scène (lasers sur de la fumée...). MASK : la scène n'apparaît qu'à travers les parties claires du clip.
   - SPEED, CUT, TINT et le mélange sont mémorisés dans les looks.
+- **SOUS-DOSSIERS PAR LOOK** : range tes images et clips en sous-dossiers dans le dossier choisi (par ex. `PAYSAGES`, `DESSINS ANIMÉS`). Tout est chargé au départ (racine puis sous-dossiers par ordre alphabétique, 16 sous-dossiers et 200 fichiers au plus ; la limite mémoire de ~1,2 Go pour les clips reste commune). Menu **SOUS-DOSSIER** (panneau EFFETS IMAGE, entre CADRAGE et AFFICHAGE) : **TOUS** = tout le dossier (comme avant), sinon le diaporama ne tourne que sur ce sous-dossier. Le réglage est mémorisé dans chaque look : changer de look change de vidéos instantanément, aussi avec LOOKS AUTO, la setlist, le téléphone et les pads. Les vignettes des autres sous-dossiers sont assombries ; un clic dessus les montre quand même jusqu'au prochain changement. Un look retrouve son sous-dossier par son nom, même si tu en ajoutes d'autres. À tester : 2 sous-dossiers, look 1 sur l'un, look 2 sur l'autre, passer de l'un à l'autre en plein écran.
 - **COULEUR et FLOU** (panneau IMAGE FX / OVERLAY, sous la ligne CLIPS) : filtres des images, des clips et de la caméra (aussi sur le calque, jamais sur le logo).
   - **COULEUR** : OFF, **N&B**, **SEPIA**, **NEGATIF** (permanent, en plus du négatif du drop), **DUOTONE** (ombres et clairs aux deux couleurs de la palette). **SAT** : 0 % = gris, 100 % = normal, 200 % = couleurs poussées. **CONTRAST** : 100 % = normal.
   - **FLOU** : **MOUVEMENT** (traînée de mouvement qui tourne lentement, plus longue quand la musique pousse), **KICK** (flou radial qui aspire vers le centre sur chaque kick), **BASS** (flou doux qui respire avec les basses). **BLUR** règle la force (0 % = net). Le flou s'applique à la scène IMAGE.
@@ -401,6 +403,14 @@ Profils intégrés : **LYRE SHEHDS BEE EYE 6X15W 15 CH** (conseillé) et **... 1
 2. Dans Prism : ajoute chaque lyre avec ce profil et la même adresse.
 3. Vérifie avec CANAUX... (canal par canal) : CH1 pan, CH3 tilt, CH6 rotation des faisceaux (0-127 position, 128-190 tourne), CH7 dimmer, CH8 strobe (certains vendeurs mettent le strobe après les couleurs : dis-le-moi si CH8 change la couleur), CH9-12 rouge / vert / bleu / blanc, CH15 reset (laissé à 0). Si pan ou tilt part à l'envers, inverse-le dans le menu Motor Phase de la lyre.
 4. La rotation des faisceaux suit la musique : arrêtée en CALME, lente au groove, rapide au drop (rôle ROTATION FAISCEAUX).
+
+### 6.11 Derby lightmaXX Triple Derby HP 5×10 W RGBAW
+
+Profil intégré : **DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH** (mode d'emploi Music Store LIG0011008-000, mode DMX 4 canaux).
+1. Sur le derby : touche **MODE** jusqu'à « **A001** », puis UP / DOWN pour l'adresse, SET UP pour valider. Proposé : **81** (canaux 81 à 84 : le laser occupe 1-16, les PAR 21-28, les lyres 41-55 et 61-75). Mets-le où tu veux dans la chaîne, le laser reste en bout avec son bouchon.
+2. Dans Prism : ajoute-le avec ce profil et l'adresse 81 (le nom proposé est DERBY).
+3. Ce que fait Prism : CH1 couleurs (30 combinaisons sur 0-255, qui changent avec la palette et les mesures), CH2 rotation (0 = arrêt ; lente au groove ≈ 41, rapide au drop ≈ 170, arrêtée en CALME ; Prism ne dépasse pas 200), CH3 strobe au drop seulement (≈ 191, jamais avec FLASH SAFE, jamais en SANS FLASHS / AMBIANCE SEULE), CH4 dimmer qui pulse sur le kick.
+4. À vérifier avec CANAUX... : quelle couleur donne chaque valeur de CH1 (le mode d'emploi ne donne pas la table des 30 combinaisons). Si la rotation au drop est trop rapide, copie le profil et baisse « ROTATION FAISCEAUX 1-200 » (par ex. 1-150).
 
 ## 7. Le contrôleur MIDI (pads)
 

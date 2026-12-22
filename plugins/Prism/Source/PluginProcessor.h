@@ -39,6 +39,7 @@ struct PrismImage
     juce::Image image, thumbnail;
     juce::String name;
     std::shared_ptr<const PrismClip> clip; // nul : image fixe
+    int folder = 0; // 0 : à la racine du dossier ; 1..16 : sous-dossier n° (ordre alphabétique)
 };
 
 /**
@@ -338,6 +339,19 @@ public:
     std::atomic<double> detectedBpm { 0.0 }, detectedConfidence { 0.0 };
     /** Le tempo détecté est-il calé (assez sûr et suivi par l'horloge) ? */
     std::atomic<bool> detectedLocked { false };
+    // AVANCE IMAGE / AVANCE LUMIÈRES (appli autonome, RÉGLAGES > SON) : le son arrive en retard (carte son,
+    // reconnaissance du kick) et l'image encore plus (carte graphique, vidéoprojecteur). Avec une avance, les
+    // kicks réguliers sur les temps sont montrés en avance d'autant (voir runKickLead) ; à 0 ms, rien ne change.
+    static constexpr float maxAdvanceMs = 200.0f;
+    std::atomic<float> advanceImageMs { 0.0f }, advanceLightsMs { 0.0f };
+    /** Kicks à montrer par les visuels (appli : avec l'avance ; plug-in : les kicks reconnus) et leur force. */
+    uint32_t imageKicks() const noexcept { return isLive() ? imageKickCount.load (std::memory_order_acquire) : features.kickCount.load (std::memory_order_acquire); }
+    float imageKickStrength() const noexcept { return isLive() ? imageKickForce.load (std::memory_order_relaxed) : features.kickStrength.load (std::memory_order_relaxed); }
+    /** Kicks à montrer par les lumières DMX (avec l'avance) et leur force. */
+    std::atomic<uint32_t> lightKickCount { 0 };
+    std::atomic<float> lightKickForce { 0.0f };
+    /** Temps d'avance (en noires) correspondant à une avance en ms, au tempo de l'horloge. */
+    double advanceBeats (float ms) const noexcept { return juce::jlimit (0.0f, maxAdvanceMs, ms) / 60000.0 * liveBpm.load (std::memory_order_relaxed); }
     std::atomic<bool> beatFallback { false }; // filet de sécurité actif : les temps de l'horloge font office de kicks
 
     // Enregistrement de l'entrée pour envoyer un vrai extrait (fil des messages seulement)
@@ -377,7 +391,10 @@ public:
     std::atomic<int> midiScene { -1 };
 
     // --- Images : un dossier, chargé en tâche de fond. La session ne garde que son chemin. ---
-    static constexpr int maxImages = 64, maxImageSide = 1280;
+    static constexpr int maxImages = 64, maxImageSide = 1280; // maxImages : numéros du paramètre IMAGE
+    // Sous-dossiers du dossier d'images : chaque look peut n'utiliser que l'un d'eux (paramètre "imgfolder").
+    // Tout est chargé au départ (racine puis sous-dossiers par ordre alphabétique) : changer de look est instantané.
+    static constexpr int maxImageFolders = 16, maxLoadedImages = 200;
     // Photos : gardées assez grandes pour remplir un écran 1920 x 1080 sans agrandissement (donc sans pixels visibles),
     // 4096 px au plus ; 640 Mo au total, au-delà les photos suivantes reprennent l'ancienne taille (1280 px)
     static constexpr int photoScreenW = 1920, photoScreenH = 1080, maxPhotoSide = 4096;
@@ -393,6 +410,8 @@ public:
     /** Recharge le dossier (pour prendre en compte des images ajoutées). */
     void reloadImages();
     std::vector<std::shared_ptr<const PrismImage>> getImages() const;
+    /** Noms des sous-dossiers chargés (index 0 = sous-dossier n° 1). */
+    juce::StringArray getImageFolders() const;
     /** Lit une photo : redressée selon son EXIF, réduite pour remplir un écran 1080p ; budget = mémoire photo restante. */
     static std::shared_ptr<PrismImage> loadImageFile (const juce::File& f, size_t& budget);
     std::atomic<int> imageVersion { 0 };
@@ -453,7 +472,7 @@ public:
     // couverts viennent du look (les potards restent sur leurs valeurs « manuelles », qui reprennent la main avec OFF).
     // INTENSITY, FADE, SENS et FLASH SAFE ne font jamais partie d'un look : on peut les automatiser par-dessus.
     static constexpr int numLooks = 16, looksPerBank = 8;
-    static constexpr int numLookParams = 32;
+    static constexpr int numLookParams = 33;
     static const std::array<const char*, numLookParams> lookParamIds;
     /** Position du réglage dans un look (-1 : ne fait pas partie des looks). */
     static int lookIndex (const char* id) noexcept;
@@ -548,6 +567,19 @@ private:
     double captureRate = 48000.0;
     prism::TempoFollower analysisFollower; // MANUEL / TAP : grille du kick sur le tempo détecté
     double analysisPpq = 0.0, analysisBpm = 120.0;
+    // Avance des kicks (voir runKickLead)
+    struct KickLead
+    {
+        long long lastAnticipated = -(1LL << 40); // dernier temps déjà montré en avance
+    };
+    KickLead leadImage, leadLights;
+    long long leadLastBeat = -(1LL << 40); // dernier temps où un kick est vraiment tombé
+    int leadStreak = 0;                     // kicks consécutifs pile sur les temps
+    float leadStrength = 0.7f;
+    std::atomic<uint32_t> imageKickCount { 0 };
+    std::atomic<float> imageKickForce { 0.0f };
+    void runKickLead (int realKicks, float realStrength, bool fallbackKick, bool fallbackOn, double gridPpq0, double gridBpm, bool gridValid,
+                      double clockPpq0, double clockBpm, int n) noexcept;
     // Grille des temps passée à l'analyse du bloc suivant (reconnaissance du kick)
     double gridNextPpq = 0.0, gridNextBpm = 120.0;
     bool gridNextValid = false;
@@ -558,7 +590,21 @@ private:
     std::atomic<float>* lookParam = nullptr;
     std::atomic<float>* bankParam = nullptr;
     /** Lit un clip vidéo ; budget = mémoire encore permise pour les clips (diminuée de ce que prend celui-ci). */
-    std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget);
+    std::shared_ptr<PrismImage> loadClipFile (const juce::File& f, size_t& budget, size_t share = (size_t) -1);
+    static void trimClip (PrismClip& clip, size_t allowance);
+public:
+    /** Cache disque des clips déjà lus (images JPEG gardées) : au démarrage suivant, un clip se relit en
+        une fraction de seconde au lieu d'être redécodé. Dossier de l'utilisateur (RAVIE/Prism/Clips), 4 Go au plus. */
+    static juce::File clipCacheFolder();
+    static juce::File& clipCacheFolderOverride(); // tests : autre dossier (vide = dossier normal)
+    static constexpr juce::int64 maxClipCacheBytes = (juce::int64) 4 * 1024 * 1024 * 1024;
+    std::atomic<int> clipsFromCache { 0 }, clipsDecoded { 0 }; // compteurs (tests, affichage)
+    static void trimClipForTest (PrismClip& c, size_t allowance) { trimClip (c, allowance); }
+    std::shared_ptr<PrismImage> loadClipFileForTest (const juce::File& f, size_t& budget, size_t share = (size_t) -1) { return loadClipFile (f, budget, share); }
+private:
+    static juce::File clipCacheFile (const juce::File& video);
+    std::shared_ptr<PrismClip> readClipCache (const juce::File& video, size_t budget, bool& cutByBudget) const;
+    static void writeClipCache (const juce::File& video, const PrismClip& clip);
 
     // Caméra
     struct CameraTimer : juce::Timer
@@ -585,6 +631,13 @@ private:
     std::vector<std::shared_ptr<const PrismImage>> images;
     std::map<juce::String, std::shared_ptr<const PrismImage>> imageCache; // évite de redécoder au rechargement
     juce::String loadingFolder;
+    juce::StringArray imageFolders; // sous-dossiers chargés (sous imageLock)
+    // Sous-dossier de chaque look retenu par son NOM (sous imageLock), pour qu'un sous-dossier ajouté ou retiré
+    // (qui décale les numéros) ne fasse pas changer de vidéos un look déjà réglé
+    std::array<juce::String, numLooks> lookFolderNames;
+    bool lookFolderNamesFromState = false; // noms lus dans la session : ils priment sur les numéros
+    void rememberLookFolderNames();  // sous imageLock : noms d'après les numéros actuels
+    void remapLookFolders();         // sous imageLock : numéros d'après les noms retenus
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (PrismAudioProcessor)
 };

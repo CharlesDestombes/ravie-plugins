@@ -747,7 +747,8 @@ void VisualView::updateDrive (double now, float dt)
     const bool safe = param ("safe") > 0.5f;
 
     dropThisFrame = false;
-    const auto kicks = f.kickCount.load (std::memory_order_acquire);
+    // Appli autonome : les kicks à montrer, avec AVANCE IMAGE (RÉGLAGES > SON) ; plug-in : les kicks reconnus
+    const auto kicks = processor.imageKicks();
     drive.newKicks = (int) juce::jmin (4u, kicks - drive.seenKicks);
     drive.seenKicks = kicks;
     if (drive.newKicks > 0)
@@ -761,7 +762,7 @@ void VisualView::updateDrive (double now, float dt)
             dropThisFrame = true;
         }
         lastKickTime = now;
-        const float s = f.kickStrength.load();
+        const float s = processor.imageKickStrength();
         drive.kickStrength = s;
         drive.move = juce::jmax (drive.move, 0.55f + 0.45f * s);
         // Sécurité : au plus 3 flashs de lumière par seconde (seuil des recommandations pour
@@ -850,7 +851,7 @@ void VisualView::updateDrive (double now, float dt)
     }
 
     if (processor.hostPlaying.load())
-        drive.beats = processor.currentPpq();
+        drive.beats = processor.currentPpq() + (processor.isLive() ? processor.advanceBeats (processor.advanceImageMs.load()) : 0.0);
     else
     {
         freeBeats += dt * 2.0; // 120 BPM quand Ableton est à l'arrêt
@@ -1122,11 +1123,45 @@ void VisualView::updateImageChoice (double now)
     static constexpr int bars[] = { 4, 8, 16 };
     const int mode = (int) param ("imgchange");
     long long block = mode < 3 ? (long long) std::floor (drive.beats / (4.0 * bars[juce::jlimit (0, 2, mode)])) : (long long) dropCount;
+    // SOUS-DOSSIER du look : le diaporama ne tourne que sur ses images (TOUS, ou sous-dossier vide = tout le dossier)
+    const int folder = juce::roundToInt (param ("imgfolder"));
+    std::vector<int> pool;
+    if (folder > 0)
+        for (int i = 0; i < n; ++i)
+            if (glImages[(size_t) i]->folder == folder)
+                pool.push_back (i);
+    const bool filtered = ! pool.empty();
+    const int m = filtered ? (int) pool.size() : n;
+    auto poolIndex = [&] (int k) { return filtered ? pool[(size_t) k] : k; };
+    if (folder != seenImageFolder)
+    {
+        seenImageFolder = folder;
+        pinnedImage = -1;
+    }
     if (const int jump = isPreview ? -1 : processor.jumpToImage.exchange (-1); jump >= 0 && jump < n)
-        imageOffset = jump - (int) (((block % n) + n) % n); // clic sur une vignette
+    {
+        // clic sur une vignette : si elle est dans le sous-dossier, le diaporama repart d'elle ;
+        // sinon on la montre quand même, jusqu'au prochain changement d'image
+        const auto it = filtered ? std::find (pool.begin(), pool.end(), jump) : pool.end();
+        const int pos = filtered ? (it != pool.end() ? (int) (it - pool.begin()) : -1) : jump;
+        if (pos >= 0)
+        {
+            imageOffset = pos - (int) (((block % m) + m) % m);
+            pinnedImage = -1;
+        }
+        else
+        {
+            pinnedImage = jump;
+            pinnedBlock = block;
+        }
+    }
+    if (pinnedImage >= 0 && (pinnedBlock != block || pinnedImage >= n))
+        pinnedImage = -1;
     // Paramètre IMAGE : 1..64 impose une image (automation), AUTO suit le réglage CHANGE
     const int forced = juce::roundToInt (param ("image"));
-    const int target = forced > 0 ? (forced - 1) % n : (int) ((((block + imageOffset) % n) + n) % n);
+    const int target = forced > 0 ? (forced - 1) % n
+                     : pinnedImage >= 0 ? pinnedImage
+                     : poolIndex ((int) ((((block + imageOffset) % m) + m) % m));
     if (block != lastImageBlock || target != imageIndex)
     {
         if (lastImageBlock >= 0 && target != imageIndex)

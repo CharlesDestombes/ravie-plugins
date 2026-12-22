@@ -44,7 +44,7 @@ private:
     PrismAudioProcessor& processor;
     std::function<int()> shownIndex;
     std::vector<std::shared_ptr<const PrismImage>> images;
-    int seenVersion = -1, lastShown = -2, hovered = -1;
+    int seenVersion = -1, lastShown = -2, hovered = -1, seenFolder = 0;
     float scroll = 0.0f, dragStartScroll = 0.0f;
     bool dragging = false;
 };
@@ -218,6 +218,10 @@ private:
     int cameraBoxTicks = 0;
     void refreshCameraBox (bool rescan);
     ravie::ui::Choice fxChoice, changeChoice, fitChoice, imageChoice;
+    ravie::ui::Choice folderChoice; // SOUS-DOSSIER : menu rempli avec les noms des sous-dossiers chargés
+    juce::StringArray shownFolderNames;
+    bool folderChoiceFilled = false;
+    void refreshFolderChoice();
     ravie::ui::Toggle overlayToggle;
     ravie::ui::Choice mosGridChoice, mosMoveChoice; // MOSAIC : réglages de la grille
     ravie::ui::Toggle mosMirrorToggle;

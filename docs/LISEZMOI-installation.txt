@@ -48,7 +48,7 @@ BRANCHEMENTS DANS ABLETON (à lire une fois)
   Pareil pour piloter un Drum Rack avec EUCLIDE : "MIDI From" = la piste d'EUCLIDE.
 - Envoyer des notes à SURGE FX (mode MIDI NOTE) ou au GESTE de SHRED (F / F#) : comme
   ci-dessus, "MIDI To" = la piste de l'effet.
-- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
+- Sidechain (STROBE, ACIDFILTER, ORBIT, PUMP, ETAU, VERDICT page KICK / BASS) : déplie le plugin avec le petit triangle à gauche de son
   titre, section "Sidechain", et choisis la piste du kick.
 
 
@@ -613,6 +613,8 @@ BARRE MONITOR (toujours visible en bas)
   ECOUTE SUR      Simulation d'écoute : OFF, TELEPHONE, LAPTOP, ECOUTEURS, VOITURE,
                   BLUETOOTH, SONO CLUB, CUBE (médiums seuls), FAIBLE VOLUME. Ce sont des
                   approximations par filtres, utiles pour repérer les gros problèmes.
+                  Le volume baisse un peu quand tu en choisis une : Verdict garde de la marge
+                  pour que la simulation ne sature pas ta sortie. OFF ne change rien au son.
   SOLO BANDE      N'écoute qu'une bande : SUB 20-60, KICK/BASS 30-80, BASS 60-150,
                   LOW-MID 150-500, MID 500-2K, HI-MID 2-5K, HIGH 5-10K, AIR 10-20K.
                   KICK/BASS 30-80 est idéal pour juger le conflit kick / basse.
@@ -1246,3 +1248,79 @@ MULTIBAND
   LOW/MID, MID/HIGH  Fréquences de coupure (défaut 120 Hz et 2,5 kHz).
   LOW / MID / HIGH   Part de la réduction prise par chaque bande (défaut 100 %).
                   Ex. 100 / 25 / 0 : la basse se creuse sous le kick, les aigus restent.
+
+
+=========================================================================================
+ETAU - compresseur à trois bandes
+=========================================================================================
+Effet : mets-le sur l'instru ou un bus. Pour le sidechain : déplie le plugin (triangle à gauche du
+titre), section "Sidechain", choisis la piste de la voix ou du kick.
+
+EN-TETE
+  < USINE... >    INIT, PLACE A LA VOIX, KICK / BASSE, DOMPTER LA 303, COLLER LE BUS.
+  BYPASS          Son d'origine, remis au même volume perçu que le son traité.
+
+SPECTRE (l'affichage)
+  Entrée en gris, sortie en trait clair, et en violet ce qu'Etau baisse en ce moment. Glisse
+  les deux coupures à la souris ; double-clic = valeur par défaut (200 Hz et 4 kHz).
+  "Pas de signal en sidechain" : une bande attend le sidechain mais rien n'arrive.
+
+GRAVES / MEDIUMS / AIGUS (les mêmes réglages pour chaque bande)
+  BANDE / SIDECHAIN  Ce qui fait baisser la bande : elle-même (défaut), ou l'autre piste.
+  SIDECHAIN G / D Seulement le côté gauche ou droit du sidechain. Exemple : une piste de renvoi
+                  avec la voix à gauche et le kick à droite.
+  POMPE           La bande baisse en rythme avec le tempo, sans sidechain. Glisse les 4 points
+                  de la courbe, VITESSE de 1/16 à 1/1 (défaut 1/4). Profondeur = REDUC. MAX.
+  SEUIL           Niveau à partir duquel la bande baisse (défaut -20 dB).
+  RATIO           Force de la compression (défaut 2:1).
+  REDUC. MAX      La bande ne baisse jamais plus que ça (défaut 12 dB).
+  ATTAQUE         Vitesse de descente (défaut 10 ms).
+  RETOUR          Temps pour remonter (défaut 150 ms).
+  RETOUR SUR      MS = le potard RETOUR. 1/32 à 1/4 : la remontée dure cette note.
+  GAIN            Niveau de la bande après compression.
+  SOLO / BYPASS   N'entendre que cette bande / la laisser passer sans y toucher.
+  SUIVEUR 303     (médiums) La bande suit toute seule la résonance d'une ligne acid.
+
+SORTIE
+  SEUIL AUTO      Lance la lecture sur un passage fort et clique : Etau écoute 10 s, puis
+                  place le seuil de chaque bande active. Un second clic annule.
+  DIFFERENCE      N'entendre que ce qu'Etau retire.
+  ECOUTE BAS / HAUT  Partie du sidechain prise en compte. HAUT à 150 Hz = le corps du kick
+                  sans son clic.
+  MIX / SORTIE    Dosage avec le son d'origine (défaut 100 %) / volume final.
+
+
+=========================================================================================
+LARYNX - chaîne voix
+=========================================================================================
+Effet : mets-le sur la piste de la voix. A 0 %, un bouton ne change rien. Double-clic sur un
+bouton = valeur par défaut.
+
+EN-TETE
+  < USINE... >    INIT, VOIX BRUTE, ACAPELLA RAP, HARDCORE, TRANCE.
+  BYPASS          Voix d'origine, remise au même volume perçu que la voix traitée.
+
+VOIX (dans l'ordre du signal)
+  CLEAN           Retire le grave inutile et creuse le boueux vers 300 Hz (défaut 40 %).
+  DE-ESS          Adoucit les "s" (défaut 30 %). La barre montre la baisse en cours.
+  LEVEL           Tient la voix au même niveau (défaut 40 %). Même barre.
+  DIRT            Saturation, à volume compensé (défaut 10 %). CHAUD, CRUNCH ou GABBER.
+  AIR             Présence à 3 kHz et brillance au-dessus de 10 kHz (défaut 25 %).
+
+SORTIE
+  CALIBRER        Lance la lecture sur la voix et clique : 10 s d'écoute, puis le niveau
+                  d'entrée se règle tout seul. Le volume ne change pas, mais les presets
+                  réagissent pareil sur toutes les voix. A faire une fois par voix.
+  DIFFERENCE      N'entendre que ce que Larynx change.
+  MIX / SORTIE    Dosage avec la voix d'origine (défaut 100 %) / volume final.
+
+"Instru dégagée à 2-4 kHz ?"
+  Clique dessus : les réglages conseillés pour faire de la place à la voix dans l'instru, à
+  faire avec Etau. Le voyant regarde ce que fait Etau dans le projet :
+  gris = pas d'Etau ; orange = Etau est là, mais n'a pas baissé les 2-4 kHz pendant les 10
+  dernières secondes de voix ; vert = il les a baissés d'au moins 1 dB.
+
+THROW
+  Tant que tu le tiens enfoncé, la voix part dans un delay sale, au tempo. Relâche : les
+  répétitions finissent seules. Automatisable (paramètre "Throw").
+  Clic droit : TEMPS (défaut 1/4), REPETITIONS (défaut 45 %) et NIVEAU (défaut -6 dB).

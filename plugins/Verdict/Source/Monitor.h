@@ -73,8 +73,9 @@ public:
         juce::Reverb::Parameters rp;
         rp.roomSize = 0.45f;
         rp.damping = 0.6f;
-        rp.wetLevel = 0.12f;
-        rp.dryLevel = 1.0f;
+        // juce::Reverb multiplie le son direct par 2 et l'effet par 3 : 0.5 = son direct inchangé
+        rp.wetLevel = 0.06f;
+        rp.dryLevel = 0.5f;
         rp.width = 0.8f;
         reverb.setParameters (rp);
         // Capacité réservée d'avance : changer de système depuis le thread audio n'alloue pas
@@ -141,6 +142,8 @@ private:
         auto lp = [this] (double f, double q) { add ([this, f, q] (auto& b) { b.setLowpass (fs, f, q); }); };
         auto pk = [this] (double f, double q, double g) { add ([this, f, q, g] (auto& b) { b.setPeak (fs, f, q, g); }); };
 
+        // chain.gain laisse de la marge aux bosses des filtres et aux crêtes qu'ils créent : un mix
+        // calé à 0 dBFS (kicks écrêtés compris) ressort sous 0 dBFS, seule la couleur change.
         switch (system)
         {
             case 1: // téléphone
@@ -151,11 +154,11 @@ private:
                 break;
             case 2: // laptop
                 hp (170, 0.8); hp (170, 0.6); pk (900, 0.8, 3); pk (2500, 1.5, 2); lp (15000, 0.7);
-                chain.width = 0.35f; chain.gain = 0.8f;
+                chain.width = 0.35f; chain.gain = 0.34f;
                 break;
             case 3: // écouteurs grand public
                 pk (70, 0.7, 7); pk (150, 0.9, 3); pk (3000, 1.2, 2); lp (9000, 0.6);
-                chain.gain = 0.65f;
+                chain.gain = 0.35f;
                 break;
             case 4: // voiture
                 pk (50, 0.8, 9); pk (150, 1.4, -4); pk (400, 1.0, 1.5); lp (10000, 0.6);
@@ -168,13 +171,14 @@ private:
                 break;
             case 6: // sono de club
                 hp (24, 0.7); pk (45, 0.8, 6); pk (2500, 0.8, -1.5); pk (11000, 0.7, -3);
-                chain.monoLows = true; chain.room = true; chain.gain = 0.7f;
+                chain.monoLows = true; chain.room = true; chain.gain = 0.41f;
                 reverb.reset();
                 lowL.setLowpass (fs, 120.0, 0.707); lowR.setLowpass (fs, 120.0, 0.707);
                 break;
             case 7: // cube type Auratone
                 chain.mono = true;
                 hp (190, 0.7); hp (190, 0.7); lp (5500, 0.7); lp (6500, 0.7); pk (1000, 0.9, 3);
+                chain.gain = 0.4f;
                 break;
             case 8: // faible volume (sensibilité de l'oreille, ISO 226 simplifiée)
                 pk (50, 0.6, -14); pk (120, 0.7, -7); pk (3500, 1.0, 3); pk (12000, 0.7, -4);

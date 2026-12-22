@@ -106,6 +106,9 @@ public:
         gridValid = valid && bpm > 30.0;
     }
 
+    /** Retard mesuré du son sur la grille (en temps) : un kick sur le temps k arrive à la position k + ce retard. */
+    double gridOffsetBeats() const noexcept { return kd.offsetBeats; }
+
     /** Temps écoulé depuis le dernier kick (en échantillons), pour savoir si le morceau est dans un break. */
     long long samplesSinceKick() const noexcept { return kd.sinceKick; }
 

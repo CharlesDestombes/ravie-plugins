@@ -93,6 +93,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout PrismAudioProcessor::createP
     // Scène LASERS : figure choisie (AUTO = change à chaque phrase de 16 temps et au drop)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "laserfig", 1 }, "Laser Figure",
                                                         StringArray { "AUTO", "ÉVENTAIL"_fr, "4 TÊTES"_fr, "CROISEMENT", "NAPPE", "TUNNEL" }, 0));
+    // Sous-dossier d'images / clips utilisé (TOUS = tout le dossier, comme avant ; n = n-ième sous-dossier par ordre alphabétique)
+    StringArray folderChoices { "TOUS" };
+    for (int i = 1; i <= maxImageFolders; ++i)
+        folderChoices.add (String (i));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "imgfolder", 1 }, "Image Folder", folderChoices, 0));
     return layout;
 }
 
@@ -101,7 +106,7 @@ const std::array<const char*, PrismAudioProcessor::numLookParams> PrismAudioProc
     "scene", "autobars", "palette", "hue", "speed", "trails", "imgfx", "imgchange", "imgfit", "image",
     "overlay", "ovsize", "ovopacity", "textover", "textline", "bands", "mosgrid", "mosmove", "mosmirror",
     "clipspeed", "clipcut", "tint", "ovblend", "camera", "csat", "ccontrast", "cfx", "blur", "blurmode", "bouncesrc",
-    "transition", "laserfig"
+    "transition", "laserfig", "imgfolder"
 };
 
 PrismAudioProcessor::PrismAudioProcessor()
@@ -205,6 +210,8 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Grille des temps pour reconnaître le kick : position prévue à la fin du bloc précédent (hôte en
     // lecture, Link, ou tempo détecté calé ; en MANUEL / TAP, grille d'analyse sur le tempo détecté)
     analyzer.setBeatGrid (gridNextPpq, gridNextBpm, gridNextValid);
+    const double leadGridPpq = gridNextPpq, leadGridBpm = gridNextBpm;
+    const bool leadGridValid = gridNextValid;
     const auto kicksBefore = features.kickCount.load (std::memory_order_relaxed);
     analyzer.process (left, right, n, apvts.getRawParameterValue ("sens")->load(), features);
     // Les kicks reconnus aident la détection du tempo à savoir où tombe le temps
@@ -248,8 +255,11 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
                 captureState.store (captureFinished, std::memory_order_release);
         }
 
+        const int realKicks = (int) (features.kickCount.load (std::memory_order_relaxed) - kicksBefore);
+        const float realStrength = features.kickStrength.load (std::memory_order_relaxed);
         double ppq = 0.0, bpm = 120.0;
         runLiveClock (left, right, n, midiTapOffset, ppq, bpm);
+        bool fallbackKick = false;
         // Filet de sécurité : la musique joue à plein mais aucun kick n'est reconnu. Plutôt que des
         // lumières figées, chaque temps de l'horloge compte comme un kick (si l'horloge est sûre :
         // tempo à la main, Link, ou tempo détecté calé).
@@ -262,7 +272,9 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             {
                 features.kickStrength.store (0.7f, std::memory_order_relaxed);
                 features.kickCount.fetch_add (1, std::memory_order_release);
+                fallbackKick = true;
             }
+            runKickLead (realKicks, realStrength, fallbackKick, fallback, leadGridPpq, leadGridBpm, leadGridValid, ppq, bpm, n);
         }
         lastBlockMs.store (juce::Time::getMillisecondCounterHiRes(), std::memory_order_relaxed);
         host.playing = true;
@@ -307,6 +319,105 @@ void PrismAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     // Appli autonome : on écoute la table de mixage sans rien renvoyer vers les enceintes
     if (isLive())
         buffer.clear();
+}
+
+//==============================================================================
+// AVANCE IMAGE / AVANCE LUMIÈRES. Un kick n'est vu qu'après coup : le son arrive par paquets de la carte son,
+// la reconnaissance attend ~12 ms, puis l'image passe par la carte graphique et le vidéoprojecteur. Quand le
+// kick tombe pile sur les temps depuis 4 temps, on sait quand viendra le suivant : on le montre en avance
+// (de l'avance réglée), et le vrai kick, quand il arrive, n'est pas montré une deuxième fois. Si le kick
+// attendu ne vient pas (break), un seul coup de trop, puis on revient à l'écoute. Les kicks hors des temps
+// (roulements, breakbeat) sont montrés dès qu'ils sont reconnus. Avance à 0 : les kicks tels quels.
+void PrismAudioProcessor::runKickLead (int realKicks, float realStrength, bool fallbackKick, bool fallbackOn, double gridPpq0,
+                                       double gridBpm, bool gridValid, double clockPpq0, double clockBpm, int n) noexcept
+{
+    const double sr = juce::jmax (1.0, currentSampleRate.load());
+    const double gridBeatsPerSecond = juce::jlimit (30.0, 300.0, gridBpm) / 60.0;
+    const double gridPpq1 = gridPpq0 + n / sr * gridBeatsPerSecond;
+    const double offset = analyzer.gridOffsetBeats();
+    gridValid = gridValid && gridBpm > 30.0;
+
+    // Le kick reconnu dans ce bloc tombe-t-il sur un temps ? (son début : ~12 ms avant sa reconnaissance)
+    long long realBeat = -(1LL << 40);
+    bool realOnBeat = false;
+    if (realKicks > 0)
+    {
+        leadStrength += 0.3f * (realStrength - leadStrength);
+        if (gridValid)
+        {
+            const double pos = 0.5 * (gridPpq0 + gridPpq1) - 0.012 * gridBeatsPerSecond - offset;
+            const double nearest = std::floor (pos + 0.5);
+            realOnBeat = std::abs (pos - nearest) / gridBeatsPerSecond < 0.07;
+            if (realOnBeat)
+            {
+                realBeat = (long long) nearest;
+                if (realBeat == leadLastBeat + 1)
+                    ++leadStreak;
+                else if (realBeat != leadLastBeat)
+                    leadStreak = 1;
+                leadLastBeat = realBeat;
+            }
+        }
+    }
+    // Plus de grille, grille recalée en arrière, ou un temps passé sans kick : on n'anticipe plus
+    if (! gridValid || (double) leadLastBeat > gridPpq1 + 2.0 || gridPpq1 - offset > (double) leadLastBeat + 1.3)
+        leadStreak = 0;
+    const bool armed = gridValid && leadStreak >= 4;
+
+    auto lead = [&] (KickLead& o, float advanceMs, std::atomic<uint32_t>& count, std::atomic<float>& force)
+    {
+        const int total = realKicks + (fallbackKick ? 1 : 0);
+        if (advanceMs < 1.0f)
+        {
+            o.lastAnticipated = -(1LL << 40);
+            if (total > 0)
+            {
+                force.store (fallbackKick && realKicks == 0 ? 0.7f : realStrength, std::memory_order_relaxed);
+                count.fetch_add ((uint32_t) total, std::memory_order_release);
+            }
+            return;
+        }
+        if ((double) o.lastAnticipated > gridPpq1 + 4.0)
+            o.lastAnticipated = -(1LL << 40); // grille recalée en arrière (TAP, TEMPS 1)
+        int show = 0;
+        float s = 0.0f;
+        // Vrai kick : déjà montré en avance s'il tombe sur le temps anticipé
+        if (realKicks > 0 && ! (realOnBeat && realBeat == o.lastAnticipated))
+        {
+            show += realKicks;
+            s = realStrength;
+        }
+        // Kick attendu sur le prochain temps : montré quand il reste « avance » avant lui
+        const double a = juce::jlimit (0.0f, maxAdvanceMs, advanceMs) / 1000.0 * gridBeatsPerSecond;
+        if (armed)
+        {
+            const double target = std::floor (gridPpq1 + a - offset);
+            if (target > std::floor (gridPpq0 + a - offset) && (long long) target > o.lastAnticipated && (long long) target > leadLastBeat)
+            {
+                ++show;
+                s = juce::jmax (s, leadStrength);
+                o.lastAnticipated = (long long) target;
+            }
+        }
+        // Filet de sécurité (aucun kick reconnu) : les temps de l'horloge, eux aussi en avance
+        if (fallbackOn && realKicks == 0)
+        {
+            const double ca = juce::jlimit (0.0f, maxAdvanceMs, advanceMs) / 60000.0 * juce::jlimit (40.0, 250.0, clockBpm);
+            const double c1 = clockPpq0 + n / sr * clockBpm / 60.0;
+            if (std::floor (c1 + ca) > std::floor (clockPpq0 + ca))
+            {
+                ++show;
+                s = juce::jmax (s, 0.7f);
+            }
+        }
+        if (show > 0)
+        {
+            force.store (s, std::memory_order_relaxed);
+            count.fetch_add ((uint32_t) show, std::memory_order_release);
+        }
+    };
+    lead (leadImage, advanceImageMs.load (std::memory_order_relaxed), imageKickCount, imageKickForce);
+    lead (leadLights, advanceLightsMs.load (std::memory_order_relaxed), lightKickCount, lightKickForce);
 }
 
 //==============================================================================
@@ -1171,8 +1282,204 @@ juce::Image PrismClip::decode (int index) const
     return juce::JPEGImageFormat().decodeImage (in);
 }
 
-std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File& f, size_t& budget)
+//==============================================================================
+// Cache disque des clips : fichier « clé.prismclip » = en-tête, puis les images JPEG déjà réduites.
+// La clé dépend du chemin, de la taille, de la date du fichier et des réglages de lecture : un clip
+// modifié (ou des réglages changés dans une nouvelle version) est simplement relu et réécrit.
+namespace
 {
+constexpr juce::uint32 clipCacheMagic = 0x43435250; // "PRCC"
+constexpr int clipCacheVersion = 1;
+}
+
+juce::File& PrismAudioProcessor::clipCacheFolderOverride()
+{
+    static juce::File folder;
+    return folder;
+}
+
+juce::File PrismAudioProcessor::clipCacheFolder()
+{
+    if (clipCacheFolderOverride() != juce::File())
+        return clipCacheFolderOverride();
+    return juce::File::getSpecialLocation (juce::File::userApplicationDataDirectory).getChildFile ("RAVIE").getChildFile ("Prism").getChildFile ("Clips");
+}
+
+juce::File PrismAudioProcessor::clipCacheFile (const juce::File& video)
+{
+    juce::String key;
+    key << video.getFullPathName() << "|" << video.getSize() << "|" << video.getLastModificationTime().toMilliseconds() << "|" << maxClipSide << "|"
+        << maxClipFps << "|" << maxClipSeconds << "|" << clipCacheVersion;
+    return clipCacheFolder().getChildFile (juce::String::toHexString (key.hashCode64()) + ".prismclip");
+}
+
+std::shared_ptr<PrismClip> PrismAudioProcessor::readClipCache (const juce::File& video, size_t budget, bool& cutByBudget) const
+{
+    cutByBudget = false;
+    const auto file = clipCacheFile (video);
+    if (! file.existsAsFile())
+        return nullptr;
+    juce::FileInputStream in (file);
+    if (! in.openedOk() || (juce::uint32) in.readInt() != clipCacheMagic || in.readInt() != clipCacheVersion)
+        return nullptr;
+    auto clip = std::make_shared<PrismClip>();
+    clip->fps = in.readDouble();
+    clip->truncated = in.readBool();
+    const int numUnique = in.readInt(), numFrames = in.readInt();
+    if (! (clip->fps > 0.0) || numUnique <= 0 || numFrames < numUnique || numFrames > 100000)
+        return nullptr;
+    std::vector<int> refs ((size_t) numFrames);
+    for (auto& r : refs)
+    {
+        r = in.readInt();
+        if (r < 0 || r >= numUnique)
+            return nullptr;
+    }
+    // Comme à la première lecture : au-delà du budget mémoire des clips, le clip est coupé plus court
+    std::vector<std::shared_ptr<const juce::MemoryBlock>> unique;
+    size_t used = 0;
+    for (int i = 0; i < numUnique; ++i)
+    {
+        const int size = in.readInt();
+        if (size <= 0 || size > 16 * 1024 * 1024 || in.isExhausted())
+            return nullptr;
+        if (i > 0 && used + (size_t) size > budget)
+        {
+            cutByBudget = true; // la suite ne tient plus dans la part de ce clip (au moins une image gardée)
+            break;
+        }
+        auto block = std::make_shared<juce::MemoryBlock> ((size_t) size);
+        if (in.read (block->getData(), size) != size)
+            return nullptr;
+        used += (size_t) size;
+        unique.push_back (std::move (block));
+    }
+    for (const int r : refs)
+    {
+        if (r >= (int) unique.size())
+            break;
+        clip->frames.push_back (unique[(size_t) r]);
+    }
+    if (cutByBudget)
+        clip->truncated = true;
+    file.setLastModificationTime (juce::Time::getCurrentTime()); // gardé en priorité au nettoyage
+    return clip->frames.empty() ? nullptr : clip;
+}
+
+void PrismAudioProcessor::writeClipCache (const juce::File& video, const PrismClip& clip)
+{
+    const auto folder = clipCacheFolder();
+    if (! folder.createDirectory())
+        return;
+    // Images uniques (une image répétée n'est écrite qu'une fois) et, pour chaque instant, l'image à montrer
+    std::vector<const juce::MemoryBlock*> unique;
+    std::vector<int> refs;
+    for (const auto& f : clip.frames)
+    {
+        if (unique.empty() || unique.back() != f.get())
+            unique.push_back (f.get());
+        refs.push_back ((int) unique.size() - 1);
+    }
+    const auto file = clipCacheFile (video);
+    const auto temp = file.getSiblingFile (file.getFileNameWithoutExtension() + "-" + juce::String::toHexString (juce::Random::getSystemRandom().nextInt()) + ".tmp");
+    {
+        juce::FileOutputStream out (temp);
+        if (! out.openedOk())
+            return;
+        out.writeInt ((int) clipCacheMagic);
+        out.writeInt (clipCacheVersion);
+        out.writeDouble (clip.fps);
+        out.writeBool (clip.truncated);
+        out.writeInt ((int) unique.size());
+        out.writeInt ((int) refs.size());
+        for (const int r : refs)
+            out.writeInt (r);
+        for (const auto* b : unique)
+        {
+            out.writeInt ((int) b->getSize());
+            out.write (b->getData(), b->getSize());
+        }
+        out.flush();
+        if (out.getStatus().failed())
+        {
+            temp.deleteFile();
+            return; // disque plein... : pas de cache, rien de grave
+        }
+    }
+    if (! temp.moveFileTo (file))
+    {
+        temp.deleteFile();
+        return;
+    }
+    // Nettoyage : au-delà de 4 Go, les clips servis il y a le plus longtemps sont effacés
+    auto cached = folder.findChildFiles (juce::File::findFiles, false, "*.prismclip");
+    juce::int64 total = 0;
+    for (const auto& c : cached)
+        total += c.getSize();
+    if (total <= maxClipCacheBytes)
+        return;
+    std::sort (cached.begin(), cached.end(), [] (const juce::File& a, const juce::File& b) { return a.getLastModificationTime() < b.getLastModificationTime(); });
+    for (const auto& c : cached)
+    {
+        if (total <= maxClipCacheBytes)
+            break;
+        if (c == file)
+            continue;
+        total -= c.getSize();
+        c.deleteFile();
+    }
+}
+
+void PrismAudioProcessor::trimClip (PrismClip& clip, size_t allowance)
+{
+    // Garde le début du clip tant que ses images tiennent dans allowance (au moins une image)
+    size_t used = 0;
+    const juce::MemoryBlock* last = nullptr;
+    for (size_t i = 0; i < clip.frames.size(); ++i)
+    {
+        const auto* b = clip.frames[i].get();
+        if (b != last)
+        {
+            if (i > 0 && used + b->getSize() > allowance)
+            {
+                clip.frames.resize (i);
+                clip.truncated = true;
+                return;
+            }
+            used += b->getSize();
+            last = b;
+        }
+    }
+}
+
+std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File& f, size_t& budget, size_t share)
+{
+    auto makeEntry = [&f] (std::shared_ptr<PrismClip> clip, const juce::Image& first)
+    {
+        auto entry = std::make_shared<PrismImage>();
+        entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
+        entry->name = f.getFileNameWithoutExtension();
+        entry->image = first;
+        const double tk = 160.0 / juce::jmax (first.getWidth(), first.getHeight());
+        entry->thumbnail = first.rescaled (juce::jmax (1, juce::roundToInt (first.getWidth() * tk)), juce::jmax (1, juce::roundToInt (first.getHeight() * tk)),
+                                           juce::Graphics::mediumResamplingQuality);
+        entry->clip = std::move (clip);
+        return entry;
+    };
+    // Déjà lu lors d'un démarrage précédent : relu depuis le cache disque
+    bool cutByBudget = false;
+    if (auto cached = readClipCache (f, juce::jmin (budget, share), cutByBudget))
+    {
+        const auto first = cached->decode (0);
+        if (first.isValid())
+        {
+            budget -= juce::jmin (budget, cached->bytes());
+            loadingPercent.store (100);
+            clipsFromCache.fetch_add (1);
+            return makeEntry (std::move (cached), first.convertedToFormat (juce::Image::ARGB));
+        }
+    }
+
     auto clip = std::make_shared<PrismClip>();
     juce::Image first;
     juce::JPEGImageFormat jpeg;
@@ -1223,7 +1530,7 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
                 ++next;
             }
             loadingPercent.store (juce::jlimit (0, 100, juce::roundToInt (100.0 * frame.seconds / maxClipSeconds)));
-            if ((double) next * keepEvery >= maxClipSeconds || used >= budget)
+            if ((double) next * keepEvery >= maxClipSeconds)
             {
                 clip->truncated = true;
                 return false;
@@ -1236,16 +1543,13 @@ std::shared_ptr<PrismImage> PrismAudioProcessor::loadClipFile (const juce::File&
         DBG ("Prism : clip illisible " << f.getFullPathName() << " : " << error);
         return nullptr;
     }
-    budget -= juce::jmin (budget, used);
-    auto entry = std::make_shared<PrismImage>();
-    entry->id = f.getFullPathName() + "@" + juce::String (f.getLastModificationTime().toMilliseconds());
-    entry->name = f.getFileNameWithoutExtension();
-    entry->image = first;
-    const double tk = 160.0 / juce::jmax (first.getWidth(), first.getHeight());
-    entry->thumbnail = first.rescaled (juce::jmax (1, juce::roundToInt (first.getWidth() * tk)), juce::jmax (1, juce::roundToInt (first.getHeight() * tk)),
-                                       juce::Graphics::mediumResamplingQuality);
-    entry->clip = std::move (clip);
-    return entry;
+    clipsDecoded.fetch_add (1);
+    // Le cache garde le clip entier ; en mémoire, il est coupé à la part qui lui revient
+    if (! threadShouldExit())
+        writeClipCache (f, *clip);
+    trimClip (*clip, juce::jmin (budget, share));
+    budget -= juce::jmin (budget, clip->bytes());
+    return makeEntry (std::move (clip), first);
 }
 
 std::shared_ptr<PrismImage> PrismAudioProcessor::loadImageFile (const juce::File& f, size_t& budget)
@@ -1303,6 +1607,9 @@ void PrismAudioProcessor::reloadImages()
     {
         const juce::ScopedLock sl (imageLock);
         images.clear();
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        imageFolders.clear();
         folderStatus.store (FolderStatus::none);
         imageVersion.fetch_add (1);
         return;
@@ -1323,27 +1630,76 @@ void PrismAudioProcessor::run()
     {
         const juce::ScopedLock sl (imageLock);
         images.clear();
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        imageFolders.clear();
         folderStatus.store (FolderStatus::missing);
         imageVersion.fetch_add (1);
         return;
     }
-    auto files = folder.findChildFiles (juce::File::findFiles, false);
-    files.removeIf ([] (const juce::File& f) { return ! isImageFile (f) || f.isHidden(); });
-    files.sort(); // ordre alphabétique : 01-..., 02-... pour choisir l'ordre du diaporama
+    // Les fichiers à la racine d'abord, puis ceux de chaque sous-dossier (un seul niveau), tout par ordre alphabétique :
+    // 01-..., 02-... pour choisir l'ordre du diaporama. Sans sous-dossier, rien ne change par rapport à avant.
+    auto listFiles = [] (const juce::File& dir)
+    {
+        auto found = dir.findChildFiles (juce::File::findFiles, false);
+        found.removeIf ([] (const juce::File& f) { return ! isImageFile (f) || f.isHidden(); });
+        found.sort();
+        return found;
+    };
+    auto subDirs = folder.findChildFiles (juce::File::findDirectories, false);
+    subDirs.removeIf ([] (const juce::File& d) { return d.isHidden() || d.getFileName().startsWithChar ('.'); });
+    subDirs.sort();
+    std::vector<std::pair<juce::File, int>> files; // fichier, sous-dossier (0 = racine)
+    for (const auto& f : listFiles (folder))
+        files.emplace_back (f, 0);
+    juce::StringArray folderNames;
+    for (const auto& dir : subDirs)
+    {
+        auto inside = listFiles (dir);
+        if (inside.isEmpty())
+            continue; // sous-dossier sans image ni clip : pas proposé
+        if (folderNames.size() >= maxImageFolders)
+            break;
+        folderNames.add (dir.getFileName());
+        for (const auto& f : inside)
+            files.emplace_back (f, folderNames.size());
+    }
 
     std::vector<std::shared_ptr<const PrismImage>> loaded;
     std::map<juce::String, std::shared_ptr<const PrismImage>> cache;
     {
         const juce::ScopedLock sl (imageLock);
         cache = imageCache;
+        // Avant que les numéros des sous-dossiers ne bougent : le sous-dossier de chaque look, par son nom
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        // Les noms des sous-dossiers sont connus tout de suite (menu SOUS-DOSSIER rempli pendant la lecture des clips,
+        // qui peut durer plusieurs minutes) ; les looks retrouvent leur sous-dossier dès maintenant
+        imageFolders = folderNames;
+        remapLookFolders();
     }
+    // Une même image garde son décodage ; seul son numéro de sous-dossier peut changer (sous-dossier ajouté)
+    auto withFolder = [] (std::shared_ptr<const PrismImage> e, int folderIndex) -> std::shared_ptr<const PrismImage>
+    {
+        if (e == nullptr || e->folder == folderIndex)
+            return e;
+        auto copy = std::make_shared<PrismImage> (*e);
+        copy->folder = folderIndex;
+        return copy;
+    };
     size_t clipBudget = maxClipMemory, photoBudget = maxPhotoMemory;
-    loadingCount.store (juce::jmin (maxImages, files.size()));
-    for (const auto& f : files)
+    // Mémoire des clips partagée équitablement : chaque clip a droit au plus à la mémoire restante divisée par
+    // le nombre de clips restant à lire (un clip plus court laisse sa part aux suivants). Avant, les derniers clips
+    // n'avaient plus rien et restaient figés sur une image.
+    int clipsLeft = 0;
+    for (size_t i = 0; i < files.size() && (int) i < maxLoadedImages; ++i)
+        clipsLeft += isVideoFile (files[i].first) ? 1 : 0;
+    loadingCount.store (juce::jmin (maxLoadedImages, (int) files.size()));
+    for (const auto& [f, folderIndex] : files)
     {
         if (threadShouldExit())
             return;
-        if ((int) loaded.size() >= maxImages)
+        if ((int) loaded.size() >= maxLoadedImages)
             break;
         loadingIndex.store ((int) loaded.size());
         loadingPercent.store (0);
@@ -1351,16 +1707,21 @@ void PrismAudioProcessor::run()
         if (auto it = cache.find (id); it != cache.end())
         {
             if (it->second->clip != nullptr)
+            {
                 clipBudget -= juce::jmin (clipBudget, it->second->clip->bytes());
+                --clipsLeft;
+            }
             else
                 photoBudget -= juce::jmin (photoBudget, (size_t) it->second->image.getWidth() * (size_t) it->second->image.getHeight() * 4);
-            loaded.push_back (it->second);
+            loaded.push_back (withFolder (it->second, folderIndex));
             continue;
         }
         if (isVideoFile (f))
         {
-            if (auto entry = loadClipFile (f, clipBudget))
+            const size_t share = clipBudget / (size_t) juce::jmax (1, clipsLeft--);
+            if (auto entry = loadClipFile (f, clipBudget, share))
             {
+                entry->folder = folderIndex;
                 loaded.push_back (entry);
                 // Un clip est long à lire : on montre déjà ce qui est prêt
                 const juce::ScopedLock sl (imageLock);
@@ -1369,15 +1730,53 @@ void PrismAudioProcessor::run()
             }
         }
         else if (auto entry = loadImageFile (f, photoBudget))
+        {
+            entry->folder = folderIndex;
             loaded.push_back (entry);
+        }
     }
     const juce::ScopedLock sl (imageLock);
     imageCache.clear();
     for (auto& e : loaded)
         imageCache[e->id] = e;
     images = std::move (loaded);
+    imageFolders = folderNames;
+    remapLookFolders();
     folderStatus.store (images.empty() ? FolderStatus::empty : FolderStatus::ready);
     imageVersion.fetch_add (1);
+}
+
+void PrismAudioProcessor::rememberLookFolderNames()
+{
+    if (imageFolders.isEmpty())
+        return; // rien de chargé encore : on garde les noms déjà connus
+    const int fi = lookIndex ("imgfolder");
+    for (int slot = 1; slot <= numLooks; ++slot)
+    {
+        const int index = juce::roundToInt (looks[(size_t) slot - 1][(size_t) fi].load());
+        lookFolderNames[(size_t) slot - 1] = index >= 1 && index <= imageFolders.size() ? imageFolders[index - 1] : juce::String();
+    }
+}
+
+void PrismAudioProcessor::remapLookFolders()
+{
+    const int fi = lookIndex ("imgfolder");
+    for (int slot = 1; slot <= numLooks; ++slot)
+    {
+        const auto& name = lookFolderNames[(size_t) slot - 1];
+        if (name.isEmpty())
+            continue;
+        if (const int j = imageFolders.indexOf (name); j >= 0)
+            looks[(size_t) slot - 1][(size_t) fi].store ((float) (j + 1));
+        // sous-dossier renommé ou retiré : le numéro reste ; sans images à ce numéro, le look prend TOUS
+    }
+    lookFolderNamesFromState = false;
+}
+
+juce::StringArray PrismAudioProcessor::getImageFolders() const
+{
+    const juce::ScopedLock sl (imageLock);
+    return imageFolders;
 }
 
 std::vector<std::shared_ptr<const PrismImage>> PrismAudioProcessor::getImages() const
@@ -1463,6 +1862,7 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
         state.setProperty ("setlist", steps.joinIntoString (","), nullptr);
         state.setProperty ("setlistpos", setlistPos.load(), nullptr);
         state.setProperty ("autolooks", juce::String ((int) autoLooks.load()) + "," + juce::String (autoLooksBars.load()), nullptr);
+        state.setProperty ("avance", juce::String (advanceImageMs.load(), 0) + "," + juce::String (advanceLightsMs.load(), 0), nullptr);
         state.setProperty ("remote", remoteEnabled.load(), nullptr);
         state.setProperty ("spout", spoutOut.load(), nullptr);
         state.setProperty ("remoteport", remotePort.load(), nullptr);
@@ -1482,6 +1882,13 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
     }
     state.setProperty ("stagequality", stageQuality.load(), nullptr);
     state.setProperty ("stagewindowed", stageWindowed.load(), nullptr);
+    std::array<juce::String, numLooks> folderNames;
+    {
+        const juce::ScopedLock sl (imageLock);
+        if (! lookFolderNamesFromState)
+            rememberLookFolderNames();
+        folderNames = lookFolderNames;
+    }
     juce::ValueTree lookTree ("LOOKS");
     for (int slot = 1; slot <= numLooks; ++slot)
         if (hasLook (slot))
@@ -1490,6 +1897,9 @@ void PrismAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
             look.setProperty ("slot", slot, nullptr);
             for (size_t i = 0; i < lookParamIds.size(); ++i)
                 look.setProperty (lookParamIds[i], lookValue (slot, (int) i), nullptr);
+            // le sous-dossier aussi par son nom : retrouvé même si un autre sous-dossier est ajouté entre-temps
+            if (folderNames[(size_t) slot - 1].isNotEmpty())
+                look.setProperty ("imgfoldername", folderNames[(size_t) slot - 1], nullptr);
             lookTree.appendChild (look, nullptr);
         }
     state.appendChild (lookTree, nullptr);
@@ -1518,6 +1928,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         for (int a = 0; a < numMidiActions; ++a)
             midiActions[(size_t) a].store (a < codes.size() ? codes[a].getIntValue() : 0);
         tempoDetector.minBpm.store (juce::jlimit (60.0, 125.0, (double) state.getProperty ("tempomin", 90.0)));
+        {
+            const auto a = juce::StringArray::fromTokens (state.getProperty ("avance", "0,0").toString(), ",", "");
+            advanceImageMs.store (juce::jlimit (0.0f, maxAdvanceMs, a[0].getFloatValue()));
+            advanceLightsMs.store (juce::jlimit (0.0f, maxAdvanceMs, a[1].getFloatValue()));
+        }
         if (state.hasProperty ("dropcue"))
         {
             const auto d = juce::StringArray::fromTokens (state.getProperty ("dropcue").toString(), ",", "");
@@ -1599,12 +2014,14 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     // Looks : lus puis retirés de l'arbre (l'arbre des paramètres ne garde que les paramètres)
     for (auto& used : lookUsed)
         used.store (false);
+    std::array<juce::String, numLooks> folderNames;
     const auto lookTree = state.getChildWithName ("LOOKS");
     for (const auto& look : lookTree)
     {
         const int slot = (int) look.getProperty ("slot", 0);
         if (slot < 1 || slot > numLooks)
             continue;
+        folderNames[(size_t) slot - 1] = look.getProperty ("imgfoldername").toString();
         for (size_t i = 0; i < lookParamIds.size(); ++i)
         {
             // un réglage absent (look d'une version plus ancienne) prend sa valeur par défaut
@@ -1622,6 +2039,11 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
         lookUsed[(size_t) slot - 1].store (true);
     }
     state.removeChild (lookTree, nullptr);
+    {
+        const juce::ScopedLock sl (imageLock);
+        lookFolderNames = folderNames;
+        lookFolderNamesFromState = true; // appliqués à la fin du chargement du dossier (ou tout de suite plus bas)
+    }
     // Lumières DMX (appli autonome) : gardées à part, comme les looks
     if (const auto lights = state.getChildWithName ("LIGHTS"); lights.isValid())
     {
@@ -1638,6 +2060,12 @@ void PrismAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     ravie::ui::syncParametersToState (apvts);
     if (getImageFolder() != previousFolder || folderStatus.load() == FolderStatus::none)
         reloadImages();
+    else if (folderStatus.load() != FolderStatus::loading)
+    {
+        // même dossier, déjà chargé : les sous-dossiers des looks d'après leur nom
+        const juce::ScopedLock sl (imageLock);
+        remapLookFolders();
+    }
 }
 
 bool PrismAudioProcessor::saveShowFile (const juce::File& file, const juce::String& appVersion)

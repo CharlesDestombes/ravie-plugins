@@ -480,6 +480,9 @@ int main (int argc, char* argv[])
         std::cout << what << (ok ? "  OK" : "  ECHEC") << "\n";
     };
 
+    // Cache disque des clips : un dossier propre aux tests, vidé à chaque lancement (le 1er chargement décode vraiment)
+    PrismAudioProcessor::clipCacheFolderOverride() = outDir.getChildFile ("clip-cache");
+    PrismAudioProcessor::clipCacheFolderOverride().deleteRecursively();
     PrismAudioProcessor proc;
     FakePlayHead head;
     proc.setPlayHead (&head);
@@ -2479,6 +2482,81 @@ int main (int argc, char* argv[])
                        + juce::String (rotDrop) + " / calme " + juce::String (rotCalm) + ", strobe " + juce::String (strobeVal)
                        + ", macros et RESET a 0");
         }
+        {
+            // Derby lightmaXX Triple Derby HP 4 CH à l'adresse 81 (u[80] couleurs, u[81] rotation, u[82] strobe, u[83] dimmer)
+            Rig s;
+            s.fixtures.push_back ({ "DERBY", "DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH", 81 });
+            s.style = Style::pulse;
+            in.look = 0;
+            in.blackout = in.strobe = false;
+            const auto* p = s.findProfile ("DERBY LIGHTMAXX TRIPLE HP RGBAW 4 CH");
+            bool profileOk = p != nullptr && p->channels.size() == 4 && p->kind == Kind::other
+                             && channelText (p->channels[0]) == "ROUE COULEURS 0-255 /30"
+                             && channelText (p->channels[1]) == "ROTATION FAISCEAUX 1-200" && channelText (p->channels[2]) == "STROBE 1-255"
+                             && channelText (p->channels[3]) == "DIMMER";
+            for (const char* line : { "ROUE COULEURS 0-255 /30", "ROTATION FAISCEAUX 1-200", "STROBE 1-255", "DIMMER" })
+            {
+                Channel c;
+                profileOk = profileOk && parseChannel (line, c) && channelText (c) == line;
+            }
+            std::set<int> colours;
+            int dimLo = 255, dimHi = 0, rotGroove = -1, strobeGroove = 0;
+            {
+                Engine e;
+                in.flashSafe = false;
+                play (e, s, in, 16.0, 140.0 / 60.0, 10.0, [&] (const auto& u, const auto&, double)
+                {
+                    colours.insert ((int) u[80]);
+                    dimLo = std::min (dimLo, (int) u[83]);
+                    dimHi = std::max (dimHi, (int) u[83]);
+                    rotGroove = u[81];
+                    strobeGroove = std::max (strobeGroove, (int) u[82]);
+                });
+            }
+            // Drop : strobe (FLASH SAFE coupé), rotation rapide ; FLASH SAFE : jamais de strobe ; SANS FLASHS : rotation lente,
+            // pas de strobe ; CALME : rotation arrêtée ; BLACKOUT : tout à 0 sauf la couleur
+            int strobeDrop = 0, rotDrop = 0, strobeSafe = 0, strobeNoFlash = 0, rotNoFlash = 0, rotCalm = -1, dimBlack = -1, rotBlack = -1;
+            const auto drop = [&] (bool safe, int reaction, int& strobeOut, int& rotOut)
+            {
+                Engine e;
+                in.flashSafe = safe;
+                s.fixtures[0].reaction = (uint8_t) reaction;
+                play (e, s, in, 1.0, 140.0 / 60.0, 29.0, [&] (const auto&, const auto&, double) {});
+                ++in.dropCount;
+                play (e, s, in, 1.0, 140.0 / 60.0, 30.0, [&] (const auto& u, const auto&, double)
+                {
+                    strobeOut = std::max (strobeOut, (int) u[82]);
+                    rotOut = std::max (rotOut, (int) u[81]);
+                });
+            };
+            int rotSafe = 0;
+            drop (false, reactAll, strobeDrop, rotDrop);
+            drop (true, reactAll, strobeSafe, rotSafe);
+            drop (false, reactNoFlash, strobeNoFlash, rotNoFlash);
+            s.fixtures[0].reaction = reactAll;
+            in.flashSafe = true;
+            {
+                Engine e;
+                s.style = Style::calm;
+                play (e, s, in, 2.0, 0.0, 40.0, [&] (const auto& u, const auto&, double) { rotCalm = u[81]; });
+                s.style = Style::pulse;
+                in.blackout = true;
+                play (e, s, in, 1.0, 140.0 / 60.0, 41.0, [&] (const auto& u, const auto&, double)
+                {
+                    dimBlack = u[83];
+                    rotBlack = u[81];
+                });
+                in.blackout = false;
+            }
+            check (profileOk && (int) colours.size() >= 2 && dimHi - dimLo > 100 && rotGroove >= 30 && rotGroove <= 60 && strobeGroove == 0
+                       && strobeDrop >= 150 && rotDrop >= 150 && rotDrop <= 200 && strobeSafe == 0 && strobeNoFlash == 0
+                       && rotNoFlash > 0 && rotNoFlash <= 60 && rotCalm == 0 && dimBlack == 0 && rotBlack == 0,
+                   "derby lightmaXX Triple HP 4 CH : " + juce::String ((int) colours.size()) + " couleurs, dimmer " + juce::String (dimLo) + "-"
+                       + juce::String (dimHi) + ", rotation groove " + juce::String (rotGroove) + " / drop " + juce::String (rotDrop)
+                       + " / sans flashs " + juce::String (rotNoFlash) + " / calme " + juce::String (rotCalm) + ", strobe drop "
+                       + juce::String (strobeDrop) + " / FLASH SAFE " + juce::String (strobeSafe) + " / sans flashs "
+                       + juce::String (strobeNoFlash) + ", blackout " + juce::String (dimBlack) + "/" + juce::String (rotBlack));
+        }
 
         {
             // RÉACTION par appareil : PAR 1 (1) suit tout, PAR 2 (4) SANS FLASHS, LYRE 15 CH (41) AMBIANCE SEULE,
@@ -3105,6 +3183,91 @@ int main (int argc, char* argv[])
                "dossier introuvable -> signale, pas de plantage");
     }
 
+    // Sous-dossiers : chaque look peut n'utiliser que les images / clips d'un sous-dossier (PAYSAGES, DESSINS ANIMES...)
+    const auto treeDir = outDir.getChildFile ("folder-tree");
+    {
+        treeDir.deleteRecursively();
+        treeDir.createDirectory();
+        auto put = [&] (const juce::String& rel)
+        {
+            // Une image différente par fichier (couleur tirée du nom, nom écrit dessus) : vignettes reconnaissables
+            const auto f = treeDir.getChildFile (rel);
+            f.getParentDirectory().createDirectory();
+            juce::Image im (juce::Image::RGB, 640, 360, true);
+            juce::Graphics g (im);
+            const float hue = (float) (rel.hashCode() & 0xffff) / 65535.0f;
+            g.setGradientFill (juce::ColourGradient (juce::Colour::fromHSV (hue, 0.8f, 0.9f, 1.0f), 0, 0,
+                                                     juce::Colour::fromHSV (hue + 0.15f, 0.9f, 0.3f, 1.0f), 640, 360, false));
+            g.fillAll();
+            g.setColour (juce::Colours::white);
+            g.setFont (juce::FontOptions (56.0f, juce::Font::bold));
+            g.drawText (f.getFileNameWithoutExtension().fromFirstOccurrenceOf ("-", false, false).toUpperCase(), im.getBounds(), juce::Justification::centred);
+            f.deleteFile();
+            juce::FileOutputStream out (f);
+            juce::JPEGImageFormat().writeImageToStream (im, out);
+        };
+        put ("racine.jpg");
+        put ("PAYSAGES/01-mer.jpg");
+        put ("PAYSAGES/02-montagne.jpg");
+        put ("DESSINS ANIMES/01-chat.jpg");
+        treeDir.getChildFile ("VIDE").createDirectory();               // sans image : pas proposé
+        treeDir.getChildFile ("PAYSAGES/notes.txt").replaceWithText ("x"); // ignoré
+        PrismAudioProcessor tp;
+        tp.setImageFolder (treeDir.getFullPathName());
+        waitLoaded (tp);
+        auto imgs = tp.getImages();
+        auto names = tp.getImageFolders();
+        check (imgs.size() == 4 && names == juce::StringArray { "DESSINS ANIMES", "PAYSAGES" } && imgs[0]->folder == 0
+                   && imgs[1]->folder == 1 && imgs[2]->folder == 2 && imgs[3]->folder == 2 && imgs[2]->name == "01-mer",
+               "sous-dossiers : " + juce::String ((int) imgs.size()) + " images, sous-dossiers " + names.joinIntoString (" / ")
+                   + " (racine d'abord, puis par ordre alphabetique, sous-dossier vide ignore)");
+        const int fi = PrismAudioProcessor::lookIndex ("imgfolder");
+        check (fi == PrismAudioProcessor::numLookParams - 1 && tp.value ("imgfolder") == 0.0f,
+               "SOUS-DOSSIER : reglage de look ajoute en fin de liste, TOUS par defaut");
+        setP (tp, "imgfolder", 2.0f); // PAYSAGES
+        tp.storeLook (1);
+        setP (tp, "imgfolder", 1.0f); // DESSINS ANIMES
+        tp.storeLook (2);
+        setP (tp, "imgfolder", 0.0f);
+        tp.storeLook (3);
+        juce::MemoryBlock mb;
+        tp.getStateInformation (mb);
+        // Un nouveau sous-dossier « ABSTRAIT » arrive en tête : PAYSAGES passe au n° 3, DESSINS ANIMES au n° 2
+        put ("ABSTRAIT/01-forme.jpg");
+        PrismAudioProcessor copy;
+        copy.setStateInformation (mb.getData(), (int) mb.getSize());
+        waitLoaded (copy);
+        check (copy.getImageFolders().size() == 3 && juce::roundToInt (copy.lookValue (1, fi)) == 3 && juce::roundToInt (copy.lookValue (2, fi)) == 2
+                   && juce::roundToInt (copy.lookValue (3, fi)) == 0,
+               "session rechargee apres ajout d'un sous-dossier : look 1 toujours sur PAYSAGES (n. " + juce::String (copy.lookValue (1, fi))
+                   + "), look 2 sur DESSINS ANIMES, look 3 sur TOUS");
+        // Même chose avec RELIRE sur le même processeur
+        tp.reloadImages();
+        waitLoaded (tp);
+        check (juce::roundToInt (tp.lookValue (1, fi)) == 3 && juce::roundToInt (tp.lookValue (2, fi)) == 2 && tp.getImages().size() == 5,
+               "RELIRE apres ajout d'un sous-dossier : les looks gardent leur sous-dossier");
+        // Session d'avant les sous-dossiers : les looks prennent TOUS
+        if (auto xml = juce::AudioProcessor::getXmlFromBinary (mb.getData(), (int) mb.getSize()))
+        {
+            if (auto* looksXml = xml->getChildByName ("LOOKS"))
+                for (auto* look : looksXml->getChildIterator())
+                {
+                    look->removeAttribute ("imgfolder");
+                    look->removeAttribute ("imgfoldername");
+                }
+            juce::MemoryBlock oldMb;
+            juce::AudioProcessor::copyXmlToBinary (*xml, oldMb);
+            PrismAudioProcessor old;
+            old.setStateInformation (oldMb.getData(), (int) oldMb.getSize());
+            waitLoaded (old);
+            check (old.hasLook (1) && juce::roundToInt (old.lookValue (1, fi)) == 0 && juce::roundToInt (old.lookValue (2, fi)) == 0,
+                   "ancienne session (sans sous-dossier) : looks sur TOUS, rien ne change");
+        }
+        else
+            check (false, "ancienne session : lecture XML");
+        treeDir.getChildFile ("ABSTRAIT").deleteRecursively();
+    }
+
     // Clips vidéo : un clip de test 1280 x 720 à 60 i/s (ffmpeg), lu, réduit à 854 px et 30 i/s, gardé en JPEG
     const auto clipDir = outDir.getChildFile ("clip-folder");
     bool haveClip = false;
@@ -3172,6 +3335,58 @@ int main (int argc, char* argv[])
         check (clipProc.getImages().size() == 2 && clipProc.folderStatus.load() == PrismAudioProcessor::FolderStatus::ready,
                "clips : fichier video abime ignore, clip deja lu repris sans le relire");
         clipDir.getChildFile ("03-casse.mp4").deleteFile();
+
+        // Démarrage suivant : le clip est relu depuis le cache disque, identique, sans être redécodé
+        {
+            const auto cacheFiles = PrismAudioProcessor::clipCacheFolder().findChildFiles (juce::File::findFiles, false, "*.prismclip");
+            PrismAudioProcessor again;
+            const double c0 = juce::Time::getMillisecondCounterHiRes();
+            again.setImageFolder (clipDir.getFullPathName());
+            for (int k = 0; k < 1500 && again.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                juce::Thread::sleep (5);
+            const double cachedSeconds = (juce::Time::getMillisecondCounterHiRes() - c0) / 1000.0;
+            const auto items2 = again.getImages();
+            const auto* clip2 = items2.size() == 2 ? items2[0]->clip.get() : nullptr;
+            bool same = clip != nullptr && clip2 != nullptr && clip2->numFrames() == clip->numFrames() && clip2->fps == clip->fps
+                        && clip2->bytes() == clip->bytes() && items2[0]->thumbnail.getWidth() == 160;
+            for (int i = 0; same && i < clip->numFrames(); i += 7)
+                same = clip2->frames[(size_t) i]->matches (clip->frames[(size_t) i]->getData(), clip->frames[(size_t) i]->getSize());
+            check (cacheFiles.size() == 1 && again.clipsFromCache.load() == 1 && again.clipsDecoded.load() == 0 && same && cachedSeconds < loadSeconds,
+                   "clips : 2e demarrage relu depuis le cache disque en " + juce::String (cachedSeconds, 2) + " s (au lieu de "
+                       + juce::String (loadSeconds, 1) + " s), images identiques");
+            // Cache abîmé : ignoré, le clip est redécodé
+            if (! cacheFiles.isEmpty())
+                cacheFiles[0].replaceWithText ("abime");
+            PrismAudioProcessor broken;
+            broken.setImageFolder (clipDir.getFullPathName());
+            for (int k = 0; k < 1500 && broken.folderStatus.load() == PrismAudioProcessor::FolderStatus::loading; ++k)
+                juce::Thread::sleep (20);
+            check (broken.clipsDecoded.load() == 1 && broken.clipsFromCache.load() == 0 && broken.getImages().size() == 2
+                       && broken.getImages()[0]->clip != nullptr && broken.getImages()[0]->clip->numFrames() == clip->numFrames(),
+                   "clips : fichier de cache abime -> clip relu normalement et cache refait");
+            // Budget mémoire presque épuisé : relu coupé plus court depuis le cache, comme au décodage
+            bool cut = false;
+            size_t small = clip->bytes() / 3;
+            juce::ignoreUnused (cut);
+            auto shortEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), small);
+            check (shortEntry != nullptr && shortEntry->clip->truncated && shortEntry->clip->numFrames() < clip->numFrames() / 2 && small < clip->bytes() / 3,
+                   "clips : depuis le cache, coupe plus court si la memoire des clips est pleine");
+            // Part équitable : beaucoup de clips -> chacun coupé à sa part, jamais une seule image figée ;
+            // le cache disque garde le clip entier
+            size_t big = PrismAudioProcessor::maxClipMemory;
+            const size_t half = clip->bytes() / 2;
+            auto halfEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), big, half);
+            size_t big2 = PrismAudioProcessor::maxClipMemory;
+            auto fullEntry = again.loadClipFileForTest (clipDir.getChildFile ("01-clip.mp4"), big2);
+            check (halfEntry != nullptr && halfEntry->clip->numFrames() > clip->numFrames() / 3 && halfEntry->clip->numFrames() < clip->numFrames() * 2 / 3
+                       && PrismAudioProcessor::maxClipMemory - big <= half && fullEntry != nullptr && fullEntry->clip->numFrames() == clip->numFrames(),
+                   "clips : part memoire equitable (" + juce::String (halfEntry != nullptr ? halfEntry->clip->numFrames() : 0) + " images sur "
+                       + juce::String (clip->numFrames()) + "), le cache garde le clip entier");
+            // Mémoire épuisée : le clip garde au moins une image (pas de plantage)
+            PrismClip tiny = *clip;
+            PrismAudioProcessor::trimClipForTest (tiny, 0);
+            check (tiny.numFrames() >= 1 && tiny.truncated, "clips : memoire epuisee -> au moins une image");
+        }
     }
 
     // Caméra en direct : sans caméra possible (Linux), signalé ; avec une fausse caméra, ouverte, choisie, fermée
@@ -3556,6 +3771,54 @@ int main (int argc, char* argv[])
         proc.jumpToImage.store (1);
         pump (900);
         check (view.shownImage.load() == 1, "clic sur la vignette 2 -> image 2 affichee");
+        // SOUS-DOSSIER : le diaporama ne tourne que sur les images du sous-dossier du look, changement instantané
+        {
+            const auto previousFolder = proc.getImageFolder();
+            proc.setImageFolder (treeDir.getFullPathName()); // racine, DESSINS ANIMES (1), PAYSAGES (2 et 3)
+            waitLoaded (proc);
+            setP (proc, "imgchange", 0.0f); // toutes les 4 mesures
+            setP (proc, "imgfolder", 2.0f);
+            juce::Array<int> seenPaysages;
+            for (int k = 0; k < 60; ++k)
+            {
+                pump (200);
+                seenPaysages.addIfNotAlreadyThere (view.shownImage.load());
+            }
+            // Capture de l'interface : SOUS-DOSSIER sur PAYSAGES, vignettes des autres sous-dossiers assombries
+            juce::Desktop::getInstance().getMainMouseSource().setScreenPosition ({ 0.0f, 0.0f }); // pas de bulle d'aide
+            pump (800);
+            {
+                const auto shotFile = outDir.getChildFile ("prism-ui-sous-dossier.png");
+                shotFile.deleteFile();
+                juce::FileOutputStream os (shotFile);
+                juce::PNGImageFormat().writeImageToStream (ed->createComponentSnapshot (ed->getLocalBounds(), true, 1.0f), os);
+            }
+            setP (proc, "imgfolder", 1.0f);
+            pump (150);
+            const int cartoon = view.shownImage.load();
+            setP (proc, "imgfolder", 0.0f);
+            juce::Array<int> seenAll;
+            for (int k = 0; k < 120; ++k)
+            {
+                pump (200);
+                seenAll.addIfNotAlreadyThere (view.shownImage.load());
+            }
+            seenPaysages.sort();
+            check (seenPaysages == juce::Array<int> { 2, 3 } && cartoon == 1 && seenAll.size() >= 3,
+                   "SOUS-DOSSIER PAYSAGES : images vues " + juce::String (seenPaysages.size()) + " (2 et 3 seulement), DESSINS ANIMES : image "
+                       + juce::String (cartoon + 1) + " tout de suite, TOUS : " + juce::String (seenAll.size()) + " images");
+            // Vignette cliquée hors du sous-dossier : montrée quand même
+            setP (proc, "imgfolder", 2.0f);
+            setP (proc, "imgchange", 3.0f);
+            proc.jumpToImage.store (0);
+            pump (300);
+            check (view.shownImage.load() == 0, "SOUS-DOSSIER : clic sur une vignette d'un autre sous-dossier -> affichee quand meme");
+            setP (proc, "imgfolder", 0.0f);
+            proc.setImageFolder (previousFolder);
+            waitLoaded (proc);
+            proc.jumpToImage.store (1);
+            pump (300);
+        }
         setP (proc, "scene", 0.0f);
         setP (proc, "overlay", 1.0f);
         setP (proc, "ovsize", 0.5f);
