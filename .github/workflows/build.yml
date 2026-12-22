@@ -25,6 +25,10 @@ on:
         description: "Compiler aussi la version Mac"
         type: boolean
         default: false
+      windows:
+        description: "Compiler la version Windows (décocher pour le Mac seul)"
+        type: boolean
+        default: true
 
 env:
   SCCACHE_GHA_ENABLED: "true"
@@ -32,6 +36,7 @@ env:
 
 jobs:
   windows:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-latest
     timeout-minutes: 150 # garde-fou : une compilation bloquée ne tourne pas 6 h (sans cache, tout compiler prend ~2 h)
     steps:
@@ -180,7 +185,9 @@ jobs:
 
   macos:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.macos
-    runs-on: macos-latest
+    # Mac Intel : les machines Mac M1 de GitHub manquent souvent (job jamais démarré, vu le 22/12/2026).
+    # La compilation croisée donne les mêmes plug-ins universels, comme pour prism-live-mac.yml.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
         with:

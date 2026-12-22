@@ -4030,49 +4030,50 @@ int main (int argc, char* argv[])
             measure ("prism-colour-contrast.png", cHi, lHi);
             setP (proc, "ccontrast", 0.5f);
             // BLUR : la netteté (écart moyen entre pixels voisins) baisse dans les trois modes.
-            // L'image bouge avec la musique (PULSE, kicks) : une seule prise variait de ±3 %, autant que le
-            // flou KICK entre deux kicks (le test échouait 1 fois sur 3). Moyenne de 6 prises étalées sur 2 temps.
+            // L'image bouge avec la musique (clip, PULSE, kicks) : mesurer « net » une fois pour toutes puis chaque mode
+            // plus tard comparait des instants différents (échecs au hasard sur une machine lente). Chaque prise floue
+            // est donc comparée à une prise nette faite juste avant, 6 paires par mode.
             auto sharpness = [&] (const juce::String& name)
             {
-                double sum = 0.0;
-                for (int k = 0; k < 6; ++k)
-                {
-                    if (k > 0)
-                        pump (200);
-                    if (! capture (name))
-                        return -1.0;
-                    // réduite au tiers : le grain et les lignes d'écran ne comptent plus
-                    auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
-                    img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
-                    double d = 0.0;
-                    int n = 0;
-                    for (int y = 0; y < img.getHeight(); ++y)
-                        for (int x = 0; x + 1 < img.getWidth(); ++x)
-                        {
-                            d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
-                            ++n;
-                        }
-                    if (n == 0)
-                        return -1.0;
-                    sum += d / n;
-                }
-                return sum / 6.0;
+                if (! capture (name))
+                    return -1.0;
+                // réduite au tiers : le grain et les lignes d'écran ne comptent plus
+                auto img = juce::ImageFileFormat::loadFrom (outDir.getChildFile (name));
+                img = img.rescaled (juce::jmax (1, img.getWidth() / 3), juce::jmax (1, img.getHeight() / 3), juce::Graphics::highResamplingQuality);
+                double d = 0.0;
+                int n = 0;
+                for (int y = 0; y < img.getHeight(); ++y)
+                    for (int x = 0; x + 1 < img.getWidth(); ++x)
+                    {
+                        d += std::abs (img.getPixelAt (x, y).getBrightness() - img.getPixelAt (x + 1, y).getBrightness());
+                        ++n;
+                    }
+                return n > 0 ? d / n : -1.0;
             };
-            const double sharp0 = sharpness ("prism-blur-off.png");
-            double blurred[3];
+            double sharp[3] {}, blurred[3] {};
+            bool blurShots = true;
             const char* blurNames[] = { "motion", "kick", "bass" };
-            setP (proc, "blur", 1.0f);
             for (int m = 0; m < 3; ++m)
             {
                 setP (proc, "blurmode", (float) m);
-                pump (900);
-                blurred[m] = sharpness (juce::String ("prism-blur-") + blurNames[m] + ".png");
+                for (int k = 0; k < 6; ++k)
+                {
+                    setP (proc, "blur", 0.0f);
+                    pump (150);
+                    const double a = sharpness ("prism-blur-off.png");
+                    setP (proc, "blur", 1.0f);
+                    pump (150);
+                    const double b = sharpness (juce::String ("prism-blur-") + blurNames[m] + ".png");
+                    blurShots = blurShots && a > 0.0 && b >= 0.0;
+                    sharp[m] += a / 6.0;
+                    blurred[m] += b / 6.0;
+                }
             }
             setP (proc, "blur", 0.0f);
             setP (proc, "blurmode", 0.0f);
-            std::printf ("  flou : net %.4f | MOTION %.4f | KICK %.4f | BASS %.4f\n", sharp0, blurred[0], blurred[1], blurred[2]);
-            check (sharp0 > 0.0 && blurred[0] >= 0.0 && blurred[0] < sharp0 * 0.92 && blurred[1] >= 0.0 && blurred[1] < sharp0 * 0.95
-                       && blurred[2] >= 0.0 && blurred[2] < sharp0 * 0.92,
+            std::printf ("  flou (net > flou) : MOTION %.4f > %.4f | KICK %.4f > %.4f | BASS %.4f > %.4f\n",
+                         sharp[0], blurred[0], sharp[1], blurred[1], sharp[2], blurred[2]);
+            check (blurShots && blurred[0] < sharp[0] * 0.92 && blurred[1] < sharp[1] * 0.95 && blurred[2] < sharp[2] * 0.92,
                    "BLUR : l'image est plus floue en MOTION, KICK et BASS");
             setP (proc, "image", 1.0f);
             std::printf ("  couleur : OFF chroma %.1f lum %.1f | N&B %.1f | SAT 0 %.1f | NEGATIF ecart %.1f | CONTRAST+ chroma %.1f\n",
