@@ -10,7 +10,9 @@ name: Dernière version
 # « Prism Live Mac » de la même branche, et remplace ceux de la Release.
 # Marche aussi avec les fusions « [skip ci] ». S'il manque un fichier (pas de build Mac
 # sur la branche, artifact expiré), l'ancien est gardé dans la Release.
-# À la main : onglet Actions > Dernière version > Run workflow, avec le nom d'une branche.
+# À la main : onglet Actions > Dernière version > Run workflow, avec le nom d'une branche. « runs »
+# désigne des builds précis, par exemple quand Windows a réussi mais qu'un autre job du même build a échoué
+# (l'artifact d'un système n'existe que si sa compilation et ses vérifications ont réussi).
 
 on:
   pull_request:
@@ -22,6 +24,10 @@ on:
         description: "Branche dont reprendre les fichiers compilés"
         required: true
         default: main
+      runs:
+        description: "Numéros de builds précis à prendre d'abord, séparés par des espaces (facultatif)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -38,6 +44,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
       BRANCH: ${{ github.event.pull_request.head.ref || inputs.branche }}
+      RUNS: ${{ inputs.runs }}
       SHA: ${{ github.event.pull_request.merge_commit_sha || github.sha }}
     steps:
       - name: Récupérer les fichiers compilés
@@ -45,7 +52,7 @@ jobs:
           mkdir -p dist
           # $1 = fichier du workflow, $2 = nom de l'artifact
           fetch() {
-            for run in $(gh api "repos/$REPO/actions/workflows/$1/runs?branch=$BRANCH&status=success&per_page=20" --jq '.workflow_runs[].id'); do
+            for run in $RUNS $(gh api "repos/$REPO/actions/workflows/$1/runs?branch=$BRANCH&status=success&per_page=20" --jq '.workflow_runs[].id'); do
               if gh api "repos/$REPO/actions/runs/$run/artifacts" --jq ".artifacts[] | select(.name==\"$2\" and .expired==false) | .id" | grep -q .; then
                 gh run download "$run" -R "$REPO" -n "$2" -D dist && echo "$2 : build $run" && return 0
               fi
@@ -53,6 +60,7 @@ jobs:
             echo "::warning::$2 introuvable pour la branche $BRANCH : l'ancien fichier reste dans la Release"
           }
           fetch build.yml RAVIE-plugins-Windows
+          fetch build.yml RAVIE-plugins-macOS
           fetch prism-live-mac.yml RAVIE-Prism-Live-Mac
           ls -la dist
 
@@ -65,9 +73,10 @@ jobs:
 
           - RAVIE-plugins-Setup.exe : installeur Windows (VST3 + Prism Live)
           - RAVIE-plugins-Windows.zip : les mêmes fichiers en zip
+          - RAVIE-plugins-macOS.zip : les VST3 pour Mac (Apple Silicon et Intel), sans installeur
           - RAVIE-Prism-Live-Mac.dmg : Prism Live pour Mac (lire « A LIRE - premier lancement.txt » dans le .dmg)
 
-          Le .dmg Mac n'est remplacé que quand Prism Live Mac a été recompilé sur la branche."
+          Les fichiers Mac ne sont remplacés que quand le Mac a été recompilé."
           # Déplace (ou crée) le tag "latest" ; aucune CI ne se relance (filtre "v*")
           gh api -X PATCH "repos/$REPO/git/refs/tags/latest" -f sha="$SHA" -F force=true > /dev/null \
             || gh api -X POST "repos/$REPO/git/refs" -f ref=refs/tags/latest -f sha="$SHA" > /dev/null
