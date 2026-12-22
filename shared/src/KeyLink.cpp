@@ -14,6 +14,7 @@
 #else
  #include <fcntl.h>
  #include <sys/mman.h>
+ #include <sys/stat.h>
  #include <unistd.h>
 #endif
 
@@ -51,7 +52,9 @@ std::atomic<uint32_t>* sharedWord() noexcept
         const int fd = shm_open ("/ravie_keylink_v1", O_CREAT | O_RDWR, 0600);
         if (fd >= 0)
         {
-            if (ftruncate (fd, 64) == 0)
+            // Sur Mac, seul le premier plug-in peut fixer la taille : pour les suivants, ftruncate échoue alors que la mémoire est prête
+            struct stat info {};
+            if (ftruncate (fd, 64) == 0 || (fstat (fd, &info) == 0 && info.st_size >= 64))
             {
                 void* p = mmap (nullptr, 64, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
                 if (p != MAP_FAILED)

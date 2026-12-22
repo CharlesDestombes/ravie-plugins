@@ -17,6 +17,7 @@
 #else
  #include <fcntl.h>
  #include <sys/mman.h>
+ #include <sys/stat.h>
  #include <unistd.h>
 #endif
 
@@ -52,7 +53,9 @@ Slot* slots() noexcept
         const int fd = shm_open ("/ravie_etaulink_v1", O_CREAT | O_RDWR, 0600);
         if (fd >= 0)
         {
-            if (ftruncate (fd, (off_t) memorySize) == 0)
+            // Sur Mac, seul le premier plug-in peut fixer la taille : pour les suivants, ftruncate échoue alors que la mémoire est prête
+            struct stat info {};
+            if (ftruncate (fd, (off_t) memorySize) == 0 || (fstat (fd, &info) == 0 && info.st_size >= (off_t) memorySize))
                 if (void* p = mmap (nullptr, memorySize, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0); p != MAP_FAILED)
                     mem = p;
             close (fd);
