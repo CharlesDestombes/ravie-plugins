@@ -188,6 +188,7 @@ jobs:
     # Mac Intel : les machines Mac M1 de GitHub manquent souvent (job jamais démarré, vu le 22/12/2026).
     # La compilation croisée donne les mêmes plug-ins universels, comme pour prism-live-mac.yml.
     runs-on: macos-15-intel
+    timeout-minutes: 240 # garde-fou
     steps:
       - uses: actions/checkout@v7
         with:
@@ -202,7 +203,9 @@ jobs:
           -DRAVIE_LTO=${{ env.RAVIE_LTO }}
 
       - name: Build VST3
-        run: cmake --build build --parallel --target ravie_vst3
+        # Nombre de tâches fixé : « --parallel » seul lance make sans limite, et compiler les 19 plug-ins à la fois
+        # a saturé la machine jusqu'à la perdre (22/12/2026, au bout de 2 h)
+        run: cmake --build build --parallel 4 --target ravie_vst3
 
       - name: Package
         run: |
