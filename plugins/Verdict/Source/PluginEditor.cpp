@@ -279,7 +279,10 @@ public:
         g.drawText (processor.getStatus(), statusArea, juce::Justification::centredLeft);
         g.setColour (textDim);
         g.drawText ("CIBLE", targetArea, juce::Justification::centredLeft);
-        g.drawText ("PROFIL : " + processor.getProfileName() + "  (DOCUMENTS/RAVIE/VERDICT PROFILES)", profileArea, juce::Justification::centredLeft);
+        g.drawText ("PROFIL : " + processor.getProfileName(), profileArea.withTrimmedBottom (profileArea.getHeight() / 2), juce::Justification::centredLeft);
+        g.setFont (monoFont (9.0f));
+        g.drawText ("DOCUMENTS/RAVIE/VERDICT PROFILES", profileArea.withTrimmedTop (profileArea.getHeight() / 2), juce::Justification::centredLeft);
+        g.setFont (monoFont (11.0f, true));
 
         // Alignement de volume
         const auto refP = processor.getReferenceProfile();
@@ -345,6 +348,8 @@ public:
         else
         {
             primed = false;
+            g.setColour (background); // efface la ligne du 0 dB derrière le message
+            g.fillRect (plot.withSizeKeepingCentre (juce::jmin (plot.getWidth(), 520.0f), 22.0f));
             g.setColour (textDim);
             g.setFont (monoFont (12.0f, true));
             g.drawText (target.valid ? "LANCE LA LECTURE POUR ANALYSER TON MIX" : "CHOISIS UNE CIBLE : REFERENCE CHARGEE OU PROFIL DE GENRE",
@@ -1604,8 +1609,8 @@ void VerdictAudioProcessorEditor::paint (juce::Graphics& g)
         // Ce que montrent les graphiques, rappelé à droite des onglets
         g.setFont (monoFont (10.0f, true));
         g.setColour (listeningRefShown ? accentBright : textDim);
-        g.drawFittedText (listeningRefShown ? "TU ECOUTES LA REF, MAIS LES GRAPHIQUES MESURENT TON MIX\n(LA PISTE OU VERDICT EST INSERE)"
-                                            : "GRAPHIQUES : TON MIX = LE SON DE LA PISTE\nOU VERDICT EST INSERE (EN GENERAL LE MASTER)",
+        g.drawFittedText (listeningRefShown ? "TU ECOUTES LA REF\nGRAPHIQUES = TON MIX"
+                                            : "GRAPHIQUES = TON MIX\n(LA PISTE OU EST VERDICT)",
                           sourceArea, juce::Justification::centredRight, 2);
     }
     drawPanel (g, contentArea.toFloat().expanded (0.0f, 0.0f), "");

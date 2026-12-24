@@ -31,6 +31,9 @@ public:
     int getKey() const noexcept { return key; }
     bool isReleased() const noexcept { return released; }
     uint64_t getAge() const noexcept { return startedAt; }
+    /** Dernière sortie (pour éteindre en douceur une voix volée). */
+    float getLastLeft() const noexcept { return lastL; }
+    float getLastRight() const noexcept { return lastR; }
     /** Position de lecture (fraction du sample), pour l'affichage. */
     double getPosition() const noexcept { return sample != nullptr && sample->length() > 0 ? timeline / sample->length() : 0.0; }
 
@@ -66,6 +69,7 @@ public:
         filterCounter = 0;
         grains = {};
         grainCountdown = 0;
+        lastL = lastR = 0.0f;
         active = true;
     }
 
@@ -104,8 +108,10 @@ public:
         if (! active)
             return;
         filter (l, r);
-        outL += l * e * gain * panL * 1.41421356f;
-        outR += r * e * gain * panR * 1.41421356f;
+        lastL = l * e * gain * panL * 1.41421356f;
+        lastR = r * e * gain * panR * 1.41421356f;
+        outL += lastL;
+        outR += lastR;
     }
 
 private:
@@ -273,5 +279,6 @@ private:
     bool bypass = true;
     float cutoffNow = 20000.0f, gCoef = 0.5f, kCoef = 2.0f, a1 = 0.5f;
     std::array<float, 2> ic1 {}, ic2 {};
+    float lastL = 0.0f, lastR = 0.0f;
 };
 } // namespace stab

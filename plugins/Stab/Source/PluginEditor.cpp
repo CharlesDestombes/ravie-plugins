@@ -304,7 +304,7 @@ void StabAudioProcessorEditor::resized()
     area.removeFromTop (10);
 
     row = area;
-    chordPanel = row.removeFromLeft (44 + 120 + 10 + 90 + 10 + 2 * kw);
+    chordPanel = row.removeFromLeft (44 + 120 + 10 + 112 + 10 + 2 * kw);
     {
         auto r = panelInner (chordPanel);
         auto col = r.removeFromLeft (120).withTrimmedTop (4);
@@ -312,7 +312,7 @@ void StabAudioProcessorEditor::resized()
         col.removeFromTop (6);
         learnButton.setBounds (col.removeFromTop (26));
         r.removeFromLeft (10);
-        col = r.removeFromLeft (90).withTrimmedTop (4);
+        col = r.removeFromLeft (112).withTrimmedTop (4);
         keyChoice.setBounds (col.removeFromTop (44));
         col.removeFromTop (2);
         scaleChoice.setBounds (col.removeFromTop (44));

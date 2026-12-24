@@ -492,6 +492,9 @@ void StripView::paint (juce::Graphics& g)
         const bool hit = processor.stepHit (track, ts, i);
         const bool acc = hit && isAccent (ts.steps, ts.hits, ts.rot, ts.acc, i);
         const float alpha = ts.on ? 1.0f : 0.3f;
+        // Fond de la case d'abord, le coup par-dessus
+        g.setColour (panelLight.withMultipliedAlpha (alpha));
+        g.fillRect (cell);
         if (hit)
         {
             const int sv = processor.getStepVelocity (track, i);
@@ -506,11 +509,6 @@ void StripView::paint (juce::Graphics& g)
             g.setColour (text.withMultipliedAlpha (alpha));
             g.setFont (monoFont (8.0f, true));
             g.drawText ("?", cell.withHeight (10.0f), juce::Justification::centred);
-        }
-        else
-        {
-            g.setColour (panelLight.withMultipliedAlpha (alpha));
-            g.fillRect (cell);
         }
         if (i % 4 == 0)
         {

@@ -91,9 +91,9 @@ const std::vector<ravie::ui::FactoryPreset>& StabAudioProcessor::factoryPresets(
         { "ORCH HIT", { { "source", 4 }, { "vintage", 2 } } },
         { "HOOVER BRASS", { { "source", 3 }, { "chord", 6 }, { "spread", 0.8f }, { "reso", 0.35f }, { "cutoff", 3000 }, { "fenv", 0.5f }, { "fdecay", 300 } } },
         { "DUB TECHNO", { { "source", 5 }, { "cutoff", 1400 }, { "reso", 0.5f }, { "fenv", 0.35f }, { "fdecay", 120 }, { "decay", 300 }, { "sustain", 0 } } },
-        { "HEY! TIMESTRETCH", { { "source", 6 }, { "mode", 1 }, { "grain", 28 }, { "speed", 1.0f }, { "vintage", 2 } } },
-        { "OH JUNGLE", { { "source", 7 }, { "mode", 1 }, { "grain", 18 }, { "speed", 0.5f }, { "vintage", 3 } } },
-        { "YEAH REVERSE", { { "source", 8 }, { "reverse", 1 }, { "vintage", 1 } } },
+        { "HEY! TIMESTRETCH", { { "source", 6 }, { "mode", 1 }, { "grain", 28 }, { "speed", 1.0f }, { "vintage", 2 }, { "output", -3.0f } } },
+        { "OH JUNGLE", { { "source", 7 }, { "mode", 1 }, { "grain", 18 }, { "speed", 0.5f }, { "vintage", 3 }, { "output", -7.0f } } },
+        { "YEAH REVERSE", { { "source", 8 }, { "reverse", 1 }, { "vintage", 1 }, { "output", -4.0f } } },
         { "8-BIT GABBER STAB", { { "source", 1 }, { "chord", 7 }, { "vintage", 4 }, { "decay", 200 }, { "sustain", 0 } } },
         { "TRANCE PLUCK", { { "source", 3 }, { "chord", 1 }, { "cutoff", 900 }, { "reso", 0.4f }, { "fenv", 0.6f }, { "fdecay", 160 }, { "decay", 250 },
                             { "sustain", 0 }, { "spread", 0.9f } } },
@@ -142,6 +142,7 @@ void StabAudioProcessor::prepareToPlay (double sr, int)
     sampleRate = sr;
     for (auto& v : voices)
         v = stab::Voice();
+    stolen.prepare (sr);
     holdPhase = 0.0;
     heldL = heldR = 0.0f;
     bend = 0.0;
@@ -213,10 +214,13 @@ void StabAudioProcessor::noteOn (int key, float velocity, const stab::SamplePtr&
                 break;
             }
         if (target == nullptr)
+        {
             for (auto& v : voices)
                 if (target == nullptr || (v.isReleased() && ! target->isReleased())
                     || (v.isReleased() == target->isReleased() && v.getAge() < target->getAge()))
                     target = &v;
+            stolen.add (target->getLastLeft(), target->getLastRight());
+        }
         const float pan = n > 1 ? spread * (2.0f * (float) i / (float) (n - 1) - 1.0f) : 0.0f;
         target->start (sample, key, key + intervals[(size_t) i], vel * chordGain, pan, current, sampleRate, ++voiceCounter);
         target->setPitch (voiceSemitones (*target));
@@ -356,6 +360,7 @@ void StabAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
         float l = 0.0f, r = 0.0f;
         for (auto& v : voices)
             v.render (l, r);
+        stolen.process (l, r);
 
         if (vintage > 0)
         {

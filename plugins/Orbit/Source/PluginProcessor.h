@@ -62,7 +62,10 @@ private:
     std::array<orbit::DelayLine, 2> delayLines;
     std::array<orbit::PitchShifter, 2> delayShifters;
     std::array<orbit::OnePole, 2> delayLow, delayHigh;
-    float delaySamples = 0.0f, delayTarget = 0.0f, delaySlew = 0.001f, wowPhase = 0.0f;
+    double delaySamples = 0.0, delayTarget = 0.0, delaySlew = 0.001;
+    double offsetL = -1.0, offsetR = -1.0; // décalage L / R du délai (négatif = pas encore réglé)
+    float wowPhase = 0.0f;
+    ravie::dsp::FreezeFade freezeFade;
 
     orbit::DelayLine predelayLine[2];
     orbit::Fdn fdn;

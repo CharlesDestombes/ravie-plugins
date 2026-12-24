@@ -169,6 +169,8 @@ void AcidFilterAudioProcessor::prepareToPlay (double newSampleRate, int samplesP
     for (auto* s : { &resoSmooth, &driveSmooth, &envModSmooth, &mixSmooth, &outputSmooth })
         s->reset (sampleRate, 0.02);
     resoSmooth.setCurrentAndTargetValue (pReso->load());
+    displayCutoff.store (pCutoff->load() * cutoffCompensation (resonanceToK (pReso->load())), std::memory_order_relaxed);
+    displayK.store (resonanceToK (pReso->load()), std::memory_order_relaxed);
     driveSmooth.setCurrentAndTargetValue (pDrive->load());
     envModSmooth.setCurrentAndTargetValue (pEnvMod->load());
     mixSmooth.setCurrentAndTargetValue (pMix->load());
@@ -332,8 +334,7 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
             const float saturation = 1.0f + driveSmooth.getNextValue() * 7.0f + accentCv * 2.5f;
             const float gain = makeupGain (k) * std::sqrt (saturation);
             const float reso01 = juce::jlimit (0.0f, 1.0f, pReso->load());
-            const float svfQ = 0.6f + reso01 * reso01 * 14.0f;
-            const float svfBpGain = 1.0f + 0.5f / svfQ;
+            const float q = svfQ (reso01), svfBpGain = svfBandGain (reso01);
             const float mix = mixSmooth.getNextValue();
             const float outGain = outputSmooth.getNextValue();
 
@@ -349,7 +350,7 @@ void AcidFilterAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, j
                 f.setSaturation (saturation);
                 auto& svf = svfs[(size_t) ch];
                 if (mode != modeLP)
-                    svf.set (juce::jmin (fc / cutoffCompensation (k), (float) sampleRate * 0.9f), (float) sampleRate * 2.0f, svfQ);
+                    svf.set (juce::jmin (fc / cutoffCompensation (k), (float) sampleRate * 0.9f), (float) sampleRate * 2.0f, q);
 
                 float* data = os.getChannelPointer ((size_t) ch);
                 for (int j = 0; j < 2; ++j)

@@ -2,6 +2,7 @@
 
 #include <juce_audio_formats/juce_audio_formats.h>
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/ui/FactoryPresets.h>
 
@@ -103,6 +104,7 @@ private:
     juce::String userName;
 
     std::array<stab::Voice, maxVoices> voices;
+    ravie::dsp::DeclickTail stolen; // fin des voix volées
     uint64_t voiceCounter = 0;
     double sampleRate = 44100.0, bend = 0.0;
     stab::VoiceSettings current;

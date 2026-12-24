@@ -3,6 +3,7 @@
 #include <ravie/dsp/SafetyLimiter.h>
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/ui/FactoryPresets.h>
@@ -95,6 +96,7 @@ private:
     void handleAsyncUpdate() override;
 
     anthem::SuperSaw synth;
+    ravie::dsp::SoftGain pumpSoft;
     ravie::dsp::PingPongDelay fxDelay;
     juce::Reverb reverb;
     std::vector<float> fxL, fxR;

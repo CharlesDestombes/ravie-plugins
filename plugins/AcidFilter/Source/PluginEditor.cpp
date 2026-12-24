@@ -12,10 +12,16 @@ AcidFilterAudioProcessorEditor::AcidFilterAudioProcessorEditor (AcidFilterAudioP
       processor (p),
       display ([&p] {
           const float k = p.displayK.load (std::memory_order_relaxed);
-          return ResponseDisplay::State { p.displayCutoff.load (std::memory_order_relaxed), k,
+          const float hz = p.displayCutoff.load (std::memory_order_relaxed);
+          const float reso = juce::jlimit (0.0f, 1.0f, p.apvts.getRawParameterValue ("reso")->load());
+          return ResponseDisplay::State { hz, k,
                                           AcidFilterAudioProcessor::makeupGain (k),
                                           p.apvts.getRawParameterValue ("cutoff")->load(),
-                                          p.displayEnv.load (std::memory_order_relaxed) };
+                                          p.displayEnv.load (std::memory_order_relaxed),
+                                          (int) p.apvts.getRawParameterValue ("mode")->load(),
+                                          hz / AcidFilterAudioProcessor::cutoffCompensation (k),
+                                          AcidFilterAudioProcessor::svfQ (reso),
+                                          AcidFilterAudioProcessor::svfBandGain (reso) };
       }),
       triggerRow ([&p]() -> acidfilter::TriggerPattern& { return p.currentPattern(); }, p.playingStep, [&p] { return p.getPatternLength(); })
 {

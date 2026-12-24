@@ -2,12 +2,12 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <ravie/dsp/DuckFollower.h>
+#include <ravie/dsp/FdnReverb.h>
 #include <ravie/dsp/PingPongDelay.h>
 #include <ravie/dsp/Random.h>
 #include <ravie/dsp/SafetyLimiter.h>
 #include <ravie/ui/FactoryPresets.h>
 
-#include "AtmosDsp.h"
 
 #include "GrainEngine.h"
 
@@ -91,7 +91,7 @@ private:
     rift::Stutter stutter;
     ravie::dsp::PingPongDelay delay;
     juce::Reverb reverb;
-    rift::atmos::Fdn bloomVerb;
+    ravie::dsp::Fdn bloomVerb;
     ravie::dsp::SafetyLimiter wetLimiter;
     ravie::dsp::FastRandom rng { 0xC0FFEEu };
     std::array<ravie::dsp::SmoothRandom, 4> drift;

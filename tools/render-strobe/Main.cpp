@@ -162,6 +162,23 @@ int main (int argc, char* argv[])
         std::cout << "chance 50 % : " << played << " pas joues sur " << steps << (ok ? "  OK" : "  ECHEC") << "\n";
     }
     {
+        // PUMP à fond sur un grave pur : la courbe qui repart de zéro à chaque temps ne doit pas claquer
+        StrobeAudioProcessor p;
+        setOn (p, "depth", 0.0f);
+        setOn (p, "pdepth", 1.0f);
+        juce::AudioBuffer<float> io (2, len);
+        for (int i = 0; i < len; ++i)
+            for (int c = 0; c < 2; ++c)
+                io.setSample (c, i, 0.5f * (float) std::sin (2 * juce::MathConstants<double>::pi * 50.0 * i / sr));
+        runFresh (p, io);
+        float jump = 0.0f;
+        for (int i = (int) (0.1 * sr); i < len; ++i)
+            jump = juce::jmax (jump, std::abs (io.getSample (0, i) - io.getSample (0, i - 1)));
+        const bool ok = jump < 0.03f; // un sinus de 50 Hz bouge de 0,003 par échantillon ; un saut net, de 0,5
+        failures += ok ? 0 : 1;
+        std::cout << "pump sans clic : plus grand saut " << jump << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+    {
         // SPLIT 200 Hz, gate fermé : le grave (60 Hz) passe, l'aigu (3 kHz) est coupé
         StrobeAudioProcessor p;
         p.setPlayConfigDetails (2, 2, sr, block);

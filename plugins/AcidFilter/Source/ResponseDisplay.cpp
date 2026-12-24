@@ -41,7 +41,7 @@ void ResponseDisplay::timerCallback()
     const auto s = getState();
     const bool changed = std::abs (s.cutoffHz - current.cutoffHz) > 0.5f || std::abs (s.k - current.k) > 0.001f
                       || std::abs (s.envelope - current.envelope) > 0.002f || std::abs (s.baseCutoff - current.baseCutoff) > 0.5f
-                      || curve.isEmpty();
+                      || s.mode != current.mode || std::abs (s.svfQ - current.svfQ) > 0.001f || curve.isEmpty();
     current = s;
     if (changed)
     {
@@ -79,7 +79,15 @@ void ResponseDisplay::computeResponse (const State& s)
         const float binF = hz / displaySampleRate * (float) fftSize;
         const int b0 = juce::jlimit (0, (int) magnitudesDb.size() - 2, (int) binF);
         const float frac = binF - (float) b0;
-        const float db = magnitudesDb[(size_t) b0] + (magnitudesDb[(size_t) b0 + 1] - magnitudesDb[(size_t) b0]) * frac;
+        float db = magnitudesDb[(size_t) b0] + (magnitudesDb[(size_t) b0 + 1] - magnitudesDb[(size_t) b0]) * frac;
+        if (s.mode > 0)
+        {
+            // HP / BP : réponse exacte du filtre à variable d'état, w = f / fc
+            const float w = hz / juce::jmax (1.0f, s.svfHz);
+            const float re = 1.0f - w * w, im = w / s.svfQ;
+            const float mag = (s.mode == 1 ? w * w : w * s.svfBandGain) / std::sqrt (re * re + im * im);
+            db = juce::Decibels::gainToDecibels (mag, -100.0f);
+        }
         const float x = r.getX() + r.getWidth() * (float) p / (float) points;
         const float y = yForDecibels (db);
         if (p == 0)

@@ -308,8 +308,17 @@ private:
         const auto i0 = (int64_t) pos;
         const float frac = (float) (pos - (double) i0);
         const auto& d = data[(size_t) ch];
-        const float a = d[(size_t) (i0 % size)], b = d[(size_t) ((i0 + 1) % size)];
-        return a + (b - a) * frac;
+        const float y1 = d[(size_t) (i0 % size)];
+        if (frac == 0.0f) // tranche non transposée : l'échantillon enregistré, tel quel
+            return y1;
+        // Hermite 4 points : les tranches transposées gardent leurs aigus
+        const float y2 = d[(size_t) ((i0 + 1) % size)];
+        const float y0 = i0 > total - size ? d[(size_t) ((i0 - 1) % size)] : y1;
+        const float y3 = i0 + 2 < total ? d[(size_t) ((i0 + 2) % size)] : y2;
+        const float c1 = 0.5f * (y2 - y0);
+        const float c2 = y0 - 2.5f * y1 + 2.0f * y2 - 0.5f * y3;
+        const float c3 = 0.5f * (y3 - y0) + 1.5f * (y1 - y2);
+        return ((c3 * frac + c2) * frac + c1) * frac + y1;
     }
 
     double fs = 44100.0, stopPos = 0.0;

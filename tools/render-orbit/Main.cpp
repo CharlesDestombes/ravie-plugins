@@ -293,6 +293,37 @@ int main (int argc, char* argv[])
         const float tail = peakIn (r, 0, (int) (6 * sr), (int) sr);
         t.check (tail < 1.0e-4f, "queue eteinte : " + juce::String (db (tail), 1) + " dBFS 5 s apres la fin");
     }
+    // FREEZE : la queue figée garde son niveau et ses aigus (avant : -15 dB d'aigus en 9 s)
+    for (const bool delay : { false, true })
+    {
+        OrbitAudioProcessor p;
+        wetOnly (p, delay, ! delay);
+        setParam (p.apvts, "dwow", 0.3f);
+        juce::AudioBuffer<float> io (2, (int) (12 * sr));
+        io.clear();
+        ravie::dsp::FastRandom rng (3);
+        for (int i = 0; i < (int) (2 * sr); ++i)
+            for (int c = 0; c < 2; ++c)
+                io.setSample (c, i, 0.1f * rng.nextBipolar());
+        FakePlayHead ph;
+        ph.bpm = 120.0;
+        prepare (p, ph, sr, block);
+        juce::AudioBuffer<float> start (io.getArrayOfWritePointers(), 2, 0, (int) (1.9 * sr));
+        juce::AudioBuffer<float> held (io.getArrayOfWritePointers(), 2, (int) (1.9 * sr), io.getNumSamples() - (int) (1.9 * sr));
+        run (p, ph, start, sr, block);
+        setParam (p.apvts, "freeze", 1.0f);
+        run (p, ph, held, sr, block);
+        // aigus = différence entre échantillons voisins
+        auto treble = [&io] (double a, double e)
+        {
+            double sum = 0.0;
+            for (int i = (int) (a * sr); i < (int) (e * sr); ++i)
+                sum += std::pow (io.getSample (0, i) - io.getSample (0, i - 1), 2.0);
+            return (float) std::sqrt (sum / ((e - a) * sr));
+        };
+        const float lost = db (treble (9.0, 10.5) / treble (3.0, 4.5)); // fenêtres calées sur la boucle du délai (0,75 s)
+        t.check (std::abs (lost) < 1.0f, juce::String (delay ? "freeze du delai" : "freeze de la reverbe") + " : aigus " + juce::String (lost, 2) + " dB en 6 s");
+    }
     // 9. Stabilité : tous les réglages poussés (feedback max, shimmer max, transposition, freeze), entrée à +6 dB
     {
         bool ok = true;

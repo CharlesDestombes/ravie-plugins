@@ -1,5 +1,6 @@
 #pragma once
 
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/PolyBlepOscillator.h>
 
 #include <algorithm>
@@ -27,6 +28,7 @@ public:
         fs = (float) sampleRate;
         for (auto& v : voices)
             v.active = false;
+        stolen.prepare (sampleRate);
     }
 
     /** tone : 0..1 (brillance), shape : 0 = pluck, 1 = pad. */
@@ -88,6 +90,7 @@ public:
             v = &voices[0];
             for (auto& candidate : voices)
                 if (candidate.age > v->age) v = &candidate;
+            stolen.add (v->outL, v->outR);
         }
 
         v->active = true;
@@ -198,17 +201,20 @@ public:
             }
 
             const float g = v.env * v.velocity * 0.17f;
-            l += fl * g;
-            r += fr * g;
+            v.outL = fl * g;
+            v.outR = fr * g;
             if (subLevel > 0.0f)
             {
                 const float sub = std::sin (6.2831853f * v.subPhase) * subLevel * 2.2f * g;
                 v.subPhase += v.subInc * bendRatio;
                 v.subPhase -= std::floor (v.subPhase);
-                l += sub;
-                r += sub;
+                v.outL += sub;
+                v.outR += sub;
             }
+            l += v.outL;
+            r += v.outR;
         }
+        stolen.process (l, r);
         outL = l;
         outR = r;
     }
@@ -223,11 +229,13 @@ private:
         float lpL = 0, lpL2 = 0, lpR = 0, lpR2 = 0;
         float svL1 = 0, svL2 = 0, svR1 = 0, svR2 = 0;
         float subPhase = 0.0f, subInc = 0.0f, sawGain = 1.0f;
+        float outL = 0.0f, outR = 0.0f; // dernière sortie (fondu si la voix est volée)
         std::array<ravie::dsp::PolyBlepOscillator, sawsPerVoice> osc;
         std::array<float, sawsPerVoice> pan {};
     };
 
     std::array<Voice, numVoices> voices;
+    ravie::dsp::DeclickTail stolen;
     float fs = 44100.0f, cutoffBase = 4000.0f, detuneStep = 0.11f;
     float attack = 0.005f, decay = 0.3f, sustain = 0.2f, release = 0.2f;
     float fenvAmount = 0.0f, fenvCoef = 0.999f, brightness = 1.0f, bendRatio = 1.0f;
