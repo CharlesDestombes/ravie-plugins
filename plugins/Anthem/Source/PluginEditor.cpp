@@ -158,6 +158,9 @@ AnthemAudioProcessorEditor::AnthemAudioProcessorEditor (AnthemAudioProcessor& p)
     keySendToggle.button.setTooltip ("Envoie la tonalite et la gamme aux autres plugins RAVIE qui ont LINK active (Acid303, Hoover, Rift, Hammer)");
 
     sawsChoice.attach (*this, s, "saws", "SAWS");
+    detuneTypeChoice.attach (*this, s, "dtype", "DETUNE TYPE");
+    detuneTypeChoice.box.setTooltip ("CLASSIC : scies regulierement espacees (son d'origine).  JP : ecarts irreguliers du Roland JP-8000, "
+                                     "la nappe trance dense qui ne tourne pas en rond");
     resoKnob.attach (*this, s, "reso", "RESO");
     subKnob.attach (*this, s, "sub", "SUB");
     widthKnob.attach (*this, s, "width", "WIDTH");
@@ -268,6 +271,8 @@ void AnthemAudioProcessorEditor::resized()
         captureToggle.button.setBounds (r.removeFromLeft (130).withTrimmedTop (28).withHeight (28));
         r.removeFromLeft (10);
         keySendToggle.button.setBounds (r.removeFromLeft (130).withTrimmedTop (28).withHeight (28));
+        r.removeFromLeft (24);
+        detuneTypeChoice.setBounds (r.removeFromLeft (140).withTrimmedTop (12));
     }
     area.removeFromBottom (10);
 

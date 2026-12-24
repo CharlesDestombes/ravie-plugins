@@ -2,6 +2,7 @@
 
 #include <ravie/dsp/Declick.h>
 #include <ravie/dsp/PolyBlepOscillator.h>
+#include <ravie/dsp/SupersawSpread.h>
 
 #include <algorithm>
 #include <array>
@@ -43,6 +44,9 @@ public:
 
     /** amount : 0..1, écart entre les 7 scies (0 = quasi unisson, 1 = très large). */
     void setDetune (float amount) noexcept { detuneStep = 0.02f + amount * 0.2f; }
+
+    /** Répartition des scies : régulière (d'origine) ou irrégulière façon JP-8000. Prise en compte aux notes suivantes. */
+    void setSpread (ravie::dsp::SawSpread s) noexcept { spread = s; }
 
     /** Enveloppe de filtre : amount 0..1 (jusqu'à +5 octaves au début de la note), decay en secondes. */
     void setFilterEnv (float amount, float decaySeconds) noexcept
@@ -108,7 +112,9 @@ public:
         v->subInc = hz * 0.5f / fs;
         for (int s = 0; s < v->saws; ++s)
         {
-            const float detune = (float) (s - v->saws / 2) * detuneStep;                 // demi-tons
+            const float detune = spread == ravie::dsp::SawSpread::jp // demi-tons
+                                     ? ravie::dsp::jpSawPosition (s, v->saws) * (float) (v->saws / 2) * detuneStep
+                                     : (float) (s - v->saws / 2) * detuneStep;
             v->osc[(size_t) s].reset ((float) ((note * 7 + s * 13) % 97) / 97.0f); // phases différentes
             v->baseInc[(size_t) s] = hz * std::exp2 (detune / 12.0f) / fs;
             v->osc[(size_t) s].setPhaseIncrement (v->baseInc[(size_t) s] * bendRatio);
@@ -241,5 +247,6 @@ private:
     float fenvAmount = 0.0f, fenvCoef = 0.999f, brightness = 1.0f, bendRatio = 1.0f;
     float resonance = 0.0f, subLevel = 0.0f;
     int sawCount = 7;
+    ravie::dsp::SawSpread spread = ravie::dsp::SawSpread::classic;
 };
 } // namespace anthem

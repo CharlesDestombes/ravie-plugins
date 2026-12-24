@@ -257,6 +257,79 @@ int main (int argc, char* argv[])
         const double f = dominant (r, 260.0, 330.0, 4800, 9600);
         t.check (std::abs (cents (f, 293.66)) < 30.0, "pitch bend : " + juce::String (f, 1) + " Hz (attendu 293,7)");
     }
+    // 10. SLICE : boucle de 8 croches, chacune à sa fréquence ; une touche = une croche, à sa hauteur d'origine
+    {
+        constexpr int step = 12000; // 0,25 s
+        juce::AudioBuffer<float> loop (2, 8 * step);
+        loop.clear();
+        auto hz = [] (int i) { return 300.0 * std::pow (2.0, i / 6.0); };
+        for (int s = 0; s < 8; ++s)
+            for (int i = 0; i < step; ++i)
+            {
+                const float v = (float) (std::sin (juce::MathConstants<double>::twoPi * hz (s) * i / sr) * std::exp (-i / 3000.0)) * (s % 2 == 0 ? 0.8f : 0.3f);
+                loop.setSample (0, s * step + i, v);
+                loop.setSample (1, s * step + i, v);
+            }
+        const auto file = juce::File::createTempFile (".wav");
+        writeWav (file, loop, sr);
+        for (const float mode : { 2.0f, 5.0f }) // 8 parts égales, HITS
+        {
+            StabAudioProcessor p;
+            p.loadUserFile (file);
+            setParam (p.apvts, "slice", mode);
+            setParam (p.apvts, "root", 48.0f);
+            double starts[stab::maxSlices];
+            const auto sample = p.getSourceSample (stab::user);
+            const int count = stab::sliceStarts (sample->hits, (int) mode, 0.5f, starts);
+            double worstStart = 0.0, worstPitch = 0.0;
+            for (int s = 0; s < 8 && count == 8; ++s)
+            {
+                worstStart = juce::jmax (worstStart, std::abs (starts[s] * 8.0 - s) * 0.25);
+                const auto r = play (p, { { 0.0, 48 + s, 0.1 } }, 0.35);
+                worstPitch = juce::jmax (worstPitch, std::abs (cents (dominant (r, 250.0, 800.0, 200, 8000), hz (s))));
+                worstPitch = juce::jmax (worstPitch, r.getMagnitude (0, step + 1000, 2000) > 1.0e-3f ? 999.0 : 0.0); // s'arrête à la fin de la tranche
+            }
+            const auto outside = play (p, { { 0.0, 47, 1.0 }, { 0.0, 56, 1.0 } }, 0.3);
+            t.check (count == 8 && worstStart < 0.003 && worstPitch < 25.0 && outside.getMagnitude (0, outside.getNumSamples()) == 0.0f,
+                     juce::String ("SLICE ") + (mode < 5.0f ? "8" : "HITS") + " : " + juce::String (count) + " tranches, calage " + juce::String (worstStart * 1000.0, 1)
+                         + " ms, hauteur a " + juce::String (worstPitch, 0) + " centiemes pres");
+        }
+        // Rejouer les 8 tranches dans l'ordre et en rythme redonne la boucle ; CUT : une seule voix à la fois
+        StabAudioProcessor p;
+        p.loadUserFile (file);
+        file.deleteFile();
+        setParam (p.apvts, "slice", 2.0f);
+        std::vector<Note> notes;
+        for (int s = 0; s < 8; ++s)
+            notes.push_back ({ s * 0.25 * bpm / 60.0, 60 + s, 0.05, 127 });
+        const auto r = play (p, notes, 2.0);
+        double xy = 0.0, xx = 0.0, yy = 0.0;
+        for (int i = 0; i < 8 * step; ++i)
+        {
+            const double a = r.getSample (0, i), b = loop.getSample (0, i);
+            xy += a * b;
+            xx += a * a;
+            yy += b * b;
+        }
+        int voices[2] {};
+        for (int k = 0; k < 2; ++k)
+        {
+            setParam (p.apvts, "scut", k == 0 ? 1.0f : 0.0f);
+            FakePlayHead ph;
+            prepare (p, ph, sr, block, 0);
+            juce::AudioBuffer<float> b (2, (int) (0.2 * sr));
+            b.clear();
+            run (p, ph, b, sr, block, [&] (int pos, int, juce::MidiBuffer& m)
+            {
+                if (pos == 0 || pos == block * 10 || pos == block * 20)
+                    m.addEvent (juce::MidiMessage::noteOn (1, 60 + pos / (block * 10), (juce::uint8) 100), 0);
+            });
+            voices[k] = p.activeVoices.load();
+        }
+        const double match = xy / std::sqrt (xx * yy);
+        t.check (match > 0.98 && voices[0] == 1 && voices[1] == 3,
+                 "SLICE rejoue : boucle retrouvee a " + juce::String (match * 100.0, 1) + " %, voix avec CUT " + juce::String (voices[0]) + ", sans " + juce::String (voices[1]));
+    }
     std::cout << (t.failures == 0 ? "TESTS STAB OK" : "ECHECS STAB") << "\n";
     return std::isfinite (peak) && peak < 4.0f && t.failures == 0 ? 0 : 2;
 }

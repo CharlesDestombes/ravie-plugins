@@ -12,6 +12,7 @@ constexpr int editorHeight = 752;
 RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     : AudioProcessorEditor (&p), processor (p),
       pad (*p.apvts.getParameter ("macrox"), *p.apvts.getParameter ("macroy")),
+      dragTile (p),
       presetPicker (RiftAudioProcessor::factoryPresets(), [&p] (int i) { p.loadFactoryPreset (i); }, [&p] { return p.presetIndex.load(); }),
       cloud (p)
 {
@@ -71,6 +72,14 @@ RiftAudioProcessorEditor::RiftAudioProcessorEditor (RiftAudioProcessor& p)
     setupLabel (playHint, "MIDI : NOTES = HAUTEUR DES GRAINS (KEYS) / PEDALE DE SUSTAIN = FREEZE");
     playHint.setFont (ravie::ui::monoFont (10.0f));
     addAndMakeVisible (pad);
+
+    // Capture : les dernières mesures, à glisser dans Ableton
+    if (auto* c = dynamic_cast<juce::AudioParameterChoice*> (processor.apvts.getParameter ("capbars")))
+        captureBox.addItemList (c->choices, 1);
+    captureBox.setTooltip ("Nombre de mesures que donne la tuile DRAG AUDIO");
+    captureAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ComboBoxAttachment> (processor.apvts, "capbars", captureBox);
+    addAndMakeVisible (captureBox);
+    addAndMakeVisible (dragTile);
 
     // Snapshots A / B + MORPH
     setupKnob (morphKnob, "morph", "MORPH");
@@ -286,6 +295,12 @@ void RiftAudioProcessorEditor::resized()
         duckKnob.label.setBounds (cell.removeFromTop (16));
         duckKnob.slider.setBounds (cell.reduced (4, 0));
 
+        r.removeFromLeft (14);
+        cell = r.removeFromLeft (124).withTrimmedTop (-16).withTrimmedBottom (3);
+        captureBox.setBounds (cell.removeFromBottom (22));
+        cell.removeFromBottom (4);
+        dragTile.setBounds (cell);
+
         // Snapshots, à droite
         auto snap = playPanel.reduced (22, 0).withTrimmedTop (30).withTrimmedBottom (22);
         auto knobCell = snap.removeFromRight (90).withTrimmedTop (-18);
@@ -347,6 +362,68 @@ void RiftAudioProcessorEditor::resized()
         r = r.withSizeKeepingCentre (3 * knobW, r.getHeight());
         layoutKnobs (r, masterKnobs);
     }
+}
+
+//==============================================================================
+juce::String AudioDragTile::status() const
+{
+    const int bars = processor.recorder.available (processor.captureBars());
+    if (bars > 0)
+        return juce::String (bars) + (bars > 1 ? " MESURES PRETES" : " MESURE PRETE");
+    return processor.recorder.hasAudio() ? "PRET" : "LANCE LA LECTURE";
+}
+
+void AudioDragTile::timerCallback()
+{
+    if (const auto now = status(); now != shown)
+    {
+        shown = now;
+        repaint();
+    }
+}
+
+void AudioDragTile::paint (juce::Graphics& g)
+{
+    using namespace ravie::ui;
+    auto r = getLocalBounds().toFloat();
+    const bool ready = processor.recorder.hasAudio();
+    g.setColour (ready && isMouseOverOrDragging() ? colours::accent : (ready ? colours::accentDim : colours::background));
+    g.fillRect (r);
+    g.setColour (ready ? colours::accentBright : colours::outlineStrong);
+    g.drawRect (r, 1.0f);
+    g.setColour (ready ? colours::highlight : colours::textDim);
+    g.setFont (monoFont (12.0f, true));
+    g.drawText ("DRAG AUDIO", r.withTrimmedBottom (r.getHeight() * 0.45f), juce::Justification::centredBottom);
+    g.setFont (monoFont (9.0f, true));
+    g.drawText (status(), r.withTrimmedTop (r.getHeight() * 0.6f), juce::Justification::centredTop);
+}
+
+void AudioDragTile::mouseDrag (const juce::MouseEvent& e)
+{
+    if (dragging || e.getDistanceFromDragStart() < 6)
+        return;
+    dragging = true;
+    const auto file = processor.exportCapture();
+    if (! file.existsAsFile())
+    {
+        dragging = false;
+        return;
+    }
+    juce::DragAndDropContainer::performExternalDragDropOfFiles ({ file.getFullPathName() }, false, this,
+                                                               [safe = juce::Component::SafePointer<AudioDragTile> (this)]
+                                                               { if (safe != nullptr) safe->dragging = false; });
+}
+
+void AudioDragTile::mouseUp (const juce::MouseEvent& e)
+{
+    if (e.getDistanceFromDragStart() >= 6)
+    {
+        dragging = false;
+        return;
+    }
+    const auto file = processor.exportCapture();
+    if (file.existsAsFile())
+        file.revealToUser();
 }
 
 //==============================================================================

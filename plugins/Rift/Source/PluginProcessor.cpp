@@ -1,5 +1,7 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
+
+#include <juce_audio_formats/juce_audio_formats.h>
 #include <ravie/ui/EditorShell.h>
 #include <ravie/ui/FactoryPresets.h>
 
@@ -101,6 +103,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout RiftAudioProcessor::createPa
     // MORPH automatique, calé sur les mesures d'Ableton (OFF = le potard MORPH, comme avant)
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "mauto", 1 }, "Morph Auto",
                                                         StringArray { "OFF", "A>B 4 BARS", "A>B 8 BARS", "A>B 16 BARS", "A<>B 4 BARS", "A<>B 8 BARS", "A<>B 16 BARS" }, 0));
+    // DRAG AUDIO : nombre de mesures ressorties (sans effet sur le son)
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "capbars", 1 }, "Capture Length", StringArray { "1 BAR", "2 BARS", "4 BARS", "8 BARS" }, 2));
 
     return layout;
 }
@@ -188,6 +192,36 @@ void RiftAudioProcessor::loadFactoryPreset (int index)
     presetIndex.store (index);
 }
 
+int RiftAudioProcessor::captureBars() const noexcept
+{
+    return 1 << juce::jlimit (0, 3, (int) apvts.getRawParameterValue ("capbars")->load());
+}
+
+juce::File RiftAudioProcessor::exportCapture (const juce::File& folder) const
+{
+    const auto clip = recorder.copy (captureBars());
+    if (clip.empty())
+        return {};
+    auto target = folder != juce::File() ? folder
+                                         : juce::File::getSpecialLocation (juce::File::userDocumentsDirectory).getChildFile ("RAVIE").getChildFile ("Rift Audio");
+    target.createDirectory();
+    // Un nouveau fichier à chaque prise : ceux déjà glissés dans un projet ne sont jamais écrasés
+    const auto name = "RIFT " + juce::String (juce::roundToInt (clip.bpm)) + "BPM "
+                      + (clip.bars > 0 ? juce::String (clip.bars) + (clip.bars > 1 ? " BARS " : " BAR ") : juce::String ("FREE "))
+                      + juce::Time::getCurrentTime().formatted ("%Y-%m-%d %H%M%S");
+    const auto file = target.getNonexistentChildFile (juce::File::createLegalFileName (name), ".wav", false);
+    std::unique_ptr<juce::OutputStream> stream (file.createOutputStream());
+    if (stream == nullptr)
+        return {};
+    juce::WavAudioFormat wav;
+    auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions().withSampleRate (clip.sampleRate).withNumChannels (2).withBitsPerSample (24));
+    const float* channels[] = { clip.left.data(), clip.right.data() };
+    if (writer == nullptr || ! writer->writeFromFloatArrays (channels, 2, (int) clip.left.size()))
+        return {};
+    writer.reset();
+    return file;
+}
+
 void RiftAudioProcessor::storeSnapshot (int slot)
 {
     slot = juce::jlimit (0, 1, slot);
@@ -241,6 +275,7 @@ void RiftAudioProcessor::prepareToPlay (double newSampleRate, int)
     feedbackSmooth.setCurrentAndTargetValue (pFeedback->load());
     bloomSmooth.setCurrentAndTargetValue (pBloom->load());
 
+    recorder.prepare (sampleRate);
     grainCountdown = 0.0f;
     grainNorm = 1.0f;
     duckFollower.prepare (sampleRate, 0.005f, 0.15f);
@@ -399,7 +434,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
 
     // Position de l'hôte
     bool playing = false;
-    double bpm = 120.0, ppq = 0.0;
+    double bpm = 120.0, ppq = 0.0, barQuarters = 4.0;
     if (auto* hostPlayHead = getPlayHead())
     {
         if (auto pos = hostPlayHead->getPosition())
@@ -407,6 +442,8 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
             playing = pos->getIsPlaying();
             if (auto b = pos->getBpm()) bpm = *b;
             if (auto p = pos->getPpqPosition()) ppq = *p;
+            if (auto sig = pos->getTimeSignature(); sig.hasValue() && sig->numerator > 0 && sig->denominator > 0)
+                barQuarters = 4.0 * sig->numerator / sig->denominator;
         }
     }
     bpm = juce::jlimit (20.0, 400.0, bpm);
@@ -652,6 +689,7 @@ void RiftAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
     for (; midiIt != midi.cend(); ++midiIt)
         handleMidi ((*midiIt).getMessage());
     midi.clear();
+    recorder.push (left, right, numSamples, playing, ppq, bpm, barQuarters);
     grains.publish (visGrains, capture);
     visWritePos.store (capture.getWritePos(), std::memory_order_relaxed);
 }

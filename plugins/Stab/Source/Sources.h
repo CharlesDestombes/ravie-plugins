@@ -3,6 +3,8 @@
 #include <juce_audio_basics/juce_audio_basics.h>
 #include <ravie/dsp/Random.h>
 
+#include "Slices.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -21,6 +23,7 @@ struct Sample
     juce::AudioBuffer<float> data; // 2 canaux
     double sampleRate = 48000.0;
     juce::String name;
+    std::vector<Hit> hits; // coups détectés au chargement (SLICE HITS)
     int length() const noexcept { return data.getNumSamples(); }
 };
 using SamplePtr = std::shared_ptr<const Sample>;

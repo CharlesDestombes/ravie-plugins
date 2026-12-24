@@ -159,6 +159,9 @@ SurgeAudioProcessorEditor::SurgeAudioProcessorEditor (SurgeAudioProcessor& p)
     toneKnobs[0].attach (*this, s, "tlevel", "LEVEL");
     toneKnobs[1].attach (*this, s, "trange", "PITCH UP");
     toneKnobs[2].attach (*this, s, "tdetune", "DETUNE");
+    detuneTypeChoice.attach (*this, s, "tdtype", "DETUNE TYPE");
+    detuneTypeChoice.box.setTooltip ("CLASSIC : dents de scie regulierement espacees (son d'origine).  JP : ecarts irreguliers du Roland JP-8000, "
+                                     "la nappe trance dense qui ne tourne pas en rond");
     motionKnobs[0].attach (*this, s, "accel", "TREMOLO");
     motionKnobs[1].attach (*this, s, "width", "WIDTH");
     rollKnobs[0].attach (*this, s, "rlevel", "LEVEL");
@@ -332,20 +335,22 @@ void SurgeAudioProcessorEditor::resized()
     noisePanel = row.removeFromLeft (44 + 4 * kw);
     layoutKnobs (panelInner (noisePanel), noiseKnobs, kw);
     row.removeFromLeft (10);
-    tonePanel = row.removeFromLeft (44 + 3 * kw);
+    tonePanel = row.removeFromLeft (44 + 3 * kw + 10 + 100);
     layoutKnobs (panelInner (tonePanel), toneKnobs, kw);
+    detuneTypeChoice.setBounds (panelInner (tonePanel).removeFromRight (100).withTrimmedTop (10));
     row.removeFromLeft (10);
     motionPanel = row.removeFromLeft (44 + 2 * kw);
     layoutKnobs (panelInner (motionPanel), motionKnobs, kw);
     row.removeFromLeft (10);
-    dropsPanel = row.removeFromLeft (44 + kw + 10 + 110 + 10 + 90);
+    dropsPanel = row.removeFromLeft (44 + kw + 10 + 110);
     {
         auto r = panelInner (dropsPanel);
         skipKnob.setBounds (r.removeFromLeft (kw));
         r.removeFromLeft (10);
-        everyChoice.setBounds (r.removeFromLeft (110).withTrimmedTop (10));
-        r.removeFromLeft (10);
-        armedToggle.button.setBounds (r.removeFromLeft (90).withTrimmedTop (26).withHeight (28));
+        auto col = r.removeFromLeft (110).withTrimmedTop (10);
+        everyChoice.setBounds (col.removeFromTop (44));
+        col.removeFromTop (10);
+        armedToggle.button.setBounds (col.removeFromTop (28));
     }
     row.removeFromLeft (10);
     outPanel = row;

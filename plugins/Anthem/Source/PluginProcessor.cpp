@@ -120,6 +120,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     number ("dlymix", "Delay Mix", 0.0f, 1.0f, 0.0f, offOr);
     number ("revsize", "Reverb Size", 0.0f, 1.0f, 0.6f, percent);
     number ("revmix", "Reverb Mix", 0.0f, 1.0f, 0.0f, offOr);
+    choice ("dtype", "Detune Type", { "CLASSIC", "JP" }, 0);
     return layout;
 }
 
@@ -493,6 +494,7 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     human = get ("human");
     lift = (int) get ("lift");
     synth.setDetune (get ("detune"));
+    synth.setSpread (get ("dtype") > 0.5f ? ravie::dsp::SawSpread::jp : ravie::dsp::SawSpread::classic);
     synth.setSawCount (3 + 2 * juce::jlimit (0, 3, (int) get ("saws")));
     synth.setResonance (get ("reso"));
     synth.setSubLevel (get ("sub"));

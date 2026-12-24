@@ -2,6 +2,7 @@
 
 #include <ravie/dsp/PolyBlepOscillator.h>
 #include <ravie/dsp/Random.h>
+#include <ravie/dsp/SupersawSpread.h>
 
 #include <algorithm>
 #include <array>
@@ -22,6 +23,7 @@ struct Settings
     float curve = 0.5f;
     float noiseLevel = 0.7f, noiseFrom = 300.0f, noiseTo = 14000.0f, noiseReso = 0.4f;
     float toneLevel = 0.5f, toneRange = 24.0f, detune = 0.5f;
+    bool jpDetune = false; // écarts irréguliers façon JP-8000 (ravie/dsp/SupersawSpread.h)
     float rollLevel = 0.4f, accel = 0.3f, width = 0.8f;
     float impactLevel = 0.6f, impactDecay = 1.5f;
 
@@ -207,7 +209,8 @@ private:
             const float semis = s.toneRange * sp;
             for (int i = 0; i < numSaws; ++i)
             {
-                const float cents = s.detune * 28.0f * ((float) i - 2.0f) * 0.5f;
+                const float place = s.jpDetune ? ravie::dsp::jpSawPosition (i, numSaws) : ((float) i - 2.0f) * 0.5f;
+                const float cents = s.detune * 28.0f * place;
                 const float hz = 440.0f * std::exp2 (((float) base - 69.0f + semis + cents * 0.01f) / 12.0f);
                 saws[(size_t) i].setPhaseIncrement (std::min (0.45f, hz / fs));
             }

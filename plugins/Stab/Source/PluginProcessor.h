@@ -65,6 +65,7 @@ public:
 
     // --- Affichage ---
     std::array<std::atomic<float>, numShownVoices> voicePositions {}; // -1 = voix libre
+    std::atomic<int> lastSlice { -1 }; // dernière tranche jouée (SLICE)
     std::atomic<int> activeVoices { 0 }, lastNote { -1 };
     std::atomic<uint32_t> userVersion { 0 };
 
@@ -106,6 +107,8 @@ private:
     std::array<stab::Voice, maxVoices> voices;
     ravie::dsp::DeclickTail stolen; // fin des voix volées
     uint64_t voiceCounter = 0;
+    int64_t clock = 0, lastSliceTime = 0; // en échantillons : CUT ne coupe pas les tranches jouées ensemble
+    uint64_t sliceGroup = 0;              // première voix du groupe de tranches jouées ensemble
     double sampleRate = 44100.0, bend = 0.0;
     stab::VoiceSettings current;
 

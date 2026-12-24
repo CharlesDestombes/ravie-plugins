@@ -142,6 +142,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout SurgeAudioProcessor::createP
     // Descente après l'impact
     floatParam ("flevel", "Fall Level", { 0.0f, 1.0f }, 0.0f, percent);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "flength", 1 }, "Fall Length", fallChoices, 1));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "tdtype", 1 }, "Detune Type", StringArray { "CLASSIC", "JP" }, 0));
     return layout;
 }
 
@@ -274,6 +275,7 @@ void SurgeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     s.toneLevel = get ("tlevel");
     s.toneRange = get ("trange");
     s.detune = get ("tdetune");
+    s.jpDetune = get ("tdtype") > 0.5f;
     s.rollLevel = get ("rlevel");
     s.accel = get ("accel");
     s.width = get ("width");

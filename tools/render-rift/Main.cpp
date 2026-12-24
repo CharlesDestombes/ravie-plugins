@@ -249,6 +249,97 @@ int main (int argc, char* argv[])
             }
             check (ok, "reglages d'usine : tous finis, bornes et audibles");
         }
+        // 8. DRAG AUDIO : les dernières mesures entières, coupées à l'échantillon près
+        {
+            constexpr int bar = 96000; // 2 s à 120 BPM
+            std::mt19937 noiseRng (5);
+            std::uniform_real_distribution<float> noise (-0.3f, 0.3f);
+            // Joue `source` (sec seul) dans un Rift neuf ; at = position de l'hôte (en échantillons) selon le temps écoulé
+            auto capture = [&] (juce::AudioBuffer<float>& source, int wantedChoice, int stoppedSeconds, std::function<double (int)> at)
+            {
+                auto p = std::make_unique<RiftAudioProcessor>();
+                prepare (*p);
+                set (*p, "mix", 0.0f);
+                set (*p, "capbars", (float) wantedChoice);
+                p->prepareToPlay (sr, bs);
+                juce::AudioBuffer<float> b (2, bs);
+                juce::MidiBuffer m;
+                for (int pos = 0; pos + bs <= source.getNumSamples() + stoppedSeconds * (int) sr; pos += bs)
+                {
+                    head.playing = pos < source.getNumSamples();
+                    head.ppq = at (juce::jmin (pos, source.getNumSamples())) / sr * 2.0;
+                    b.clear();
+                    if (head.playing)
+                        for (int c = 0; c < 2; ++c)
+                            b.copyFrom (c, 0, source, c, pos, bs);
+                    p->processBlock (b, m);
+                }
+                head.playing = true;
+                return p;
+            };
+            auto makeNoise = [&] (int samples)
+            {
+                juce::AudioBuffer<float> b (2, samples / bs * bs);
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < b.getNumSamples(); ++i)
+                        b.setSample (c, i, noise (noiseRng));
+                return b;
+            };
+            const auto folder = juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("rift-capture", "");
+            // Le WAV écrit doit être `bars` mesures de `source` à partir de `from`
+            auto same = [&] (const RiftAudioProcessor& p, const juce::AudioBuffer<float>& source, int from, int bars)
+            {
+                const auto file = p.exportCapture (folder);
+                juce::WavAudioFormat wav;
+                std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (file.createInputStream().release(), true));
+                if (reader == nullptr || reader->lengthInSamples != bars * bar || reader->sampleRate != sr)
+                    return false;
+                juce::AudioBuffer<float> b (2, bars * bar);
+                reader->read (&b, 0, bars * bar, 0, true, true);
+                float worst = 0.0f;
+                for (int c = 0; c < 2; ++c)
+                    for (int i = 0; i < bars * bar; ++i)
+                        worst = juce::jmax (worst, std::abs (b.getSample (c, i) - source.getSample (c, from + i)));
+                return worst < 1.0e-4f;
+            };
+            auto straight = [] (int pos) { return (double) pos; };
+            auto song = makeNoise (5 * bar + 40000);
+            check (same (*capture (song, 2, 0, straight), song, bar, 4) && same (*capture (song, 0, 0, straight), song, 4 * bar, 1),
+                   "capture en lecture : 4 mesures et 1 mesure, a l'echantillon pres");
+            check (same (*capture (song, 2, 60, straight), song, bar, 4), "capture 60 s apres l'arret : les memes 4 mesures");
+            auto whole = makeNoise (4 * bar);
+            check (same (*capture (whole, 2, 1, straight), whole, 0, 4), "arret pile sur la barre : la derniere mesure est la");
+            check (same (*capture (song, 2, 0, [] (int pos) { return (double) (pos % (2 * 96000)); }), song, bar, 4), "boucle de 2 mesures : 4 mesures raccordees");
+            check (same (*capture (song, 3, 0, [] (int pos) { return pos < 200160 ? (double) pos : (double) pos + 31200; }), song, 3 * bar - 31200, 2),
+                   "saut hors mesure : on ne garde que les mesures d'apres");
+            {
+                auto longSong = makeNoise (14 * bar);
+                check (same (*capture (longSong, 3, 0, straight), longSong, 6 * bar, 8), "8 mesures dans un morceau plus long que la memoire");
+                auto shortSong = makeNoise (48000);
+                auto p = capture (shortSong, 2, 0, [] (int pos) { return pos + 9600.0; });
+                RiftAudioProcessor fresh;
+                prepare (fresh);
+                check (p->recorder.available (4) == 0 && p->recorder.copy (4).left.size() == 48000u && ! fresh.exportCapture (folder).existsAsFile(),
+                       "moins d'une mesure : ce qui a ete joue ; rien joue : pas de fichier");
+            }
+            // Tempo et blocs quelconques : longueur juste à un échantillon près
+            {
+                ravie::dsp::BarRecorder rec;
+                rec.prepare (44100.0);
+                std::vector<float> zeros (1024, 0.0f);
+                const double qps = 133.7 / 60.0 / 44100.0;
+                double ppq = 0.37;
+                for (int i = 0; i < 900; ++i)
+                {
+                    const int n = 1 + (i * 397) % 1024;
+                    rec.push (zeros.data(), zeros.data(), n, true, ppq, 133.7, 3.0); // mesures à 3/4
+                    ppq += n * qps;
+                }
+                const auto clip = rec.copy (4);
+                check (clip.bars == 4 && std::abs ((double) clip.left.size() - 12.0 / qps) <= 1.0, "3/4 a 133,7 BPM : " + juce::String ((int) clip.left.size()) + " echantillons");
+            }
+            folder.deleteRecursively();
+        }
         std::cout << (failures == 0 ? "TESTS RIFT OK" : "ECHECS RIFT") << "\n";
         return failures == 0 ? 0 : 3;
     }

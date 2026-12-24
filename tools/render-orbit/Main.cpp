@@ -324,6 +324,35 @@ int main (int argc, char* argv[])
         const float lost = db (treble (9.0, 10.5) / treble (3.0, 4.5)); // fenêtres calées sur la boucle du délai (0,75 s)
         t.check (std::abs (lost) < 1.0f, juce::String (delay ? "freeze du delai" : "freeze de la reverbe") + " : aigus " + juce::String (lost, 2) + " dB en 6 s");
     }
+    // 8 bis. FREEZE SYNC : demandé au temps 1,3, il se met tout de suite (FREE), au temps 2 (BEAT) ou à la mesure (BAR), à l'échantillon près.
+    // Entrée = marches de niveau ; ce qui entre après la bascule ne doit plus se retrouver dans la boucle.
+    for (int mode = 0; mode < 3; ++mode)
+    {
+        OrbitAudioProcessor p;
+        setParam (p.apvts, "fsync", (float) mode);
+        FakePlayHead ph;
+        ph.bpm = 120.0;
+        prepare (p, ph, sr, block);
+        juce::AudioBuffer<float> io (2, (int) (4 * sr));
+        io.clear();
+        int frozenAt = -1, freeAt = -1;
+        run (p, ph, io, sr, block, [&] (int pos, int, juce::MidiBuffer&)
+        {
+            if (frozenAt < 0 && p.frozenShown.load())
+                frozenAt = pos;
+            if (frozenAt >= 0 && freeAt < 0 && ! p.frozenShown.load())
+                freeAt = pos;
+            if (pos <= (int) (0.65 * sr) && pos + block > (int) (0.65 * sr))
+                setParam (p.apvts, "freeze", 1.0f);
+            if (pos <= (int) (2.65 * sr) && pos + block > (int) (2.65 * sr))
+                setParam (p.apvts, "freeze", 0.0f);
+        });
+        const double on[] = { 0.65, 1.0, 2.0 }, off[] = { 2.65, 3.0, 4.0 };
+        const bool offOk = mode == 2 ? freeAt < 0 : std::abs (freeAt / sr - off[mode]) < 2.1 * block / sr;
+        t.check (frozenAt >= 0 && std::abs (frozenAt / sr - on[mode]) < 2.1 * block / sr && offOk,
+                 juce::String ("FREEZE SYNC ") + (mode == 0 ? "FREE" : (mode == 1 ? "BEAT" : "BAR")) + " : demande a 0,65 s, fige a " + juce::String (frozenAt / sr, 3)
+                     + " s, relache a " + (freeAt < 0 ? juce::String ("la mesure suivante") : juce::String (freeAt / sr, 3) + " s"));
+    }
     // 9. Stabilité : tous les réglages poussés (feedback max, shimmer max, transposition, freeze), entrée à +6 dB
     {
         bool ok = true;

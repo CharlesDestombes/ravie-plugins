@@ -1,6 +1,7 @@
 #pragma once
 
 #include <juce_audio_processors/juce_audio_processors.h>
+#include <ravie/dsp/BarRecorder.h>
 #include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/FdnReverb.h>
 #include <ravie/dsp/PingPongDelay.h>
@@ -70,6 +71,12 @@ public:
     /** Mémorise les réglages actuels dans le snapshot 0 (A) ou 1 (B). */
     void storeSnapshot (int slot);
     bool hasSnapshot (int slot) const noexcept { return snapValid[(size_t) slot].load(); }
+    // --- DRAG AUDIO : les dernières mesures de la sortie, à glisser dans Ableton ---
+    ravie::dsp::BarRecorder recorder;
+    int captureBars() const noexcept; // choix du menu : 1, 2, 4 ou 8 mesures
+    /** Écrit les dernières mesures en WAV 24 bits dans Documents/RAVIE/Rift Audio (fichier vide s'il n'y a rien). */
+    juce::File exportCapture (const juce::File& folder = {}) const;
+
     std::atomic<float> morphShown { -1.0f }; // position du MORPH en cours (-1 = inactif), pour l'affichage
 
 private:

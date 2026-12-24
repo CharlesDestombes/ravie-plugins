@@ -351,6 +351,10 @@ PLAY
                   temps / la prochaine mesure (gel pile en rythme).
   DUCK            L'effet baisse quand le son sec joue et remonte dans les silences
                   (défaut OFF). Garde la voix ou le lead lisible.
+  DRAG AUDIO      Rift garde en mémoire ce qu'il vient de jouer. Glisse la tuile sur une piste
+                  audio d'Ableton : les dernières mesures entières (1, 2, 4 ou 8, défaut 4) y
+                  arrivent en WAV, coupées pile sur la mesure, même après l'arrêt. Clic :
+                  enregistre le WAV et ouvre son dossier (Documents/RAVIE/Rift Audio).
   Pédale de sustain (CC64) envoyée à RIFT = FREEZE tant qu'elle est enfoncée.
 
 GLITCH
@@ -592,6 +596,8 @@ SUPERSAW (le synthé intégré)
   TONE            Brillance.
   SHAPE           PLUCK (notes courtes) <> PAD (notes longues).
   DETUNE          Ecart entre les 7 scies de chaque voix : plus haut = plus large, plus trance.
+  DETUNE TYPE     (SUPERSAW+) CLASSIC (défaut) = scies régulièrement espacées. JP = les écarts
+                  irréguliers du JP-8000 : nappe plus dense, battements qui ne se répètent pas.
 
 
 =========================================================================================
@@ -1045,6 +1051,11 @@ SAMPLE
   LOAD WAV        Charge ton son (WAV, AIFF, FLAC, 10 s max). Tu peux aussi le glisser sur
                   la fenêtre. Il est rangé dans le projet Ableton et dans les presets .ravie.
   CLEAR           Oublie ton son.
+  SLICE           Découpe le son, une tranche par touche à partir de ROOT, à sa hauteur
+                  d'origine. OFF (défaut), 4, 8, 16, 32 = parts égales (boucle bien coupée),
+                  HITS = une tranche par coup détecté. La touche est écrite sous chaque tranche.
+  SENS            (HITS) Plus haut = plus de tranches, les coups faibles aussi (défaut 50 %).
+  CUT             (allumé par défaut) Une nouvelle tranche coupe la précédente.
 
 SOURCE
   SOURCE          ORGAN, RAVE CHORD, PIANO, BRASS, ORCH HIT, DUB CHORD, VOX HEY, VOX OH,
@@ -1117,6 +1128,8 @@ OUT
 REVERB
   ROUTING         PARALLEL ou DELAY > VERB (défaut) : les échos passent dans la réverbe.
   FREEZE          Fige la queue et les échos : un tapis infini (à automatiser).
+  FREEZE SYNC     FREE (défaut) = FREEZE agit tout de suite. BEAT / BAR = il se met et s'enlève
+                  pile sur le prochain temps / la prochaine mesure.
   SIZE, DECAY     Taille de la pièce, durée de la queue 0,3 à 30 s (défaut 4 s).
   DAMP            Les aigus de la queue s'éteignent plus vite.
   SHIMMER         La queue repasse dans la réverbe une octave au-dessus.
@@ -1189,6 +1202,7 @@ SUPERSAW RISE
   LEVEL           Volume de la supersaw (5 dents de scie).
   PITCH UP        De combien elle monte, 0 à 48 demi-tons (défaut 24 = deux octaves).
   DETUNE          Désaccord des dents de scie.
+  DETUNE TYPE     CLASSIC (défaut) = écarts réguliers. JP = écarts irréguliers du JP-8000.
 
 MOTION
   TREMOLO         Tremolo qui accélère sur toute la montée (hache souffle et supersaw).

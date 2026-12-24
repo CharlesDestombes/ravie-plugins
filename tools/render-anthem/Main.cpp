@@ -307,6 +307,52 @@ int main (int argc, char* argv[])
     }
 
 
+    // DETUNE TYPE : régulier, les battements entre scies se répètent (l'enveloppe revient à l'identique) ; JP, non.
+    {
+        float repeat[2] {};
+        for (int k = 0; k < 2; ++k)
+        {
+            anthem::SuperSaw s;
+            s.prepare (sr);
+            s.setParams (1.0f, 1.0f);
+            s.setDetune (0.5f);
+            s.setSpread (k == 0 ? ravie::dsp::SawSpread::classic : ravie::dsp::SawSpread::jp);
+            s.noteOn (69, 1.0f);
+            std::vector<double> env; // niveau par tranches de 5 ms (au moins deux périodes de la note)
+            double sum = 0.0;
+            for (int i = 0; i < (int) (9.0 * sr); ++i)
+            {
+                float l, r;
+                s.render (l, r);
+                sum += (double) (l + r) * (l + r);
+                if (i % 240 == 239)
+                {
+                    if (i > (int) (3.0 * sr))
+                        env.push_back (std::sqrt (sum));
+                    sum = 0.0;
+                }
+            }
+            double mean = 0.0;
+            for (double e : env)
+                mean += e / (double) env.size();
+            for (size_t lag = 60; lag < 400; ++lag) // 0,3 à 2 s
+            {
+                double xy = 0.0, xx = 0.0, yy = 0.0;
+                for (size_t i = 0; i + lag < env.size(); ++i)
+                {
+                    const double a = env[i] - mean, b = env[i + lag] - mean;
+                    xy += a * b;
+                    xx += a * a;
+                    yy += b * b;
+                }
+                repeat[k] = juce::jmax (repeat[k], (float) (xy / std::sqrt (xx * yy)));
+            }
+        }
+        const bool ok = repeat[0] > 0.85f && repeat[1] < 0.8f;
+        failures += ok ? 0 : 1;
+        std::cout << "DETUNE TYPE : repetition des battements CLASSIC " << repeat[0] << ", JP " << repeat[1] << (ok ? "  OK" : "  ECHEC") << "\n";
+    }
+
     if (argc > 3 && juce::String (argv[2]) == "--ui")
     {
         ph.ppq = 4.6;
