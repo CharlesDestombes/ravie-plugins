@@ -33,7 +33,7 @@ private:
     OrbitAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
-    ravie::ui::Choice timeChoice, shiftChoice, routingChoice, rateChoice, modeChoice, duckSrcChoice;
+    ravie::ui::Choice timeChoice, shiftChoice, routingChoice, rateChoice, modeChoice, duckSrcChoice, freezeSyncChoice;
     ravie::ui::Toggle pongToggle, freezeToggle;
     std::array<ravie::ui::Knob, 7> delayKnobs;  // feed low high wow level ms offset
     std::array<ravie::ui::Knob, 8> verbKnobs;   // size decay damp shimmer predelay mod lowcut level

@@ -2,6 +2,7 @@
 
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_dsp/juce_dsp.h>
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/DuckFollower.h>
 #include <ravie/dsp/Random.h>
 
@@ -59,6 +60,7 @@ private:
     float envL = 1.0f, envR = 1.0f;
     float bypassL = 1.0f, bypassR = 1.0f, pumpNow = 1.0f;
     ravie::dsp::DuckFollower scFollower;
+    ravie::dsp::SoftGain pumpSoft;
     juce::dsp::LinkwitzRileyFilter<float> crossover;
     ravie::dsp::FastRandom rng { 0x5770BEu };
     long long lastStep = -1;

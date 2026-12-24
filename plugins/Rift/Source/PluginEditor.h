@@ -55,6 +55,29 @@ private:
     float lastX = -1.0f, lastY = -1.0f;
 };
 
+/** Tuile à glisser dans Ableton : les dernières mesures de Rift en WAV. Clic = enregistre et ouvre le dossier. */
+class AudioDragTile : public juce::Component, public juce::SettableTooltipClient, private juce::Timer
+{
+public:
+    explicit AudioDragTile (RiftAudioProcessor& p) : processor (p)
+    {
+        setMouseCursor (juce::MouseCursor::DraggingHandCursor);
+        setTooltip ("Rift garde en memoire ce qu'il vient de jouer. Glisse cette tuile sur une piste audio d'Ableton : les dernieres mesures "
+                    "entieres y arrivent en WAV, coupees pile sur la mesure. Clic : enregistre le WAV et ouvre son dossier (Documents/RAVIE/Rift Audio).");
+        startTimerHz (8);
+    }
+    void paint (juce::Graphics&) override;
+    void mouseDrag (const juce::MouseEvent&) override;
+    void mouseUp (const juce::MouseEvent&) override;
+
+private:
+    void timerCallback() override;
+    juce::String status() const;
+    RiftAudioProcessor& processor;
+    bool dragging = false;
+    juce::String shown;
+};
+
 class RiftAudioProcessorEditor : public juce::AudioProcessorEditor, private juce::Timer
 {
 public:
@@ -100,6 +123,9 @@ private:
     std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> morphAttachment;
     XYPad pad;
     juce::Label playHint;
+    AudioDragTile dragTile;
+    juce::ComboBox captureBox;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> captureAttachment;
     juce::Rectangle<int> playPanel;
     std::unique_ptr<juce::AudioProcessorValueTreeState::ComboBoxAttachment> rateAttachment, delayAttachment;
 

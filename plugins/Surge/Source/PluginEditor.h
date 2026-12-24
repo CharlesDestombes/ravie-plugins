@@ -49,7 +49,7 @@ private:
 
     ravie::ui::Choice triggerChoice, lengthChoice, phraseChoice, keyChoice;
     ravie::ui::Toggle linkToggle, armedToggle;
-    ravie::ui::Choice everyChoice, fallLengthChoice;
+    ravie::ui::Choice everyChoice, fallLengthChoice, detuneTypeChoice;
     ravie::ui::Knob skipKnob, fallKnob;
     ravie::ui::Knob curveKnob, outputKnob;
     std::array<ravie::ui::Knob, 2> impactKnobs; // level decay

@@ -69,6 +69,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout OrbitAudioProcessor::createP
     floatParam ("vlowcut", "Reverb Low Cut", skewed (20.0f, 1000.0f, 200.0f), 20.0f, [hz] (float v) { return v <= 20.5f ? String ("OFF") : hz (v); });
     floatParam ("width", "Width", { 0.0f, 2.0f }, 1.0f, percent);
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "ducksrc", 1 }, "Duck Source", StringArray { "INPUT", "SIDECHAIN" }, 0));
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "fsync", 1 }, "Freeze Sync", StringArray { "FREE", "BEAT", "BAR" }, 0));
     return layout;
 }
 
@@ -81,14 +82,14 @@ const std::vector<ravie::ui::FactoryPreset>& OrbitAudioProcessor::factoryPresets
         { "TRANCE BREAK", { { "dtime", 3 }, { "dfeed", 0.55f }, { "decay", 8 }, { "size", 0.85f }, { "duck", 0.6f }, { "mix", 0.45f }, { "predelay", 40 } } },
         { "GOA SPIRAL", { { "dtime", 3 }, { "dfeed", 0.7f }, { "dshift", 5 }, { "phaser", 0.7f }, { "prate", 4 }, { "decay", 5 }, { "vlevel", 0.4f }, { "mix", 0.4f } } },
         { "SHIMMER HEAVEN", { { "dlevel", 0.25f }, { "shimmer", 0.6f }, { "decay", 12 }, { "size", 1.0f }, { "damp", 0.25f }, { "vmod", 0.5f }, { "vlevel", 0.8f },
-                              { "mix", 0.5f }, { "duck", 0.4f } } },
+                              { "mix", 0.5f }, { "duck", 0.4f }, { "output", -3.0f } } },
         { "DUB SPACE", { { "dtime", 6 }, { "dfeed", 0.75f }, { "dlow", 300 }, { "dhigh", 2500 }, { "dwow", 0.45f }, { "dlevel", 0.8f }, { "routing", 0 },
                          { "vlevel", 0.3f }, { "decay", 2.5f }, { "mix", 0.4f } } },
         { "PSY PHASER", { { "dtime", 0 }, { "dfeed", 0.4f }, { "phaser", 1.0f }, { "prate", 2 }, { "decay", 2.0f }, { "size", 0.4f }, { "mix", 0.4f } } },
         { "ANTHEM VOCAL", { { "dtime", 5 }, { "dfeed", 0.35f }, { "decay", 3.0f }, { "predelay", 60 }, { "duck", 0.7f }, { "mix", 0.35f }, { "dhigh", 4500 } } },
         { "DOWNWARD", { { "dtime", 6 }, { "dfeed", 0.6f }, { "dshift", 1 }, { "dlevel", 0.8f }, { "vlevel", 0.5f }, { "decay", 6.0f }, { "mix", 0.4f } } },
         { "INFINITE PAD", { { "dlevel", 0.0f }, { "decay", 30.0f }, { "size", 1.0f }, { "damp", 0.5f }, { "vmod", 0.7f }, { "shimmer", 0.25f }, { "vlevel", 1.0f },
-                            { "mix", 0.6f }, { "phaser", 0.3f }, { "prate", 5 } } },
+                            { "mix", 0.6f }, { "phaser", 0.3f }, { "prate", 5 }, { "output", -5.0f } } },
         { "GATED HALL", { { "dlevel", 0.0f }, { "decay", 1.2f }, { "size", 0.7f }, { "duck", 1.0f }, { "vlevel", 1.0f }, { "mix", 0.4f } } },
         { "TECHNO SEND", { { "dtime", 3 }, { "dfeed", 0.4f }, { "dlow", 400 }, { "decay", 5.0f }, { "size", 0.8f }, { "vlowcut", 350 }, { "duck", 0.6f },
                            { "ducksrc", 1 }, { "mix", 1.0f }, { "width", 1.3f } } },
@@ -154,8 +155,13 @@ void OrbitAudioProcessor::prepareToPlay (double sr, int)
     shimmerShifter.setRatio (2.0f);
     shimmerTone = {};
     shimmerFeedback = 0.0f;
-    delaySamples = delayTarget = 0.0f;
-    delaySlew = 1.0f - std::exp (-1.0f / (0.08f * (float) sr));
+    delaySamples = delayTarget = 0.0;
+    offsetL = offsetR = -1.0;
+    freezeFade.prepare ((float) sr);
+    frozen = apvts.getRawParameterValue ("freeze")->load() > 0.5f;
+    freezeFade.reset (frozen);
+    frozenShown.store (frozen);
+    delaySlew = 1.0 - std::exp (-1.0 / (0.08 * sr));
     wowPhase = 0.0f;
     wowSmooth = apvts.getRawParameterValue ("dwow")->load() * 0.004f * (float) sr;
     wowSlew = 1.0f - std::exp (-1.0f / (0.1f * (float) sr));
@@ -188,13 +194,42 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     bpmShown.store ((float) host.bpm, std::memory_order_relaxed);
 
     // --- Réglages du bloc ---
-    const bool freeze = get ("freeze") > 0.5f;
+    // FREEZE : tout de suite (FREE, ou transport arrêté), sinon pile sur le prochain temps / la prochaine mesure
+    const bool freezeRequest = get ("freeze") > 0.5f;
+    int freezeAt = -1; // échantillon où FREEZE bascule dans ce bloc (-1 = pas dans ce bloc)
+    if (freezeRequest != frozen)
+    {
+        const int freezeSync = juce::jlimit (0, 2, (int) get ("fsync"));
+        freezeAt = 0;
+        if (freezeSync > 0 && host.playing)
+        {
+            const double grid = freezeSync == 1 ? 1.0 : 4.0;
+            const double wait = std::ceil (host.ppq / grid - 1.0e-4) * grid - host.ppq; // en noires
+            const double at = std::round (juce::jmax (0.0, wait) * 60.0 / host.bpm * sampleRate);
+            freezeAt = at < n ? (int) at : -1;
+        }
+    }
     const double beats = delayBeats ((int) get ("dtime"));
     const bool msMode = get ("dmode") > 0.5f;
     const double delaySeconds = msMode ? get ("dms") * 0.001 : beats * 60.0 / host.bpm;
-    delayTarget = (float) juce::jlimit (16.0, maxDelaySeconds * sampleRate, delaySeconds * sampleRate);
+    const double exactDelay = juce::jlimit (16.0, maxDelaySeconds * sampleRate, delaySeconds * sampleRate);
+    auto applyFreeze = [&]
+    {
+        // figé : nombre entier d'échantillons, la boucle se relit sans interpolation, donc sans perte
+        delayTarget = frozen ? std::round (exactDelay) : exactDelay;
+        feedbackSmooth.setTargetValue (frozen ? 1.0f : get ("dfeed"));
+        fdn.set (get ("size"), get ("decay"), get ("damp"), get ("vmod"), frozen);
+    };
+    if (freezeAt == 0)
+        frozen = freezeRequest;
+    applyFreeze();
     const float offset = get ("doffset") * 0.001f * fs;
-    const float offL = juce::jmax (0.0f, -offset), offR = juce::jmax (0.0f, offset);
+    const double offTargetL = std::round (juce::jmax (0.0f, -offset)), offTargetR = std::round (juce::jmax (0.0f, offset));
+    if (offsetL < 0.0)
+    {
+        offsetL = offTargetL;
+        offsetR = offTargetR;
+    }
     const float lowCut = get ("vlowcut");
     const bool lowCutOn = lowCut > 20.5f;
     if (lowCutOn && lowCut != lastLowCut)
@@ -217,7 +252,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             scR = sc.getReadPointer (sc.getNumChannels() > 1 ? 1 : 0);
         }
     }
-    if (delaySamples <= 0.0f)
+    if (delaySamples <= 0.0)
         delaySamples = delayTarget;
     const bool pong = get ("dpong") > 0.5f;
     for (int c = 0; c < 2; ++c)
@@ -227,10 +262,8 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         delayShifters[(size_t) c].setRatio (std::exp2 (shiftSemis[juce::jlimit (0, 6, (int) get ("dshift"))] / 12.0f));
     }
     const float wow = get ("dwow") * 0.004f * fs;
-    feedbackSmooth.setTargetValue (freeze ? 1.0f : get ("dfeed"));
     dLevelSmooth.setTargetValue (get ("dlevel"));
     vLevelSmooth.setTargetValue (get ("vlevel"));
-    fdn.set (get ("size"), get ("decay"), get ("damp"), get ("vmod"), freeze);
     const float shimmer = get ("shimmer");
     shimmerTone.setHz (400.0f, fs);
     const float predelay = juce::jmax (1.0f, get ("predelay") * 0.001f * fs);
@@ -240,13 +273,23 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
     const float duck = get ("duck");
     mixSmooth.setTargetValue (get ("mix"));
     outSmooth.setTargetValue (juce::Decibels::decibelsToGain (get ("output")));
-    const float inputGain = freeze ? 0.0f : 1.0f;
+    auto glide = [slew = delaySlew] (double& value, double target)
+    {
+        value += (target - value) * slew;
+        if (std::abs (target - value) < 0.001)
+            value = target;
+    };
 
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (numCh > 1 ? 1 : 0);
     float wetPeak = 0.0f, duckShown = 1.0f;
     for (int i = 0; i < n; ++i)
     {
+        if (i == freezeAt && i > 0)
+        {
+            frozen = freezeRequest;
+            applyFreeze();
+        }
         const float inL = left[i], inR = numCh > 1 ? right[i] : left[i];
 
         // Ducking : le retour baisse tant que le son sec joue, remonte dans les trous
@@ -255,20 +298,26 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
         duckShown = juce::jmin (duckShown, duckGain);
 
         // --- Délai ---
-        delaySamples += (delayTarget - delaySamples) * delaySlew;
+        glide (delaySamples, delayTarget);
+        glide (offsetL, offTargetL);
+        glide (offsetR, offTargetR);
+        freezeFade.process (frozen);
+        const float held = freezeFade.amount, inputGain = 1.0f - held;
         wowPhase += 0.55f / fs;
         wowPhase -= std::floor (wowPhase);
         wowSmooth += (wow - wowSmooth) * wowSlew; // WOW glisse : changer d'un coup faisait sauter la lecture du délai
         const float wobble = wowSmooth * (0.5f + 0.5f * std::sin (orbit::twoPi * wowPhase));
-        const float readL = delayLines[0].read (delaySamples + offL + wobble);
-        const float readR = delayLines[1].read (delaySamples + offR + wobble * 0.85f);
+        const float readL = delayLines[0].readHermite ((float) (delaySamples + offsetL) + wobble);
+        const float readR = delayLines[1].readHermite ((float) (delaySamples + offsetR) + wobble * 0.85f);
         const float fb = feedbackSmooth.getNextValue();
         float loopL = delayShifters[0].process (delayHigh[0].lp (delayLow[0].hp (readL)));
         float loopR = delayShifters[1].process (delayHigh[1].lp (delayLow[1].hp (readR)));
-        if (freeze) // en FREEZE la boucle tourne telle quelle, sans filtre ni transposition
+        if (held > 0.0f || freezeFade.still > 0.0f)
         {
-            loopL = readL;
-            loopR = readR;
+            // en FREEZE la boucle tourne telle quelle : ni filtre, ni transposition, ni WOW (qu'on garde à l'écoute)
+            const float moving = 1.0f - freezeFade.still;
+            loopL += (delayLines[0].readHermite ((float) (delaySamples + offsetL) + wobble * moving) - loopL) * held;
+            loopR += (delayLines[1].readHermite ((float) (delaySamples + offsetR) + wobble * 0.85f * moving) - loopR) * held;
         }
         float writeL, writeR;
         if (pong)
@@ -282,8 +331,9 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             writeR = inR * inputGain + loopR * fb;
         }
         // saturation douce dans la boucle : même à fond, les échos ne s'emballent pas
-        delayLines[0].push (freeze ? writeL : std::tanh (writeL));
-        delayLines[1].push (freeze ? writeR : std::tanh (writeR));
+        const float softL = std::tanh (writeL), softR = std::tanh (writeR);
+        delayLines[0].push (softL + (writeL - softL) * held);
+        delayLines[1].push (softR + (writeR - softR) * held);
         const float dLevel = dLevelSmooth.getNextValue();
         const float delayL = readL * dLevel, delayR = readR * dLevel;
 
@@ -345,6 +395,7 @@ void OrbitAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::
             right[i] = (inR * dryGain + wetR * wetGain) * out;
     }
     duckGain.store (duckShown, std::memory_order_relaxed);
+    frozenShown.store (frozen, std::memory_order_relaxed);
     wetLevel.store (juce::jmax (wetPeak, wetLevel.load (std::memory_order_relaxed) * 0.9f), std::memory_order_relaxed);
 }
 

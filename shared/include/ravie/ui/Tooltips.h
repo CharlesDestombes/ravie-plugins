@@ -190,6 +190,7 @@ inline juce::String tooltipFor (const juce::String& pluginName, const juce::Stri
         { "Stab/fenv", "Enveloppe sur le filtre : + ouvre puis referme, - l'inverse" },
         { "Stab/fdecay", "Duree de l'enveloppe du filtre" },
         { "Stab/output", "Volume de sortie" },
+        { "Stab/ssens", "SLICE HITS : sensibilite de la detection. Plus haut = plus de tranches (les coups faibles aussi)" },
         // ORBIT
         { "Orbit/dfeed", "Nombre de repetitions des echos" },
         { "Orbit/dlow", "Coupe-bas dans la boucle : les echos s'allegent a chaque tour" },

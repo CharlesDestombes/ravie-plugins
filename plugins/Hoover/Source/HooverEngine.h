@@ -1,6 +1,7 @@
 #pragma once
 
 #include <ravie/dsp/Biquad.h>
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/LadderFilter.h>
 #include <ravie/dsp/Random.h>
 
@@ -205,6 +206,7 @@ public:
             v.ladderL.prepare (oversampledRate);
             v.ladderR.prepare (oversampledRate);
         }
+        stolen.prepare (oversampledRate);
         heldNotes.clear();
         heldNotes.reserve (128);
         lastNote = 60.0f;
@@ -468,7 +470,7 @@ public:
                 fr = v.svfR.process (sr, p.fType);
             }
 
-            // Petite rampe anti-clic quand une voix est volée
+            // Voix volée : la nouvelle note entre en 3 ms pendant que l'ancienne s'éteint (`stolen`)
             float steal = 1.0f;
             if (v.stealFade > 0)
             {
@@ -476,9 +478,12 @@ public:
                 steal = 1.0f - (float) v.stealFade / (float) stealSamples();
             }
             const float g = ampEnv * v.velocity * 0.6f * steal;
-            l += fl * g;
-            r += fr * g;
+            v.outL = fl * g;
+            v.outR = fr * g;
+            l += v.outL;
+            r += v.outR;
         }
+        stolen.process (l, r);
         outL = l;
         outR = r;
     }
@@ -505,6 +510,7 @@ private:
         int nOsc1 = 1, nOsc2 = 0;
         float subPhase = 0.0f, subInc = 0.0f;
         float cutoffSmoothed = -1.0f;
+        float outL = 0.0f, outR = 0.0f; // dernière sortie
         Adsr amp, mod;
         std::array<Osc, maxSlots> osc;
         ravie::dsp::LadderFilter ladderL, ladderR;
@@ -534,6 +540,7 @@ private:
                 best = &v;
         }
         best->stealFade = stealSamples();
+        stolen.add (best->outL, best->outR);
         return *best;
     }
 
@@ -778,6 +785,7 @@ public:
 private:
     Params params;
     std::array<Voice, maxVoices> voices;
+    ravie::dsp::DeclickTail stolen;
     std::vector<int> heldNotes;
     ravie::dsp::FastRandom rng { 0x400BEEu };
     float fs = 96000.0f, lastNote = 60.0f;

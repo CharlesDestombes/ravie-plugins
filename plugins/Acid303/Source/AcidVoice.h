@@ -66,6 +66,7 @@ public:
         sustainCoef = std::exp (-1.0f / (2.5f * fs));
         releaseCoef = std::exp (-1.0f / (0.004f * fs));
         accentCoef = 1.0f - std::exp (-1.0f / (0.03f * fs));
+        accentGainCoef = 1.0f - std::exp (-1.0f / (0.001f * fs));
         dcR = 1.0f - (6.2831853f * 15.0f / fs);
         cachedDecayMs = cachedSlideMs = -1.0f;
         reset();
@@ -153,7 +154,11 @@ public:
         float y = filter.process (x);
 
         // --- VCA + saturation ---
-        y *= amp * (accented ? 1.0f + params.accent : 1.0f);
+        // Le volume d'accent glisse si le son est déjà là (slide vers ou depuis un accent) : d'un coup, il claquait
+        const float accentGainTarget = accented ? 1.0f + params.accent : 1.0f;
+        accentGainA = amp < 0.01f ? accentGainTarget : accentGainA + (accentGainTarget - accentGainA) * accentGainCoef;
+        accentGain = amp < 0.01f ? accentGainTarget : accentGain + (accentGainA - accentGain) * accentGainCoef;
+        y *= amp * accentGain;
         const float driveGain = 1.0f + params.drive * params.drive * 24.0f;
         y = acidDistort (params.distType, y * driveGain);
 
@@ -195,6 +200,7 @@ private:
 
     float amp = 0.0f, meg = 0.0f, accentCv = 0.0f;
     float attackInc = 0.0f, sustainCoef = 0.0f, releaseCoef = 0.0f, accentCoef = 0.0f;
+    float accentGainA = 1.0f, accentGain = 1.0f, accentGainCoef = 1.0f; // lissage à deux étages (~2 ms)
     float megCoef = 0.0f, megCoefAccent = 0.0f, glideCoef = 1.0f;
     float cachedDecayMs = -1.0f, cachedSlideMs = -1.0f;
     float dcX = 0.0f, dcY = 0.0f, dcR = 0.999f;

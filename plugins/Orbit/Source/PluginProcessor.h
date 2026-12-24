@@ -56,13 +56,18 @@ public:
 
     // --- Affichage ---
     std::atomic<float> duckGain { 1.0f }, wetLevel { 0.0f }, phaserPos { 0.0f }, bpmShown { 120.0f };
+    std::atomic<bool> frozenShown { false }; // FREEZE vraiment en place (en BEAT / BAR il attend son temps)
 
 private:
     double sampleRate = 44100.0;
     std::array<orbit::DelayLine, 2> delayLines;
     std::array<orbit::PitchShifter, 2> delayShifters;
     std::array<orbit::OnePole, 2> delayLow, delayHigh;
-    float delaySamples = 0.0f, delayTarget = 0.0f, delaySlew = 0.001f, wowPhase = 0.0f;
+    double delaySamples = 0.0, delayTarget = 0.0, delaySlew = 0.001;
+    double offsetL = -1.0, offsetR = -1.0; // décalage L / R du délai (négatif = pas encore réglé)
+    float wowPhase = 0.0f;
+    ravie::dsp::FreezeFade freezeFade;
+    bool frozen = false;
 
     orbit::DelayLine predelayLine[2];
     orbit::Fdn fdn;

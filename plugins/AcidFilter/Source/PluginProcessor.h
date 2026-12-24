@@ -60,6 +60,9 @@ public:
 
     // --- Modèle du filtre, partagé avec l'affichage de la courbe ---
     static float resonanceToK (float reso) noexcept { return 17.3f * reso; }
+    /** Modes HP et BP : surtension du filtre à variable d'état, et gain de sa sortie passe-bande. */
+    static float svfQ (float reso) noexcept { return 0.6f + reso * reso * 14.0f; }
+    static float svfBandGain (float reso) noexcept { return 1.0f + 0.5f / svfQ (reso); }
     static float cutoffCompensation (float k) noexcept { return 1.0f + 0.42f * k / 17.0f; }
     /** Compensation de la résonance : la contre-réaction du diode ladder divise le gain
         dans la bande passante par (1 + k). On le remultiplie d'autant pour que le niveau

@@ -288,8 +288,8 @@ void CurveEditor::paint (juce::Graphics& g)
     g.drawRect (getLocalBounds().toFloat(), 1.0f);
     g.setColour (textDim);
     g.setFont (monoFont (9.0f));
-    g.drawText ("CLIC = AJOUTER  /  GLISSER = DEPLACER  /  DOUBLE-CLIC = SUPPRIMER", r.reduced (4.0f).removeFromTop (12.0f),
-                juce::Justification::topLeft);
+    g.drawText ("CLIC = AJOUTER  /  GLISSER = DEPLACER  /  DOUBLE-CLIC = SUPPRIMER", r.reduced (4.0f).removeFromBottom (12.0f), // en bas à droite : la courbe n'y passe presque jamais
+                juce::Justification::bottomRight);
 }
 
 //==============================================================================

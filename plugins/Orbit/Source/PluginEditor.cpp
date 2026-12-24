@@ -26,7 +26,8 @@ void OrbitDisplay::paint (juce::Graphics& g)
     }
 
     // Queue de réverbe : -60 dB au bout de DECAY secondes
-    const bool freeze = get ("freeze") > 0.5f;
+    const bool freeze = processor.frozenShown.load();
+    const bool waiting = (get ("freeze") > 0.5f) != freeze; // BEAT / BAR : la bascule attend le prochain temps ou la mesure
     const float decay = get ("decay"), vLevel = get ("vlevel");
     juce::Path tail;
     const float predelay = get ("predelay") * 0.001f;
@@ -68,7 +69,8 @@ void OrbitDisplay::paint (juce::Graphics& g)
     g.setColour (text);
     const juce::String shift = s.getParameter ("dshift")->getCurrentValueAsText();
     g.drawText ("ECHOS " + s.getParameter ("dtime")->getCurrentValueAsText() + (pong ? "  PING-PONG" : "") + (shift != "OFF" ? "  SHIFT " + shift : juce::String())
-                    + "     QUEUE " + (freeze ? juce::String ("FREEZE") : juce::String (decay, 1) + " S"),
+                    + "     QUEUE " + (freeze ? juce::String ("FREEZE") : juce::String (decay, 1) + " S")
+                    + (waiting ? (get ("fsync") > 1.5f ? "     FREEZE A LA MESURE..." : "     FREEZE AU TEMPS...") : ""),
                 getLocalBounds().toFloat().withTrimmedRight (70.0f).reduced (8.0f, 4.0f).removeFromTop (12.0f), juce::Justification::centredLeft);
     g.setColour (textDim);
     g.drawText ("2 MESURES A " + juce::String (juce::roundToInt (bpm)) + " BPM", getLocalBounds().toFloat().withTrimmedRight (70.0f).reduced (8.0f, 4.0f).removeFromBottom (12.0f),
@@ -125,6 +127,9 @@ OrbitAudioProcessorEditor::OrbitAudioProcessorEditor (OrbitAudioProcessor& p)
     routingChoice.box.setTooltip ("PARALLEL : echos et reverbe separes.  DELAY > VERB : les echos passent aussi dans la reverbe (plus large, plus lointain)");
     freezeToggle.attach (*this, s, "freeze", "FREEZE");
     freezeToggle.button.setTooltip ("Fige la queue et les echos (le son entrant n'y entre plus) : un tapis infini pour le break");
+    freezeSyncChoice.attach (*this, s, "fsync", "FREEZE SYNC");
+    freezeSyncChoice.box.setTooltip ("FREE : FREEZE agit tout de suite.  BEAT / BAR : il se met (et s'enleve) pile sur le prochain temps ou la "
+                                     "prochaine mesure, meme si tu cliques en avance");
     verbKnobs[0].attach (*this, s, "size", "SIZE");
     verbKnobs[1].attach (*this, s, "decay", "DECAY");
     verbKnobs[2].attach (*this, s, "damp", "DAMP");
@@ -226,6 +231,8 @@ void OrbitAudioProcessorEditor::resized()
     routingChoice.setBounds (left.removeFromTop (44));
     left.removeFromTop (8);
     freezeToggle.button.setBounds (left.removeFromTop (28));
+    left.removeFromTop (4);
+    freezeSyncChoice.setBounds (left.removeFromTop (44));
     r.removeFromLeft (20);
     layoutKnobs (r, verbKnobs, kw + 8);
 }

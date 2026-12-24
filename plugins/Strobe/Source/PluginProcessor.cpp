@@ -76,6 +76,7 @@ void StrobeAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
 {
     sampleRate = sr;
     envL = envR = bypassL = bypassR = 1.0f;
+    pumpSoft.prepare (sr);
     juce::dsp::ProcessSpec spec { sr, (juce::uint32) juce::jmax (1, samplesPerBlock), 2 };
     crossover.prepare (spec);
     crossover.setType (juce::dsp::LinkwitzRileyFilterType::lowpass);
@@ -165,6 +166,7 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     const float release = 1.0f - std::exp (-1.0f / (smoothMs * 0.001f * (float) sampleRate));
     const float bypassCoef = 1.0f - std::exp (-1.0f / (0.01f * (float) sampleRate));
     const double quartersPerSample = host.bpm / 60.0 / sampleRate;
+    const double pumpAhead = 0.004 * host.bpm / 60.0 / pumpLen;
 
     float* left = buffer.getWritePointer (0);
     float* right = buffer.getWritePointer (numCh > 1 ? 1 : 0);
@@ -183,6 +185,7 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
         if (host.playing)
         {
             const double q = host.ppq + i * quartersPerSample;
+            const bool starting = lastStep == -1;
 
             // --- Gate : pas effectif (avec swing) et position dans ce pas ---
             const double p = q * spq;
@@ -232,7 +235,10 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
                 double phase = std::fmod (q / pumpLen, 1.0);
                 if (phase < 0.0)
                     phase += 1.0;
-                pumpGain = 1.0f - pumpDepth * (1.0f - pump.lookup (phase));
+                // Au retour à zéro de la courbe, la chute commence 4 ms avant le temps : `pumpSoft` peut l'arrondir
+                // (pas de clic) sans laisser passer l'attaque du temps
+                const float curve = juce::jmin (pump.lookup (phase), pump.lookup (std::fmod (phase + pumpAhead, 1.0)));
+                pumpGain = 1.0f - pumpDepth * (1.0f - curve);
                 if (i == 0)
                     pumpPhase.store ((float) phase, std::memory_order_relaxed);
             }
@@ -243,7 +249,9 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             bypassR += (1.0f - depth * (1.0f - envR) - bypassR) * 0.5f;
             gL = bypassL;
             gR = bypassR;
-            pumpNow = pumpGain;
+            if (starting) // départ de la lecture : on part directement au creux
+                pumpSoft.reset (pumpGain);
+            pumpNow = pumpSoft.process (pumpGain); // la courbe repart de zéro à chaque cycle : arrondi, sinon clic
         }
         else
         {
@@ -253,7 +261,7 @@ void StrobeAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             envL = envR = 1.0f;
             gL = bypassL;
             gR = bypassR;
-            pumpNow = 1.0f;
+            pumpNow = pumpSoft.process (1.0f);
             lastStep = -1;
             currentBank = -1;
         }

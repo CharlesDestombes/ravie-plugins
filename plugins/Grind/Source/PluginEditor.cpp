@@ -61,7 +61,7 @@ void GrindDisplay::paint (juce::Graphics& g)
         meters.removeFromLeft (2.0f);
         bar (meters, shownOut[(size_t) b], accent);
 
-        // Courbe de transfert : x de -2 à 2 (après drive), y de -1.2 à 1.2
+        // Courbe de transfert : entrée de -1 à 1 (avant drive), sortie de -range à range
         auto plot = inner.withSizeKeepingCentre (juce::jmin (inner.getWidth(), inner.getHeight() * 1.6f), inner.getHeight());
         g.setColour (outline);
         g.drawHorizontalLine ((int) plot.getCentreY(), plot.getX(), plot.getRight());
@@ -70,12 +70,15 @@ void GrindDisplay::paint (juce::Graphics& g)
         const float bits = grind::crushBits (driveDb);
         juce::Path curve;
         const int steps = (int) plot.getWidth();
+        auto output = [&] (float x) { return on ? grind::shape (type, x * gain, bits) : x; };
+        float range = 1.2f; // TUBE dépasse vers le bas : l'échelle s'élargit pour montrer toute la courbe
+        for (int i = 0; i <= 32; ++i)
+            range = juce::jmax (range, std::abs (output (-1.0f + (float) i / 16.0f)) * 1.06f);
         for (int i = 0; i <= steps; ++i)
         {
             const float x = -1.0f + 2.0f * (float) i / (float) steps; // entrée -1..1
-            const float y = on ? grind::shape (type, x * gain, bits) : x;
             const float px = plot.getX() + plot.getWidth() * (float) i / (float) steps;
-            const float py = plot.getCentreY() - juce::jlimit (-1.2f, 1.2f, y) / 1.2f * plot.getHeight() * 0.5f;
+            const float py = plot.getCentreY() - juce::jlimit (-range, range, output (x)) / range * plot.getHeight() * 0.5f;
             if (i == 0)
                 curve.startNewSubPath (px, py);
             else
@@ -175,7 +178,7 @@ void GrindAudioProcessorEditor::resized()
     }
     area.removeFromTop (10);
 
-    modPanel = area.removeFromRight (370);
+    modPanel = area.removeFromRight (44 + 3 * 92 + kw);
     area.removeFromRight (10);
     {
         auto m = panelInner (modPanel);

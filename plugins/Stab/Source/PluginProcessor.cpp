@@ -75,6 +75,10 @@ juce::AudioProcessorValueTreeState::ParameterLayout StabAudioProcessor::createPa
         scales.add (ravie::keylink::scaleName (i));
     layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "sscale", 1 }, "Chord Scale", scales, 0));
     layout.add (std::make_unique<AudioParameterBool> (ParameterID { "slink", 1 }, "Key Link", false));
+    // SLICE : le sample découpé, une tranche par touche à partir de ROOT
+    layout.add (std::make_unique<AudioParameterChoice> (ParameterID { "slice", 1 }, "Slice", StringArray { "OFF", "4", "8", "16", "32", "HITS" }, 0));
+    floatParam ("ssens", "Slice Sensitivity", { 0.0f, 1.0f }, 0.5f, percent);
+    layout.add (std::make_unique<AudioParameterBool> (ParameterID { "scut", 1 }, "Slice Cut", true));
     return layout;
 }
 
@@ -91,9 +95,9 @@ const std::vector<ravie::ui::FactoryPreset>& StabAudioProcessor::factoryPresets(
         { "ORCH HIT", { { "source", 4 }, { "vintage", 2 } } },
         { "HOOVER BRASS", { { "source", 3 }, { "chord", 6 }, { "spread", 0.8f }, { "reso", 0.35f }, { "cutoff", 3000 }, { "fenv", 0.5f }, { "fdecay", 300 } } },
         { "DUB TECHNO", { { "source", 5 }, { "cutoff", 1400 }, { "reso", 0.5f }, { "fenv", 0.35f }, { "fdecay", 120 }, { "decay", 300 }, { "sustain", 0 } } },
-        { "HEY! TIMESTRETCH", { { "source", 6 }, { "mode", 1 }, { "grain", 28 }, { "speed", 1.0f }, { "vintage", 2 } } },
-        { "OH JUNGLE", { { "source", 7 }, { "mode", 1 }, { "grain", 18 }, { "speed", 0.5f }, { "vintage", 3 } } },
-        { "YEAH REVERSE", { { "source", 8 }, { "reverse", 1 }, { "vintage", 1 } } },
+        { "HEY! TIMESTRETCH", { { "source", 6 }, { "mode", 1 }, { "grain", 28 }, { "speed", 1.0f }, { "vintage", 2 }, { "output", -3.0f } } },
+        { "OH JUNGLE", { { "source", 7 }, { "mode", 1 }, { "grain", 18 }, { "speed", 0.5f }, { "vintage", 3 }, { "output", -7.0f } } },
+        { "YEAH REVERSE", { { "source", 8 }, { "reverse", 1 }, { "vintage", 1 }, { "output", -4.0f } } },
         { "8-BIT GABBER STAB", { { "source", 1 }, { "chord", 7 }, { "vintage", 4 }, { "decay", 200 }, { "sustain", 0 } } },
         { "TRANCE PLUCK", { { "source", 3 }, { "chord", 1 }, { "cutoff", 900 }, { "reso", 0.4f }, { "fenv", 0.6f }, { "fdecay", 160 }, { "decay", 250 },
                             { "sustain", 0 }, { "spread", 0.9f } } },
@@ -142,6 +146,7 @@ void StabAudioProcessor::prepareToPlay (double sr, int)
     sampleRate = sr;
     for (auto& v : voices)
         v = stab::Voice();
+    stolen.prepare (sr);
     holdPhase = 0.0;
     heldL = heldR = 0.0f;
     bend = 0.0;
@@ -185,14 +190,43 @@ stab::VoiceSettings StabAudioProcessor::readSettings() const
 double StabAudioProcessor::voiceSemitones (const stab::Voice& v) const
 {
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
-    return v.getNote() - get ("root") + get ("tune") + get ("fine") * 0.01 + bend * bendRange;
+    const double key = v.isSliced() ? (double) (v.getNote() - v.getKey()) : v.getNote() - get ("root"); // tranche : seul l'accord transpose
+    return key + get ("tune") + get ("fine") * 0.01 + bend * bendRange;
 }
 
 void StabAudioProcessor::noteOn (int key, float velocity, const stab::SamplePtr& sample)
 {
     auto get = [this] (const char* id) { return apvts.getRawParameterValue (id)->load(); };
     const int chord = learning.load() ? 0 : juce::jlimit (0, chordChoices.size() - 1, (int) get ("chord"));
-    const auto intervals = chordFor (chord, key);
+    // SLICE : la touche choisit la tranche (ROOT = la première), qui sonne à sa hauteur d'origine
+    auto zone = current;
+    const int sliceMode = juce::jlimit (0, (int) stab::sliceHits, (int) get ("slice"));
+    if (sliceMode != stab::sliceOff && ! learning.load())
+    {
+        if (sample == nullptr)
+            return;
+        double starts[stab::maxSlices];
+        const int count = stab::sliceStarts (sample->hits, sliceMode, get ("ssens"), starts);
+        const int index = key - (int) get ("root");
+        if (index < 0 || index >= count)
+            return;
+        const double from = starts[index], length = (index + 1 < count ? starts[index + 1] : 1.0) - from;
+        zone.sliced = true;
+        zone.start = from + length * current.start; // START et LENGTH agissent à l'intérieur de chaque tranche
+        zone.end = from + length * current.end;
+        if (zone.oneShot)
+            zone.release = juce::jmin (zone.release, 0.006f); // sinon le fondu de fin mangerait les tranches courtes
+        lastSlice.store (index);
+        // CUT : une nouvelle tranche coupe la précédente, sauf si elles sont jouées ensemble (moins de 10 ms)
+        if (clock - lastSliceTime > (int64_t) (0.01 * sampleRate) || sliceGroup == 0)
+            sliceGroup = voiceCounter + 1;
+        lastSliceTime = clock;
+        if (get ("scut") > 0.5f)
+            for (auto& v : voices)
+                if (v.isActive() && v.isSliced() && v.getAge() < sliceGroup)
+                    v.kill();
+    }
+    const auto intervals = chordFor (chord, zone.sliced ? (int) get ("root") : key);
     const float spread = get ("spread");
     const float velSens = get ("vel");
     const float vel = (1.0f - velSens) + velSens * velocity;
@@ -213,12 +247,15 @@ void StabAudioProcessor::noteOn (int key, float velocity, const stab::SamplePtr&
                 break;
             }
         if (target == nullptr)
+        {
             for (auto& v : voices)
                 if (target == nullptr || (v.isReleased() && ! target->isReleased())
                     || (v.isReleased() == target->isReleased() && v.getAge() < target->getAge()))
                     target = &v;
+            stolen.add (target->getLastLeft(), target->getLastRight());
+        }
         const float pan = n > 1 ? spread * (2.0f * (float) i / (float) (n - 1) - 1.0f) : 0.0f;
-        target->start (sample, key, key + intervals[(size_t) i], vel * chordGain, pan, current, sampleRate, ++voiceCounter);
+        target->start (sample, key, key + intervals[(size_t) i], vel * chordGain, pan, zone, sampleRate, ++voiceCounter);
         target->setPitch (voiceSemitones (*target));
     }
 }
@@ -353,9 +390,11 @@ void StabAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce::M
                 if (v.isActive())
                     v.setPitch (voiceSemitones (v));
 
+        ++clock;
         float l = 0.0f, r = 0.0f;
         for (auto& v : voices)
             v.render (l, r);
+        stolen.process (l, r);
 
         if (vintage > 0)
         {
@@ -429,6 +468,7 @@ bool StabAudioProcessor::loadUserData (const juce::MemoryBlock& fileData, const 
     const float peak = s->data.getMagnitude (0, len);
     if (peak > 1.0e-5f)
         s->data.applyGain (0.89f / peak);
+    s->hits = stab::findHits (s->data.getReadPointer (0), s->data.getReadPointer (1), len, s->sampleRate);
 
     const juce::SpinLock::ScopedLockType sl (userLock);
     retiredUser = userSample; // l'ancien reste en vie ici, pas libéré dans le thread audio

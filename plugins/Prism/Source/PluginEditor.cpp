@@ -710,8 +710,8 @@ void MeterView::paint (juce::Graphics& g)
         g.setColour (outlineStrong);
         g.drawRect (col, 1.0f);
         g.setColour (textDim);
-        g.setFont (monoFont (10.0f, true));
-        g.drawText (names[b], label, juce::Justification::centred);
+        g.setFont (monoFont (bw < 24.0f ? 8.0f : 10.0f, true)); // barres serrées : nom plus petit, mais lisible
+        g.drawText (names[b], label.expanded (5.0f, 0.0f), juce::Justification::centred, false);
     }
 }
 
@@ -1144,7 +1144,7 @@ PrismAudioProcessorEditor::PrismAudioProcessorEditor (PrismAudioProcessor& p)
     keysLabel.setFont (monoFont (10.5f, true));
     keysLabel.setColour (juce::Label::textColourId, colours::textDim);
     keysLabel.setJustificationType (juce::Justification::centredLeft);
-    keysLabel.setMinimumHorizontalScale (processor.isLive() ? 0.7f : 1.0f); // l'appli a 2 raccourcis de plus
+    keysLabel.setMinimumHorizontalScale (0.7f); // la liste est longue : resserrée plutôt que coupée
     keysLabel.setTooltip ("Clique sur la vue pour activer le clavier. En plein écran, les mêmes touches marchent ; Échap ou F pour sortir. "
                           "Clavier AZERTY : les chiffres marchent avec ou sans Maj."_fr);
     addAndMakeVisible (keysLabel);
@@ -1878,14 +1878,14 @@ void PrismAudioProcessorEditor::resized()
             line.removeFromLeft (14);
         };
         mosaicLabel.setBounds (line.removeFromLeft (64));
-        labelled (mosGridChoice, 38, 92);
-        labelled (mosMoveChoice, 42, 104);
-        mosMirrorToggle.button.setBounds (line.removeFromLeft (110));
+        labelled (mosGridChoice, 52, 80);
+        labelled (mosMoveChoice, 76, 98);
+        mosMirrorToggle.button.setBounds (line.removeFromLeft (110)); // au plus : la place qui reste
         r.removeFromTop (8);
         line = r.removeFromTop (26);
         clipsLabel.setBounds (line.removeFromLeft (64));
-        labelled (clipSpeedChoice, 46, 96);
-        labelled (clipCutChoice, 30, 96);
+        labelled (clipSpeedChoice, 58, 92);
+        labelled (clipCutChoice, 46, 100);
         tintBar.setBounds (line);
         r.removeFromTop (8);
         line = r.removeFromTop (26);

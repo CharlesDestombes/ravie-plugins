@@ -51,21 +51,59 @@ void SampleDisplay::paint (juce::Graphics& g)
     const bool stretch = s.getRawParameterValue ("mode")->load() > 0.5f;
 
     // Zone jouée
-    const float x0 = r.getX() + r.getWidth() * start, x1 = r.getX() + r.getWidth() * end;
-    g.setColour (accentDim.withAlpha (0.6f));
-    g.fillRect (juce::Rectangle<float> (x0, r.getY(), x1 - x0, r.getHeight()));
+    // En SLICE, chaque tranche a sa zone jouée (START et LENGTH agissent dans la tranche)
+    double starts[stab::maxSlices];
+    const int slices = shown == nullptr ? 0
+                                        : stab::sliceStarts (shown->hits, (int) s.getRawParameterValue ("slice")->load(),
+                                                             s.getRawParameterValue ("ssens")->load(), starts);
+    std::vector<std::pair<float, float>> zones;
+    if (slices == 0)
+        zones.push_back ({ r.getX() + r.getWidth() * start, r.getX() + r.getWidth() * end });
+    for (int i = 0; i < slices; ++i)
+    {
+        const float a = (float) starts[i], length = (float) (i + 1 < slices ? starts[i + 1] : 1.0) - a;
+        zones.push_back ({ r.getX() + r.getWidth() * (a + length * start), r.getX() + r.getWidth() * (a + length * end) });
+    }
+    const int playing = processor.activeVoices.load() > 0 && slices > 0 ? processor.lastSlice.load() : -1;
+    for (size_t i = 0; i < zones.size(); ++i)
+    {
+        g.setColour ((int) i == playing ? accent.withAlpha (0.5f) : accentDim.withAlpha (i % 2 == 0 ? 0.6f : 0.35f));
+        g.fillRect (juce::Rectangle<float> (zones[i].first, r.getY(), zones[i].second - zones[i].first, r.getHeight()));
+    }
 
     const float cy = r.getCentreY(), halfH = r.getHeight() * 0.42f;
+    size_t zone = 0;
     for (int x = 0; x < (int) peaks.size(); ++x)
     {
         const float px = r.getX() + (float) x;
-        const bool in = px >= x0 && px <= x1;
+        while (zone + 1 < zones.size() && px >= zones[zone + 1].first)
+            ++zone;
+        const bool in = px >= zones[zone].first && px <= zones[zone].second;
         g.setColour (in ? accentBright : outlineStrong);
         const float top = cy - peaks[(size_t) x].second * halfH, bottom = cy - peaks[(size_t) x].first * halfH;
         g.fillRect (px, top, 1.0f, juce::jmax (1.0f, bottom - top));
     }
     g.setColour (highlight);
-    g.fillRect (juce::Rectangle<float> (reverse ? x1 - 2.0f : x0, r.getY(), 2.0f, r.getHeight()));
+    const float mark = slices == 0 ? 2.0f : 1.0f;
+    for (auto& z : zones)
+        g.fillRect (juce::Rectangle<float> (reverse ? z.second - mark : z.first, r.getY(), mark, r.getHeight()));
+    if (slices > 0)
+    {
+        // Touche de chaque tranche, quand il y a la place de l'écrire
+        const int root = (int) s.getRawParameterValue ("root")->load();
+        g.setFont (monoFont (9.0f, true));
+        float free = r.getX();
+        for (int i = 0; i < slices; ++i)
+        {
+            const float x = r.getX() + r.getWidth() * (float) starts[i] + 3.0f;
+            if (x < free || x > r.getRight() - 22.0f)
+                continue;
+            g.setColour (i == playing ? highlight : text);
+            g.drawText (root + i < 128 ? juce::MidiMessage::getMidiNoteName (root + i, true, true, 3) : juce::String ("-"),
+                        juce::Rectangle<float> (x, r.getBottom() - 14.0f, 24.0f, 11.0f), juce::Justification::centredLeft);
+            free = x + 25.0f;
+        }
+    }
 
     for (auto& v : processor.voicePositions)
     {
@@ -76,6 +114,11 @@ void SampleDisplay::paint (juce::Graphics& g)
         g.fillRect (juce::Rectangle<float> (r.getX() + r.getWidth() * pos - 0.5f, r.getY(), 1.0f, r.getHeight()));
     }
 
+    if (slices > 0) // les traits des tranches ne barrent pas le texte
+    {
+        g.setColour (background.withAlpha (0.8f));
+        g.fillRect (r.withHeight (20.0f));
+    }
     g.setColour (outlineStrong);
     g.drawRect (r, 1.0f);
     g.setFont (monoFont (10.0f, true));
@@ -83,7 +126,8 @@ void SampleDisplay::paint (juce::Graphics& g)
     auto label = r.reduced (8.0f, 5.0f).removeFromTop (12.0f);
     const juce::String name = shown != nullptr ? shown->name : juce::String ("AUCUN SAMPLE : GLISSE UN WAV ICI");
     const juce::String length = shown != nullptr ? juce::String (shown->length() / shown->sampleRate, 2) + " S" : juce::String();
-    g.drawText (name + "   " + length + (reverse ? "   REVERSE" : "") + (stretch ? "   STRETCH" : "   REPITCH"), label, juce::Justification::centredLeft);
+    g.drawText (name + "   " + length + (reverse ? "   REVERSE" : "") + (stretch ? "   STRETCH" : "   REPITCH")
+                    + (slices > 0 ? "   " + juce::String (slices) + (slices > 1 ? " TRANCHES" : " TRANCHE") : juce::String()), label, juce::Justification::centredLeft);
     const int note = processor.lastNote.load();
     g.drawText ("VOIX " + juce::String (processor.activeVoices.load()) + (note >= 0 ? "   NOTE " + juce::MidiMessage::getMidiNoteName (note, true, true, 3) : juce::String()),
                 label, juce::Justification::centredRight);
@@ -97,7 +141,7 @@ void SampleDisplay::paint (juce::Graphics& g)
     if (hint.isNotEmpty())
     {
         g.setColour (highlight);
-        g.drawText (hint, r.reduced (8.0f, 5.0f).removeFromBottom (12.0f), juce::Justification::centredRight);
+        g.drawText (hint, r.reduced (8.0f, 5.0f).withTrimmedTop (14.0f).removeFromTop (12.0f), juce::Justification::centredRight);
     }
 }
 
@@ -158,6 +202,12 @@ StabAudioProcessorEditor::StabAudioProcessorEditor (StabAudioProcessor& p)
     vintageChoice.box.setTooltip ("Couleur des echantillonneurs d'epoque : 12 bits a 32 kHz, facon SP a 26 kHz, 8 bits, lo-fi 11 kHz");
     outputKnob.attach (*this, s, "output", "OUTPUT");
 
+    sliceChoice.attach (*this, s, "slice", "SLICE");
+    sliceChoice.box.setTooltip ("Decoupe le sample : une tranche par touche, a partir de ROOT.  4 a 32 : parts egales (une boucle bien calee).  "
+                                "HITS : une tranche par coup detecte (un break, une phrase de voix)");
+    sliceSensKnob.attach (*this, s, "ssens", "SENS");
+    sliceCutToggle.attach (*this, s, "scut", "CUT");
+    sliceCutToggle.button.setTooltip ("Une nouvelle tranche coupe la precedente (comme un break joue au pad). Eteint : les tranches se superposent");
     loadButton.setTooltip ("Charge ton WAV, AIFF ou FLAC (10 s max). Il voyage avec la session et les presets.");
     loadButton.onClick = [this]
     {
@@ -199,6 +249,9 @@ void StabAudioProcessorEditor::updateActive()
     playKnobs[1].setActive (stretch);
     const int chord = (int) processor.apvts.getRawParameterValue ("chord")->load();
     chordKnobs[0].setActive (chord > 0);
+    const int slice = (int) processor.apvts.getRawParameterValue ("slice")->load();
+    sliceSensKnob.setActive (slice == stab::sliceHits);
+    sliceCutToggle.button.setEnabled (slice != stab::sliceOff);
     const bool inKey = chord >= 10;
     keyChoice.box.setEnabled (inKey);
     scaleChoice.box.setEnabled (inKey);
@@ -263,6 +316,13 @@ void StabAudioProcessorEditor::resized()
         auto r = displayPanel.reduced (22, 10).withTrimmedTop (16);
         auto side = r.removeFromRight (150);
         r.removeFromRight (12);
+        auto cut = r.removeFromRight (186);
+        r.removeFromRight (12);
+        sliceSensKnob.setBounds (cut.removeFromRight (80).removeFromTop (106));
+        cut.removeFromRight (6);
+        sliceChoice.setBounds (cut.removeFromTop (44));
+        cut.removeFromTop (10);
+        sliceCutToggle.button.setBounds (cut.removeFromTop (28));
         display.setBounds (r);
         loadButton.setBounds (side.removeFromTop (30));
         side.removeFromTop (6);
@@ -304,7 +364,7 @@ void StabAudioProcessorEditor::resized()
     area.removeFromTop (10);
 
     row = area;
-    chordPanel = row.removeFromLeft (44 + 120 + 10 + 90 + 10 + 2 * kw);
+    chordPanel = row.removeFromLeft (44 + 120 + 10 + 112 + 10 + 2 * kw);
     {
         auto r = panelInner (chordPanel);
         auto col = r.removeFromLeft (120).withTrimmedTop (4);
@@ -312,7 +372,7 @@ void StabAudioProcessorEditor::resized()
         col.removeFromTop (6);
         learnButton.setBounds (col.removeFromTop (26));
         r.removeFromLeft (10);
-        col = r.removeFromLeft (90).withTrimmedTop (4);
+        col = r.removeFromLeft (112).withTrimmedTop (4);
         keyChoice.setBounds (col.removeFromTop (44));
         col.removeFromTop (2);
         scaleChoice.setBounds (col.removeFromTop (44));

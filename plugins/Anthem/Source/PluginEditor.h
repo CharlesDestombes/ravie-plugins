@@ -72,7 +72,7 @@ private:
     ravie::ui::Knob fenvKnob, fdecayKnob, pumpKnob;
     ravie::ui::Choice layerChoice;
     ravie::ui::Toggle captureToggle, keySendToggle;
-    ravie::ui::Choice sawsChoice, gateChoice, delayTimeChoice;
+    ravie::ui::Choice sawsChoice, detuneTypeChoice, gateChoice, delayTimeChoice;
     ravie::ui::Knob resoKnob, subKnob, widthKnob, gateDepthKnob, delayFbKnob, delayMixKnob, revSizeKnob, revMixKnob;
     ravie::ui::FactoryPresetPicker presetPicker;
 

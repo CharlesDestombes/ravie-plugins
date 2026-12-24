@@ -1,6 +1,8 @@
 #pragma once
 
+#include <ravie/dsp/Declick.h>
 #include <ravie/dsp/PolyBlepOscillator.h>
+#include <ravie/dsp/SupersawSpread.h>
 
 #include <algorithm>
 #include <array>
@@ -27,6 +29,7 @@ public:
         fs = (float) sampleRate;
         for (auto& v : voices)
             v.active = false;
+        stolen.prepare (sampleRate);
     }
 
     /** tone : 0..1 (brillance), shape : 0 = pluck, 1 = pad. */
@@ -41,6 +44,9 @@ public:
 
     /** amount : 0..1, écart entre les 7 scies (0 = quasi unisson, 1 = très large). */
     void setDetune (float amount) noexcept { detuneStep = 0.02f + amount * 0.2f; }
+
+    /** Répartition des scies : régulière (d'origine) ou irrégulière façon JP-8000. Prise en compte aux notes suivantes. */
+    void setSpread (ravie::dsp::SawSpread s) noexcept { spread = s; }
 
     /** Enveloppe de filtre : amount 0..1 (jusqu'à +5 octaves au début de la note), decay en secondes. */
     void setFilterEnv (float amount, float decaySeconds) noexcept
@@ -88,6 +94,7 @@ public:
             v = &voices[0];
             for (auto& candidate : voices)
                 if (candidate.age > v->age) v = &candidate;
+            stolen.add (v->outL, v->outR);
         }
 
         v->active = true;
@@ -105,7 +112,9 @@ public:
         v->subInc = hz * 0.5f / fs;
         for (int s = 0; s < v->saws; ++s)
         {
-            const float detune = (float) (s - v->saws / 2) * detuneStep;                 // demi-tons
+            const float detune = spread == ravie::dsp::SawSpread::jp // demi-tons
+                                     ? ravie::dsp::jpSawPosition (s, v->saws) * (float) (v->saws / 2) * detuneStep
+                                     : (float) (s - v->saws / 2) * detuneStep;
             v->osc[(size_t) s].reset ((float) ((note * 7 + s * 13) % 97) / 97.0f); // phases différentes
             v->baseInc[(size_t) s] = hz * std::exp2 (detune / 12.0f) / fs;
             v->osc[(size_t) s].setPhaseIncrement (v->baseInc[(size_t) s] * bendRatio);
@@ -198,17 +207,20 @@ public:
             }
 
             const float g = v.env * v.velocity * 0.17f;
-            l += fl * g;
-            r += fr * g;
+            v.outL = fl * g;
+            v.outR = fr * g;
             if (subLevel > 0.0f)
             {
                 const float sub = std::sin (6.2831853f * v.subPhase) * subLevel * 2.2f * g;
                 v.subPhase += v.subInc * bendRatio;
                 v.subPhase -= std::floor (v.subPhase);
-                l += sub;
-                r += sub;
+                v.outL += sub;
+                v.outR += sub;
             }
+            l += v.outL;
+            r += v.outR;
         }
+        stolen.process (l, r);
         outL = l;
         outR = r;
     }
@@ -223,15 +235,18 @@ private:
         float lpL = 0, lpL2 = 0, lpR = 0, lpR2 = 0;
         float svL1 = 0, svL2 = 0, svR1 = 0, svR2 = 0;
         float subPhase = 0.0f, subInc = 0.0f, sawGain = 1.0f;
+        float outL = 0.0f, outR = 0.0f; // dernière sortie (fondu si la voix est volée)
         std::array<ravie::dsp::PolyBlepOscillator, sawsPerVoice> osc;
         std::array<float, sawsPerVoice> pan {};
     };
 
     std::array<Voice, numVoices> voices;
+    ravie::dsp::DeclickTail stolen;
     float fs = 44100.0f, cutoffBase = 4000.0f, detuneStep = 0.11f;
     float attack = 0.005f, decay = 0.3f, sustain = 0.2f, release = 0.2f;
     float fenvAmount = 0.0f, fenvCoef = 0.999f, brightness = 1.0f, bendRatio = 1.0f;
     float resonance = 0.0f, subLevel = 0.0f;
     int sawCount = 7;
+    ravie::dsp::SawSpread spread = ravie::dsp::SawSpread::classic;
 };
 } // namespace anthem

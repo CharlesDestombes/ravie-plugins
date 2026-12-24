@@ -67,6 +67,36 @@ comment en tirer le meilleur.
 
 ## Nouveautés de cette version
 
+### Quatre fonctions de plus (24 décembre 2026)
+
+Toutes éteintes par défaut : les projets existants gardent leur son.
+
+- **Anthem et Surge, DETUNE TYPE** : CLASSIC garde les scies régulièrement espacées. JP reprend les
+  écarts irréguliers du Roland JP-8000 (trois scies serrées au centre, les autres plus loin et pas tout
+  à fait symétriques) : les battements ne se répètent plus, la nappe est plus dense à largeur égale.
+- **Orbit, FREEZE SYNC** : FREE, BEAT ou BAR. Clique FREEZE en avance, il se met (et s'enlève) pile sur
+  le prochain temps ou la prochaine mesure, à l'échantillon près. Transport arrêté, il agit tout de suite.
+- **Stab, SLICE** : le sample est découpé et chaque touche joue une tranche, à partir de ROOT. 4, 8, 16
+  ou 32 parts égales pour une boucle bien coupée, HITS pour une tranche par coup détecté (SENS règle
+  combien on en garde). CUT : une tranche coupe la précédente. START et LENGTH agissent dans chaque
+  tranche, TUNE et CHORD la transposent, STRETCH garde sa durée. En ONE SHOT, RELEASE est limité à 6 ms.
+- **Rift, DRAG AUDIO** : Rift garde en mémoire les 26 dernières secondes de sa sortie. Glisse la tuile
+  sur une piste audio : les 1, 2, 4 ou 8 dernières mesures entières arrivent en WAV 24 bits, coupées sur
+  la mesure, même après l'arrêt. Les fichiers restent dans `Documents/RAVIE/Rift Audio`.
+  8 mesures tiennent en mémoire à partir de 76 BPM ; en dessous, la tuile en donne moins.
+
+### Tour de tous les plugins (24 décembre 2026)
+
+- **Strobe, Anthem** : le PUMP ne claque plus à chaque temps (la chute est arrondie et part 4 ms avant le temps).
+- **Hoover, Stab, Anthem** : plus de clic quand une nouvelle note coupe une note encore en train de sonner.
+- **Acid303** : plus de clic sur un slide qui part d'un accent ou qui y arrive.
+- **Orbit, Rift** : en FREEZE, la queue tient indéfiniment sans s'assombrir (réverbe et délai d'Orbit, BLOOM de Rift).
+  SIZE glisse au lieu de sauter. Les échos d'Orbit gardent mieux leurs aigus d'une répétition à l'autre.
+- **Shred** : les tranches transposées gardent leurs aigus.
+- **Sons d'usine** : les plus forts d'Orbit et de Stab ramenés au niveau des autres.
+- **Interfaces** : motifs d'Euclide enfin visibles dans TRACKS, courbe d'Acid Filter juste en HP et BP, courbe TUBE de
+  Grind entière, textes coupés réparés (Grind, Stab, Verdict, Prism), nom et valeur collés aux potards.
+
 ### PRISM : des clips vidéo de tes morceaux
 
 Règle ta mise en scène à la main dans Ableton (automation de chaque réglage, et 8 **LOOKS**

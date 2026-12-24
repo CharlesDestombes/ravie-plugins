@@ -301,6 +301,26 @@ int main (int argc, char* argv[])
         }
         t.check (std::abs (found[1] / found[0] - 2.0f) < 0.08f, "ROLL PITCH +12 : " + juce::String (found[0], 1) + " -> " + juce::String (found[1], 1) + " Hz");
     }
+    // 13. DETUNE TYPE : JP garde l'étendue de CLASSIC et la scie du centre, mais déplace les scies du milieu
+    {
+        juce::AudioBuffer<float> r[2];
+        float centre[2] {};
+        for (int k = 0; k < 2; ++k)
+        {
+            SurgeAudioProcessor p;
+            only (p, "tlevel");
+            setParam (p.apvts, "trange", 0.0f);
+            setParam (p.apvts, "tdetune", 1.0f);
+            setParam (p.apvts, "tdtype", (float) k);
+            r[k] = renderBars (p, 100.0, 12.0, 4.0);
+            centre[k] = r[k].getRMSLevel (0, 5 * r[k].getNumSamples() / 8, r[k].getNumSamples() / 4);
+        }
+        float diff = 0.0f;
+        for (int i = 0; i < r[0].getNumSamples(); ++i)
+            diff = juce::jmax (diff, std::abs (r[0].getSample (0, i) - r[1].getSample (0, i)));
+        t.check (diff > 0.02f && std::abs (db (centre[1] / centre[0])) < 1.5f,
+                 "DETUNE TYPE JP : son different (ecart " + juce::String (diff, 2) + "), volume " + juce::String (db (centre[1] / centre[0]), 2) + " dB");
+    }
     std::cout << (t.failures == 0 ? "TESTS SURGE OK" : "ECHECS SURGE") << "\n";
     return std::isfinite (peak) && peak < 4.0f && t.failures == 0 ? 0 : 2;
 }

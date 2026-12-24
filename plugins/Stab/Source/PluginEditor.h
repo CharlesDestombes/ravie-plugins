@@ -46,15 +46,15 @@ private:
     StabAudioProcessor& processor;
     ravie::ui::RavieLookAndFeel lookAndFeel;
 
-    ravie::ui::Choice sourceChoice, modeChoice, chordChoice, vintageChoice, keyChoice, scaleChoice;
-    ravie::ui::Toggle linkToggle;
+    ravie::ui::Choice sourceChoice, modeChoice, chordChoice, vintageChoice, keyChoice, scaleChoice, sliceChoice;
+    ravie::ui::Toggle linkToggle, sliceCutToggle;
     juce::TextButton learnButton { "LEARN" };
     std::array<ravie::ui::Knob, 3> sourceKnobs; // root tune fine
     std::array<ravie::ui::Knob, 4> playKnobs;   // speed grain start length
     std::array<ravie::ui::Knob, 2> chordKnobs;  // spread vel
     std::array<ravie::ui::Knob, 4> ampKnobs;    // attack decay sustain release
     std::array<ravie::ui::Knob, 4> filterKnobs; // cutoff reso fenv fdecay
-    ravie::ui::Knob outputKnob;
+    ravie::ui::Knob outputKnob, sliceSensKnob;
     ravie::ui::Toggle reverseToggle, oneShotToggle;
     juce::TextButton loadButton { "LOAD WAV" }, clearButton { "CLEAR" };
     juce::Label userLabel;

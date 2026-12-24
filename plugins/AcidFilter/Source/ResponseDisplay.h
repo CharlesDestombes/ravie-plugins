@@ -21,6 +21,8 @@ public:
         float makeup;     // gain de compensation
         float baseCutoff; // valeur du potard
         float envelope;   // 0..1
+        int mode;         // 0 LP (diode ladder), 1 HP, 2 BP (filtre à variable d'état)
+        float svfHz, svfQ, svfBandGain;
     };
 
     explicit ResponseDisplay (std::function<State()> getState);

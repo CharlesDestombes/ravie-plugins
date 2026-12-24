@@ -120,6 +120,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout AnthemAudioProcessor::create
     number ("dlymix", "Delay Mix", 0.0f, 1.0f, 0.0f, offOr);
     number ("revsize", "Reverb Size", 0.0f, 1.0f, 0.6f, percent);
     number ("revmix", "Reverb Mix", 0.0f, 1.0f, 0.0f, offOr);
+    choice ("dtype", "Detune Type", { "CLASSIC", "JP" }, 0);
     return layout;
 }
 
@@ -204,6 +205,7 @@ void AnthemAudioProcessor::prepareToPlay (double sr, int samplesPerBlock)
     limiter.prepare (sr, 0.97f, 120.0f);
     midiOut.ensureSize (4096);
     synth.prepare (sr);
+    pumpSoft.prepare (sr);
     fxDelay.prepare (sr, 4.0);
     fxDelay.setDamping (5500.0f);
     reverb.setSampleRate (sr);
@@ -492,6 +494,7 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
     human = get ("human");
     lift = (int) get ("lift");
     synth.setDetune (get ("detune"));
+    synth.setSpread (get ("dtype") > 0.5f ? ravie::dsp::SawSpread::jp : ravie::dsp::SawSpread::classic);
     synth.setSawCount (3 + 2 * juce::jlimit (0, 3, (int) get ("saws")));
     synth.setResonance (get ("reso"));
     synth.setSubLevel (get ("sub"));
@@ -621,14 +624,19 @@ void AnthemAudioProcessor::processBlock (juce::AudioBuffer<float>& buffer, juce:
             float l, r;
             synth.render (l, r);
             float g = level;
+            float pumpGain = 1.0f;
             if (pump > 0.0f && host.playing)
             {
                 // Pump à la noire : le son se creuse sur chaque temps puis remonte (comme un sidechain de kick).
                 const double q = host.ppq + i * qps;
-                const float ph = (float) (q - std::floor (q));
+                // La chute part 4 ms avant le temps, arrondie par pumpSoft : ni clic, ni attaque qui dépasse.
+                float ph = (float) (q - std::floor (q));
+                if (ph > 1.0f - (float) (0.004 * sampleRate * qps))
+                    ph = 0.0f;
                 const float rise = juce::jmin (1.0f, ph / 0.55f);
-                g *= 1.0f - pump * (1.0f - rise * rise * (3.0f - 2.0f * rise));
+                pumpGain = 1.0f - pump * (1.0f - rise * rise * (3.0f - 2.0f * rise));
             }
+            g *= pumpSoft.process (pumpGain);
             if (gate > 0 && host.playing)
             {
                 // TRANCE GATE : chaque double-croche du motif s'ouvre sur 55 % de sa durée (fondu de 2 ms)

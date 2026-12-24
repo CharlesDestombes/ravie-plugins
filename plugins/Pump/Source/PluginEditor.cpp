@@ -33,6 +33,8 @@ void PumpDisplay::paintHistory (juce::Graphics& g, juce::Rectangle<float> box)
     {
         g.setColour (d < 0.5f ? outlineStrong : outline);
         g.fillRect (juce::Rectangle<float> (r.getX(), yOf (-d), r.getWidth(), 1.0f));
+        if (d < 0.5f)
+            continue; // la ligne du haut est le 0 dB : son chiffre passerait sous « GR »
         g.setColour (textDim);
         g.setFont (monoFont (8.0f));
         g.drawText (juce::String (-(int) d), juce::Rectangle<float> (r.getRight() - 24.0f, yOf (-d) - 10.0f, 24.0f, 10.0f), juce::Justification::centredRight);

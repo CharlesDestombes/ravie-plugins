@@ -43,9 +43,13 @@ struct Knob
 
     void setBounds (juce::Rectangle<int> cell)
     {
+        cell.reduce (0, slack (cell) / 2); // cellule trop haute : nom et valeur restent collés au potard
         label.setBounds (cell.removeFromTop (16));
         slider.setBounds (cell.reduced (3, 0));
     }
+
+    /** Hauteur en trop dans une cellule : au-delà du nom (16), du disque (la largeur) et de la valeur (18). */
+    static int slack (juce::Rectangle<int> cell) { return juce::jmax (0, cell.getHeight() - (cell.getWidth() - 6) - 34); }
 
     void setActive (bool on)
     {

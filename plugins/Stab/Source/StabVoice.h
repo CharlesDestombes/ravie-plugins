@@ -20,6 +20,7 @@ struct VoiceSettings
     double grainSamples = 2000; // STRETCH : taille d'un grain (échantillons de sortie)
     double start = 0.0, end = 1.0; // zone jouée (fraction du sample)
     float attack = 0.001f, decay = 4.0f, sustain = 1.0f, release = 0.08f; // secondes / niveau
+    bool sliced = false; // tranche d'un sample : jouée à sa hauteur d'origine, quelle que soit la touche
     float cutoff = 20000.0f, reso = 0.0f, fenv = 0.0f, fdecay = 0.3f;   // Hz, 0..1, -1..1 (octaves x 6), s
 };
 
@@ -29,9 +30,15 @@ public:
     bool isActive() const noexcept { return active; }
     int getNote() const noexcept { return note; }
     int getKey() const noexcept { return key; }
+    bool isSliced() const noexcept { return settings.sliced; }
     bool isReleased() const noexcept { return released; }
     uint64_t getAge() const noexcept { return startedAt; }
+    /** Dernière sortie (pour éteindre en douceur une voix volée). */
+    float getLastLeft() const noexcept { return lastL; }
+    float getLastRight() const noexcept { return lastR; }
     /** Position de lecture (fraction du sample), pour l'affichage. */
+    /** Début de la zone jouée (fraction du sample), pour l'affichage. */
+    double getStart() const noexcept { return settings.start; }
     double getPosition() const noexcept { return sample != nullptr && sample->length() > 0 ? timeline / sample->length() : 0.0; }
 
     void start (const SamplePtr& s, int playedKey, int voiceNote, float velocity, float panPos, const VoiceSettings& vs, double hostRate, uint64_t order)
@@ -50,7 +57,7 @@ public:
         startedAt = order;
         const int len = sample->length();
         first = std::clamp (vs.start, 0.0, 0.99) * len;
-        last = std::clamp (vs.end, vs.start + 0.005, 1.0) * len - 1.0;
+        last = std::clamp (vs.end, vs.start + (vs.sliced ? 0.0005 : 0.005), 1.0) * len - 1.0;
         dir = vs.reverse ? -1.0 : 1.0;
         timeline = vs.reverse ? last : first;
         rateRatio = sample->sampleRate / hostRate;
@@ -66,6 +73,7 @@ public:
         filterCounter = 0;
         grains = {};
         grainCountdown = 0;
+        lastL = lastR = 0.0f;
         active = true;
     }
 
@@ -104,8 +112,10 @@ public:
         if (! active)
             return;
         filter (l, r);
-        outL += l * e * gain * panL * 1.41421356f;
-        outR += r * e * gain * panR * 1.41421356f;
+        lastL = l * e * gain * panL * 1.41421356f;
+        lastR = r * e * gain * panR * 1.41421356f;
+        outL += lastL;
+        outR += lastR;
     }
 
 private:
@@ -273,5 +283,6 @@ private:
     bool bypass = true;
     float cutoffNow = 20000.0f, gCoef = 0.5f, kCoef = 2.0f, a1 = 0.5f;
     std::array<float, 2> ic1 {}, ic2 {};
+    float lastL = 0.0f, lastR = 0.0f;
 };
 } // namespace stab
